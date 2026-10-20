@@ -1,5 +1,6 @@
 <template>
-	<div class="app-login pg-auth" v-if="stage === 'form'">
+	<RecoverAccount v-if="recovery" v-on:recovered="recovered"/>
+	<div class="app-login pg-auth" v-else-if="stage === 'form'">
 		<FormUsername v-model="username" :placeholder="translate('LOGIN.USERNAME')" autocomplete="username" @keyup.enter="login()"/>
 		<MultiFactorAuth
 			v-if="showMultiFactorAuth"
@@ -22,15 +23,7 @@
 		<button type="button" class="pg-btn pg-btn--primary" :disabled="isLoggingIn || network == null" @click="login()">
 			{{ translate(isLoggingIn ? 'LOGIN.SIGNING_IN' : 'LOGIN.BUTTON') }}
 		</button>
-		<button type="button" class="pg-btn pg-btn--quiet" :disabled="isLoggingIn || network == null" @click="showRecover = true">
-			{{ translate('RECOVER.LINK') }}
-		</button>
-		<RecoverAccount
-			v-if="showRecover"
-			:initialUsername="username"
-			v-on:hide-recover="showRecover = false"
-			v-on:recovered="recovered">
-		</RecoverAccount>
+		<a class="pg-btn pg-btn--quiet" href="/recovery">{{ translate('RECOVER.LINK') }}</a>
 	</div>
 </template>
 
@@ -54,6 +47,9 @@ module.exports = {
 		RecoverAccount,
 	},
 	emits: ['initApp', 'stage'],
+	props: {
+		recovery: Boolean,
+	},
 	data() {
 		return {
 			username: '',
@@ -63,7 +59,6 @@ module.exports = {
             // whether a kept sign-in opens by itself, null until that is known
             autoLoggingIn: null,
             showMultiFactorAuth: false,
-            showRecover: false,
 		};
 	},
 	computed: {
@@ -115,6 +110,10 @@ module.exports = {
 		]),
 		autoLogin() {
 		    // bypass login on DEV
+			if (this.recovery) {
+				this.autoLoggingIn = false;
+				return;
+			}
 			if (this.network == null) {
 				// looked for before there is a network, so that the form isn't shown and then taken away
 				getRootKeyEntryFromCacheProm().thenApply(kept => this.setKept(kept != null)).exceptionally(t => this.setKept(false));
@@ -283,7 +282,7 @@ module.exports = {
 				});
 		},
 		recovered(creationStart, context) {
-			this.showRecover = false;
+			window.history.replaceState(null, "", "/");
 			this.postLogin(creationStart, context);
 		},
 		postLogin(creationStart, context, restored) {
@@ -313,7 +312,8 @@ module.exports = {
             // a restored sign-in is kept already
             if (that.stayLoggedIn && ! restored) {
                 let rootKey = context.rootKey.toByteArray();
-                setRootKeyIntoCacheProm(context.username, rootKey, context.network).thenApply(function (isSupported) {
+                // the offline login data is cached under the name signed in with, which may be username@peerid
+                setRootKeyIntoCacheProm(context.loginName, rootKey, context.network).thenApply(function (isSupported) {
                     if (isSupported) {
                         console.log("Offline support enabled");
                     } else {
