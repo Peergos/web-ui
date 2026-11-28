@@ -229,11 +229,19 @@
         </li>
         <li
           id="make-available-offline"
-          v-if="allowMakeAvailableOffline"
+          v-if="allowMakeAvailableOffline && offlinePinned === false"
           @keyup.enter="makeAvailableOffline"
           @click="makeAvailableOffline"
         >
           {{ translate("DRIVE.OFFLINE") }}
+        </li>
+        <li
+          id="remove-offline-access"
+          v-if="allowMakeAvailableOffline && offlinePinned === true"
+          @keyup.enter="removeOfflineAccess"
+          @click="removeOfflineAccess"
+        >
+          {{ translate("DRIVE.OFFLINE.REMOVE") }}
         </li>
         <li id="rename-file" v-if="isWritable || canEditArchive" @keyup.enter="rename" @click="rename">
           {{ translate("DRIVE.RENAME") }}
@@ -638,6 +646,8 @@ module.exports = {
             showAppSandbox: false,
             sandboxAppName: '',
             appSandboxProps: null,
+            // whether the file the menu is open on is kept offline, null until the local server says
+            offlinePinned: null,
 			showSelect: false,
 			showWarning: false,
 			showReplace: false,
@@ -1394,6 +1404,24 @@ module.exports = {
             this.showAppRunner = false;
             this.forceSharedRefreshWithUpdate++;
         },
+        offlineRoot(file) {
+            return {
+                writer: peergos.shared.user.fs.OfflineCaps.rootWriter(file),
+                mapKey: peergos.shared.user.fs.OfflineCaps.rootMapKey(file)
+            };
+        },
+        checkOfflinePinned() {
+            this.offlinePinned = null;
+            if (! this.allowMakeAvailableOffline)
+                return;
+            let file = this.selectedFiles[0];
+            let that = this;
+            this.localPost("/peergos/v0/offline/is-pinned", JSON.stringify({root: this.offlineRoot(file)}))
+                .then(res => {
+                    if (that.selectedFiles.length == 1 && that.selectedFiles[0] === file)
+                        that.offlinePinned = res.pinned;
+                }).catch(e => console.log("Couldn't check offline state: " + that.errText(e)));
+        },
         makeAvailableOffline() {
             this.closeMenu();
             if (this.selectedFiles.length != 1)
@@ -1402,14 +1430,27 @@ module.exports = {
             let name = file.getName();
             let that = this;
             peergos.shared.user.fs.OfflineCaps.collect(file, this.context.network).thenApply(groups => {
-                let requests = groups.toArray([]).map(g => that.localPost("/peergos/v0/offline/add",
-                    JSON.stringify({owner: g.owner, writer: g.writer, caps: Array.from(g.caps)})));
-                Promise.all(requests).then(() => {
+                let body = {
+                    root: that.offlineRoot(file),
+                    groups: groups.toArray([]).map(g => ({owner: g.owner, writer: g.writer, caps: Array.from(g.caps)}))
+                };
+                that.localPost("/peergos/v0/offline/add", JSON.stringify(body)).then(() => {
                     that.$toast.info(that.translate("DRIVE.OFFLINE.DONE").replace("$NAME", name));
                 }).catch(e => that.showToastError(that.cleanError(that.errText(e))));
             }).exceptionally(t => {
                 that.showToastError(that.cleanError(that.errText(t)));
             });
+        },
+        removeOfflineAccess() {
+            this.closeMenu();
+            if (this.selectedFiles.length != 1)
+                return;
+            let file = this.selectedFiles[0];
+            let name = file.getName();
+            let that = this;
+            this.localPost("/peergos/v0/offline/remove", JSON.stringify({root: this.offlineRoot(file)})).then(() => {
+                that.$toast.info(that.translate("DRIVE.OFFLINE.REMOVED").replace("$NAME", name));
+            }).catch(e => that.showToastError(that.cleanError(that.errText(e))));
         },
         createThumbnail() {
             this.closeMenu();
@@ -3942,6 +3983,7 @@ module.exports = {
                 }
 
                 this.viewMenu = true
+                this.checkOfflinePinned();
                 Vue.nextTick(() => {
                     this.$refs.driveMenu.$el.focus()
                 });

@@ -99,6 +99,8 @@ module.exports = {
     "DRIVE.THUMB":"Create Thumbnail",
     "DRIVE.OFFLINE":"Make available offline",
     "DRIVE.OFFLINE.DONE":"$NAME will be kept available offline",
+    "DRIVE.OFFLINE.REMOVE":"Remove offline access",
+    "DRIVE.OFFLINE.REMOVED":"$NAME is no longer kept offline",
     "DRIVE.PROPS":"Properties",
     "DRIVE.DETAILS":"Details",
     "DRIVE.ADD.LAUNCH":"Add to Launcher",
