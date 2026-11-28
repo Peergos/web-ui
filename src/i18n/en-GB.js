@@ -97,6 +97,8 @@ module.exports = {
     "DRIVE.SHARED.LINK":"Shared by secret link",
     "DRIVE.DOWNLOAD.ZIP":"Download as Zip",
     "DRIVE.THUMB":"Create Thumbnail",
+    "DRIVE.OFFLINE":"Make available offline",
+    "DRIVE.OFFLINE.DONE":"$NAME will be kept available offline",
     "DRIVE.PROPS":"Properties",
     "DRIVE.DETAILS":"Details",
     "DRIVE.ADD.LAUNCH":"Add to Launcher",

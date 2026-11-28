@@ -227,6 +227,14 @@
         >
           {{ translate("DRIVE.DOWNLOAD") }}
         </li>
+        <li
+          id="make-available-offline"
+          v-if="allowMakeAvailableOffline"
+          @keyup.enter="makeAvailableOffline"
+          @click="makeAvailableOffline"
+        >
+          {{ translate("DRIVE.OFFLINE") }}
+        </li>
         <li id="rename-file" v-if="isWritable || canEditArchive" @keyup.enter="rename" @click="rename">
           {{ translate("DRIVE.RENAME") }}
         </li>
@@ -491,6 +499,8 @@ const Replace = require("../components/replace/Replace.vue");
 const Spinner = require("../components/spinner/Spinner.vue");
 const offlineMixin = require("../mixins/offline/index.js");
 const UriDecoder = require("../mixins/uridecoder/index.js");
+const localServer = require("../mixins/localserver/index.js");
+const loopback = require("../mixins/loopback/index.js");
 const Warning = require('../components/Warning.vue');
 
 const helpers = require("../mixins/storage/index.js");
@@ -665,7 +675,7 @@ module.exports = {
             disallowedFilenames: new Map(),
 		};
 	},
-	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder],
+	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder, localServer],
         mounted: function() {
                         let grid = localStorage.getItem("isGrid");
                         if (grid != null)
@@ -977,6 +987,10 @@ module.exports = {
 		},
 		allowSecretLinkMultiSelect() {
 			return this.allowShare && !this.isSecretLink && !this.isNotMe;
+		},
+		allowMakeAvailableOffline() {
+			return this.isLoggedIn && this.archive == null && this.selectedFiles.length == 1
+				&& loopback.isLoopbackHost(window.location.hostname);
 		},
 		allowAddingToLauncher() {
             try {
@@ -1379,6 +1393,23 @@ module.exports = {
         closeAppRunner() {
             this.showAppRunner = false;
             this.forceSharedRefreshWithUpdate++;
+        },
+        makeAvailableOffline() {
+            this.closeMenu();
+            if (this.selectedFiles.length != 1)
+                return;
+            let file = this.selectedFiles[0];
+            let name = file.getName();
+            let that = this;
+            peergos.shared.user.fs.OfflineCaps.collect(file, this.context.network).thenApply(groups => {
+                let requests = groups.toArray([]).map(g => that.localPost("/peergos/v0/offline/add",
+                    JSON.stringify({owner: g.owner, writer: g.writer, caps: Array.from(g.caps)})));
+                Promise.all(requests).then(() => {
+                    that.$toast.info(that.translate("DRIVE.OFFLINE.DONE").replace("$NAME", name));
+                }).catch(e => that.showToastError(that.cleanError(that.errText(e))));
+            }).exceptionally(t => {
+                that.showToastError(that.cleanError(that.errText(t)));
+            });
         },
         createThumbnail() {
             this.closeMenu();
