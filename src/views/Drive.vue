@@ -233,7 +233,7 @@
           @keyup.enter="makeAvailableOffline"
           @click="makeAvailableOffline"
         >
-          {{ translate("DRIVE.OFFLINE") }}
+          {{ translate("DRIVE.KEEP.OFFLINE") }}
         </li>
         <li
           id="remove-offline-access"
@@ -241,7 +241,7 @@
           @keyup.enter="removeOfflineAccess"
           @click="removeOfflineAccess"
         >
-          {{ translate("DRIVE.OFFLINE.REMOVE") }}
+          {{ translate("DRIVE.KEEP.OFFLINE.REMOVE") }}
         </li>
         <li id="rename-file" v-if="isWritable || canEditArchive" @keyup.enter="rename" @click="rename">
           {{ translate("DRIVE.RENAME") }}
@@ -1429,13 +1429,13 @@ module.exports = {
             let file = this.selectedFiles[0];
             let name = file.getName();
             let that = this;
-            peergos.shared.user.fs.OfflineCaps.collect(file, this.context.network).thenApply(groups => {
+            peergos.shared.user.fs.OfflineCaps.collect(file, "/" + this.path.join("/"), this.context).thenApply(groups => {
                 let body = {
                     root: that.offlineRoot(file),
                     groups: groups.toArray([]).map(g => ({owner: g.owner, writer: g.writer, caps: Array.from(g.caps)}))
                 };
                 that.localPost("/peergos/v0/offline/add", JSON.stringify(body)).then(() => {
-                    that.$toast.info(that.translate("DRIVE.OFFLINE.DONE").replace("$NAME", name));
+                    that.$toast.info(that.translate("DRIVE.KEEP.OFFLINE.DONE").replace("$NAME", name));
                 }).catch(e => that.showToastError(that.cleanError(that.errText(e))));
             }).exceptionally(t => {
                 that.showToastError(that.cleanError(that.errText(t)));
@@ -1449,7 +1449,7 @@ module.exports = {
             let name = file.getName();
             let that = this;
             this.localPost("/peergos/v0/offline/remove", JSON.stringify({root: this.offlineRoot(file)})).then(() => {
-                that.$toast.info(that.translate("DRIVE.OFFLINE.REMOVED").replace("$NAME", name));
+                that.$toast.info(that.translate("DRIVE.KEEP.OFFLINE.REMOVED").replace("$NAME", name));
             }).catch(e => that.showToastError(that.cleanError(that.errText(e))));
         },
         createThumbnail() {
