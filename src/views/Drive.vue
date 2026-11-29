@@ -227,6 +227,22 @@
         >
           {{ translate("DRIVE.DOWNLOAD") }}
         </li>
+        <li
+          id="make-available-offline"
+          v-if="allowMakeAvailableOffline && offlinePinned === false"
+          @keyup.enter="makeAvailableOffline"
+          @click="makeAvailableOffline"
+        >
+          {{ translate("DRIVE.KEEP.OFFLINE") }}
+        </li>
+        <li
+          id="remove-offline-access"
+          v-if="allowMakeAvailableOffline && offlinePinned === true"
+          @keyup.enter="removeOfflineAccess"
+          @click="removeOfflineAccess"
+        >
+          {{ translate("DRIVE.KEEP.OFFLINE.REMOVE") }}
+        </li>
         <li id="rename-file" v-if="isWritable || canEditArchive" @keyup.enter="rename" @click="rename">
           {{ translate("DRIVE.RENAME") }}
         </li>
@@ -491,6 +507,8 @@ const Replace = require("../components/replace/Replace.vue");
 const Spinner = require("../components/spinner/Spinner.vue");
 const offlineMixin = require("../mixins/offline/index.js");
 const UriDecoder = require("../mixins/uridecoder/index.js");
+const localServer = require("../mixins/localserver/index.js");
+const loopback = require("../mixins/loopback/index.js");
 const Warning = require('../components/Warning.vue');
 
 const helpers = require("../mixins/storage/index.js");
@@ -504,6 +522,7 @@ const router = require("../mixins/router/index.js");
 const launcherMixin = require("../mixins/launcher/index.js");
 const sandboxMixin = require("../mixins/sandbox/index.js");
 const errorsMixin = require("../mixins/errors/index.js");
+const loginReads = require("../mixins/login-reads/index.js");
 
 module.exports = {
 	components: {
@@ -628,6 +647,8 @@ module.exports = {
             showAppSandbox: false,
             sandboxAppName: '',
             appSandboxProps: null,
+            // whether the file the menu is open on is kept offline, null until the local server says
+            offlinePinned: null,
 			showSelect: false,
 			showWarning: false,
 			showReplace: false,
@@ -665,7 +686,7 @@ module.exports = {
             disallowedFilenames: new Map(),
 		};
 	},
-	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder],
+	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder, localServer],
         mounted: function() {
                         let grid = localStorage.getItem("isGrid");
                         if (grid != null)
@@ -977,6 +998,10 @@ module.exports = {
 		},
 		allowSecretLinkMultiSelect() {
 			return this.allowShare && !this.isSecretLink && !this.isNotMe;
+		},
+		allowMakeAvailableOffline() {
+			return this.isLoggedIn && this.archive == null && this.selectedFiles.length == 1
+				&& loopback.isLoopbackHost(window.location.hostname);
 		},
 		allowAddingToLauncher() {
             try {
@@ -1380,6 +1405,54 @@ module.exports = {
             this.showAppRunner = false;
             this.forceSharedRefreshWithUpdate++;
         },
+        offlineRoot(file) {
+            return {
+                writer: peergos.shared.user.fs.OfflineCaps.rootWriter(file),
+                mapKey: peergos.shared.user.fs.OfflineCaps.rootMapKey(file)
+            };
+        },
+        checkOfflinePinned() {
+            this.offlinePinned = null;
+            if (! this.allowMakeAvailableOffline)
+                return;
+            let file = this.selectedFiles[0];
+            let that = this;
+            this.localPost("/peergos/v0/offline/is-pinned", JSON.stringify({root: this.offlineRoot(file)}))
+                .then(res => {
+                    if (that.selectedFiles.length == 1 && that.selectedFiles[0] === file)
+                        that.offlinePinned = res.pinned;
+                }).catch(e => console.log("Couldn't check offline state: " + that.errText(e)));
+        },
+        makeAvailableOffline() {
+            this.closeMenu();
+            if (this.selectedFiles.length != 1)
+                return;
+            let file = this.selectedFiles[0];
+            let name = file.getName();
+            let that = this;
+            peergos.shared.user.fs.OfflineCaps.collect(file, "/" + this.path.join("/"), this.context).thenApply(groups => {
+                let body = {
+                    root: that.offlineRoot(file),
+                    groups: groups.toArray([]).map(g => ({owner: g.owner, writer: g.writer, caps: Array.from(g.caps)}))
+                };
+                that.localPost("/peergos/v0/offline/add", JSON.stringify(body)).then(() => {
+                    that.$toast.info(that.translate("DRIVE.KEEP.OFFLINE.DONE").replace("$NAME", name));
+                }).catch(e => that.showToastError(that.cleanError(that.errText(e))));
+            }).exceptionally(t => {
+                that.showToastError(that.cleanError(that.errText(t)));
+            });
+        },
+        removeOfflineAccess() {
+            this.closeMenu();
+            if (this.selectedFiles.length != 1)
+                return;
+            let file = this.selectedFiles[0];
+            let name = file.getName();
+            let that = this;
+            this.localPost("/peergos/v0/offline/remove", JSON.stringify({root: this.offlineRoot(file)})).then(() => {
+                that.$toast.info(that.translate("DRIVE.KEEP.OFFLINE.REMOVED").replace("$NAME", name));
+            }).catch(e => that.showToastError(that.cleanError(that.errText(e))));
+        },
         createThumbnail() {
             this.closeMenu();
             if (this.selectedFiles.length != 1)
@@ -1643,6 +1716,7 @@ module.exports = {
 		 *  the folder. */
 		folderNotOpened(path, throwable, selectedFilename, callback) {
 		    this.showSpinner = false;
+		    loginReads.finish(this.context);
 		    let message = this.noteOffline(throwable) || this.$store.state.offline ?
 			this.translate("DRIVE.OFFLINE.FOLDER") : this.uriDecode(throwable.getMessage());
 		    this.$toast.error(message, {id: 'folder'});
@@ -1779,6 +1853,7 @@ module.exports = {
                                             console.log('Folder contains files with disallowed filenames!');
                                         }
 					that.files = allowedFiles;
+                                        loginReads.finish(that.context);
                                         if (selectedFilename != null) {
                                             that.selectedFiles = that.files.filter(f => f.getName() == selectedFilename);
                                             that.openFile();
@@ -1815,6 +1890,8 @@ module.exports = {
                             const remaining = {"count":allowedFiles.length}
                             that.context.getDirectorySharingState(directoryPath).thenApply(function (updatedSharedWithState) {
                                 that.sharedWithState = updatedSharedWithState;
+                                if (allowedFiles.length == 0)
+                                    loginReads.finish(that.context);
                                     
                                 current.getChildrenFromCaps(peergos.client.JsUtil.asSet(allowedFiles), {accept:function(results) {
                                     var arr = results.toArray();
@@ -1835,6 +1912,7 @@ module.exports = {
                                     }
                                     remaining.count -= arr.length;
                                     if (remaining.count == 0) {
+                                        loginReads.finish(that.context);
                                         if (selectedFilename != null) {
                                             that.selectedFiles = that.files.filter(f => f.getName() == selectedFilename);
                                             that.openFile();
@@ -3911,6 +3989,7 @@ module.exports = {
                 }
 
                 this.viewMenu = true
+                this.checkOfflinePinned();
                 Vue.nextTick(() => {
                     this.$refs.driveMenu.$el.focus()
                 });
