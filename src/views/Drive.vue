@@ -522,6 +522,7 @@ const router = require("../mixins/router/index.js");
 const launcherMixin = require("../mixins/launcher/index.js");
 const sandboxMixin = require("../mixins/sandbox/index.js");
 const errorsMixin = require("../mixins/errors/index.js");
+const loginReads = require("../mixins/login-reads/index.js");
 
 module.exports = {
 	components: {
@@ -1715,6 +1716,7 @@ module.exports = {
 		 *  the folder. */
 		folderNotOpened(path, throwable, selectedFilename, callback) {
 		    this.showSpinner = false;
+		    loginReads.finish(this.context);
 		    let message = this.noteOffline(throwable) || this.$store.state.offline ?
 			this.translate("DRIVE.OFFLINE.FOLDER") : this.uriDecode(throwable.getMessage());
 		    this.$toast.error(message, {id: 'folder'});
@@ -1851,6 +1853,7 @@ module.exports = {
                                             console.log('Folder contains files with disallowed filenames!');
                                         }
 					that.files = allowedFiles;
+                                        loginReads.finish(that.context);
                                         if (selectedFilename != null) {
                                             that.selectedFiles = that.files.filter(f => f.getName() == selectedFilename);
                                             that.openFile();
@@ -1887,6 +1890,8 @@ module.exports = {
                             const remaining = {"count":allowedFiles.length}
                             that.context.getDirectorySharingState(directoryPath).thenApply(function (updatedSharedWithState) {
                                 that.sharedWithState = updatedSharedWithState;
+                                if (allowedFiles.length == 0)
+                                    loginReads.finish(that.context);
                                     
                                 current.getChildrenFromCaps(peergos.client.JsUtil.asSet(allowedFiles), {accept:function(results) {
                                     var arr = results.toArray();
@@ -1907,6 +1912,7 @@ module.exports = {
                                     }
                                     remaining.count -= arr.length;
                                     if (remaining.count == 0) {
+                                        loginReads.finish(that.context);
                                         if (selectedFilename != null) {
                                             that.selectedFiles = that.files.filter(f => f.getName() == selectedFilename);
                                             that.openFile();

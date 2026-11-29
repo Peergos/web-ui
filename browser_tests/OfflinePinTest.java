@@ -11,7 +11,8 @@ import java.util.*;
  *
  *  The proxy's ordinary block cache is deleted before the offline half, so the file can only come
  *  from what was pinned. A second file is pinned and then removed again, which must put its menu
- *  back to offering to make it available offline.
+ *  back to offering to make it available offline. Last, a fresh page signs in offline, from what the
+ *  first sign in read.
  *
  *  Usage: java -cp ../server/Peergos.jar OfflinePinTest.java [engine]
  */
@@ -51,6 +52,20 @@ public class OfflinePinTest {
             Path downloads = Temp.directory("peergos-offline-dl-");
             try (WebDriver d = Browsers.launch(Browsers.engine(engine), downloads, headless)) {
                 signIn(d, proxyPort, proxyDir, me);
+                // before anything else is read, which would be kept as part of signing in too
+                awaitLogin(proxyPort, proxyDir);
+                Map<String, Object> loginStatus = status(proxyPort, proxyDir);
+                // listing the drive reads the first chunk node of each file, which mustn't pull in its data
+                if (((Number) loginStatus.get("size")).longValue() > 1024 * 1024)
+                    throw new AssertionError("Signing in kept more than it read: " + loginStatus);
+                // friends' spaces aren't kept, as keeping them current would tell the network who they are
+                long owners = ((List<Map<String, Object>>) loginStatus.get("writers")).stream()
+                        .map(w -> w.get("owner"))
+                        .distinct()
+                        .count();
+                if (owners != 1)
+                    throw new AssertionError("Signing in kept writers of other owners: " + loginStatus);
+                System.out.println("  ok   what signing in read is kept: " + loginStatus);
 
                 menuAction(d, "offline-pinned.bin", "#make-available-offline");
                 awaitStatus(proxyPort, proxyDir, 1);
@@ -68,10 +83,11 @@ public class OfflinePinTest {
                 long pinnedBytes = ((Number) status.get("size")).longValue();
                 if (pinnedBytes < SIZE)
                     throw new AssertionError("Only " + pinnedBytes + " bytes pinned for a " + SIZE + " byte file: " + status);
+                // the removed pin's data mustn't stay, kept by signing in having listed it
+                if (pinnedBytes > SIZE + 1024 * 1024)
+                    throw new AssertionError(pinnedBytes + " bytes pinned for one " + SIZE + " byte file and a sign in: " + status);
                 System.out.println("  ok   " + pinnedBytes + " bytes pinned: " + status);
 
-                // The tab stays signed in: signing in needs blocks that pins don't cover, which the
-                // ordinary cache holds and which are deleted below to show the file comes from the pins
                 System.out.println("stopping the server, and clearing the proxy's block cache");
                 server.close();
                 server = null;
@@ -105,6 +121,18 @@ public class OfflinePinTest {
                         throw new AssertionError("The unpinned file downloaded offline too, so the test shows nothing about pinning");
                 }
                 System.out.println("  ok   the file whose pin was removed is not available offline");
+
+                System.out.println("signing in again on a fresh page, still offline");
+                d.navigate("http://localhost:" + proxyPort + "/");
+                d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);
+                long signInStart = System.currentTimeMillis();
+                Page.login(d, me.name(), me.password());
+                Page.gotoDrive(d);
+                d.waitUntil("a tile for offline-pinned.bin", () -> Boolean.TRUE.equals(d.scriptQuiet(
+                        "return [...document.querySelectorAll('.grid-card .card__name')]"
+                        + ".some(n => n.textContent.trim() === 'offline-pinned.bin')")), 60_000);
+                screenshot(d, "offline-signed-in.png");
+                System.out.println("  ok   signed in offline and listed the drive in " + (System.currentTimeMillis() - signInStart) + " ms");
             }
             System.out.println("PASS");
         } catch (Throwable t) {
@@ -230,6 +258,20 @@ public class OfflinePinTest {
             WebDriver.sleep(1000);
         }
         throw new AssertionError("Offline status never reached " + pins + " synced pins: " + status);
+    }
+
+    private static void awaitLogin(int port, Path dir) throws Exception {
+        long end = System.currentTimeMillis() + 120_000;
+        Map<String, Object> status = null;
+        while (System.currentTimeMillis() < end) {
+            status = status(port, dir);
+            List<Map<String, Object>> writers = (List<Map<String, Object>>) status.get("writers");
+            if (((Number) status.get("logins")).intValue() == 1 && ! writers.isEmpty()
+                    && writers.stream().allMatch(w -> Boolean.TRUE.equals(w.get("synced"))))
+                return;
+            WebDriver.sleep(1000);
+        }
+        throw new AssertionError("What signing in read was never kept: " + status);
     }
 
     private static int freePort() throws IOException {
