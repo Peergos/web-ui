@@ -33,6 +33,7 @@ const routerMixins = require("../mixins/router/index.js");
 const UriDecoder = require('../mixins/uridecoder/index.js');
 const offlineMixin = require("../mixins/offline/index.js");
 const loopback = require("../mixins/loopback/index.js");
+const loginReads = require("../mixins/login-reads/index.js");
 const i18n = require("../i18n/index.js");
 
 module.exports = {
@@ -112,12 +113,14 @@ module.exports = {
                             } else {
                                 that.isLoggingIn = true;
                                 let entryData = peergos.shared.user.UserStaticData.fromByteArray(entryPoints);
+                                loginReads.start();
                                 peergos.shared.user.UserContext.restoreContext(rootKeyPair.username, loginRoot, entryData,
                                     that.network, that.crypto, { accept: (x) => (that.$toast.info(x,{ id: 'login' })) }
                                 ).thenApply(function (context) {
                                       that.postLogin(creationStart, context);
                                 })
                                 .exceptionally(function (throwable) {
+                                    loginReads.cancel();
                                     that.isLoggingIn = false;
                                     that.autoLoggingIn = false;
                                     that.noteOffline(throwable);
@@ -168,6 +171,7 @@ module.exports = {
                     that.showMultiFactorAuth = true;
                     return future;
             };
+			loginReads.start();
 			peergos.shared.user.UserContext.signIn(
 				that.username,
 				that.password,
@@ -183,6 +187,7 @@ module.exports = {
                     that.postLogin(creationStart, context);
 				})
 				.exceptionally(function (throwable) {
+                    loginReads.cancel();
                     that.isLoggingIn = false;
                     that.noteOffline(throwable);
                     if (throwable.getMessage().startsWith('Invalid+TOTP+code')) {
@@ -227,6 +232,9 @@ module.exports = {
                 });
             }
             context.ensureCurrentHost();
+            // the drive finishes it once it has listed its first folder
+            if (that.appFromUrl() !== 'Drive')
+                loginReads.finish(context);
 		},
 		appFromUrl(){
 			const props = this.getPropsFromUrl();

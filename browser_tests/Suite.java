@@ -94,6 +94,7 @@ public class Suite {
             t("calendar repeat and reminder", () -> CalendarRepeatTest.run(args1));
             t("a series cut short keeps the parts of its rule the form can't show", () -> CalendarShortenedRuleTest.run(args1));
             t("calendar task", () -> CalendarTaskTest.run(args1));
+            t("calendar search lists what is to come first, with the year where it isn't this one", () -> CalendarSearchOrderTest.run(args1));
             t("a link to a calendar entry opens it", () -> CalendarEntryLinkTest.run(args1));
             t("calendar sharing stays with the host", () -> CalendarSharingTest.run(args1));
             t("a series cut by this-and-following ends after the occurrences it had left", () -> CalendarFollowingCountTest.run(args1));
@@ -105,6 +106,7 @@ public class Suite {
             t("a blocked user's comment is hidden in the feed", () -> NewsFeedBlockTest.run(args1));
             t("hidden files aren't listed in the drive", () -> HiddenFilesTest.run(args1));
             t("a search of nested folders, ended by closing its dialog", () -> SearchDialogTest.run(args1));
+            t("the drive stays put behind the search dialog and a phone's navigation panel", () -> OverlayScrollTest.run(args1));
             t("a delete that fails part way leaves the drive usable", () -> DeleteSpinnerTest.run(args1));
             t("a copy over the quota is refused and leaves the drive usable", () -> CopyOverQuotaTest.run(args1));
             t("a drag that lands nowhere leaves what was cut to paste", () -> DragThenPasteTest.run(args1));
