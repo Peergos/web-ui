@@ -61,6 +61,7 @@ public class Suite {
             t("a long path trail opens out", () -> PathExpandTest.run(args1));
             t("what the mount page shows once mounted", () -> MountCardTest.run(args1));
             t("what the mount page says about syncing into a phone's own apps", () -> MountDeviceTest.run(args1));
+            t("the sync page says when Android holds background sync back to save battery", () -> SyncBatteryTest.run(args1));
             t("the launcher's apps and shortcuts", () -> LauncherViewTest.run(args1));
             t("an app left open by a view change answers nothing once reopened", () -> AppLeftOpenTest.run(args1));
             t("signing in with no apps installed yet", () -> NoAppsYetTest.run(args1));
