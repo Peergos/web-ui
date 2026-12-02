@@ -68,6 +68,7 @@ public class Suite {
             t("an app reaches only its own chats", () -> AppChatIsolationTest.run(args1));
             t("choosing between two apps for a file, and always using one", () -> AppChoiceTest.run(args1));
             t("an app's folder grants: details, rename, move and a suggested folder", () -> AppFolderGrantTest.run(args1));
+            t("an app's save prompt says OK", () -> SavePromptTest.run(args1));
             t("a folder app can't read a sibling whose name starts the same", () -> FolderAppSiblingTest.run(args1));
             t("Address Book, in the navigation on its own subdomain", () -> AddressBookTest.run(args1));
             t("Address Book keeps contacts where they belong when Peergos is slow", () -> AddressBookSafetyTest.run(args1));
