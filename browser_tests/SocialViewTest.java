@@ -67,6 +67,15 @@ public class SocialViewTest {
             d.waitForScript("the friend's profile", "document.body.innerText.includes('" + p.friend + "') && !!document.querySelector('.pg-dialog__mask')", 30_000);
             d.navigate(url + "/");
             Page.login(d, p.me, People.PASSWORD);
+            // The server's list of names can name someone twice (a mirror server adds a user who signs
+            // up on it, then again from the pki) or lack someone, such as us when we signed up after
+            // the page loaded. This test's server is the pki node, so the page is handed such a list
+            // before the view reads it: without us, with a friend twice and, last, a stranger twice.
+            d.script("const [me, friend, stranger] = arguments;"
+                    + " const n = " + Page.VUE + ".root().$store.state.context.network;"
+                    + " n.usernames = peergos.client.JsUtil.asList(n.usernames.toArray([])"
+                    + "   .filter(x => x !== me && x !== stranger).concat([friend, stranger, stranger]));"
+                    + " return 1;", p.me, p.friend, p.stranger);
             openSocial(d);
             System.out.println("  ok   a friend's name opens their profile");
 
@@ -94,6 +103,13 @@ public class SocialViewTest {
                         + " box top/height " + m.get(0) + "/" + m.get(1) + ", Send " + m.get(2) + "/" + m.get(3) + ", field height " + m.get(4));
             d.script("window.__social.targetUsernames = []; return 1;");
             System.out.println("  ok   with six names chosen the field is " + m.get(4) + "px tall and Send stays " + m.get(3) + "px, level with the box");
+
+            long stranger = suggested(d, p.stranger), me = suggested(d, p.me), friend = suggested(d, p.friend);
+            if (stranger != 1 || friend != 0 || me != 0)
+                throw new AssertionError("From a list without us, with " + p.friend + " (a friend) twice and " + p.stranger
+                        + " twice at its end, " + p.stranger + " should be suggested once and " + p.friend + " and " + p.me
+                        + " (us) not at all, but they are suggested " + stranger + ", " + friend + " and " + me + " times");
+            System.out.println("  ok   a name listed twice is suggested once, a friend listed twice not at all, and a list without us still suggests its last name");
 
             d.script("const i = document.querySelector('.social-invite input'); i.value = arguments[0];"
                     + " i.dispatchEvent(new Event('input', {bubbles: true}));"
@@ -215,6 +231,17 @@ public class SocialViewTest {
         // the sections are drawn from what the store already holds; the lists are only this
         // account's once the view's own load has come back
         d.waitForScript("the lists loaded", "window.__social.loaded", 60_000);
+    }
+
+    /** Types a name into the send field and counts the rows suggesting exactly that name. */
+    private static long suggested(WebDriver d, String name) {
+        d.script("const i = document.querySelector('.social-send input'); i.value = '';"
+                + " i.dispatchEvent(new Event('input', {bubbles: true})); return 1;");
+        d.sendKeys(d.find(".social-send input"), name);
+        d.waitForScript("suggestions for " + name, "document.querySelector('.social-send input').value === '" + name + "'"
+                + " && document.querySelector('.social-send .options').style.display !== 'none'", 10_000);
+        return ((Number) d.script("return [...document.querySelectorAll('.social-send .options li')]"
+                + ".filter(li => li.textContent.trim() === arguments[0]).length", name)).longValue();
     }
 
     private static final String SECTION = "[...document.querySelectorAll('.social-section')].find(s => s.querySelector('h2').textContent.trim() === arguments[0])";

@@ -338,14 +338,11 @@ module.exports = {
 			'getPath'
 		]),
         usernames() {
-	    let userList = this.context.network.usernames.toArray([])
-	    // remove our username
-	    userList.splice(userList.indexOf(this.context.username), 1);
-            // remove current friends
-	    this.socialData.friends.forEach(function(name){
-                userList.splice(userList.indexOf(name), 1);
-            });
-            return userList;
+            // a mirror server can list someone twice: once from their sign-up there, once from the pki
+            let userList = [...new Set(this.context.network.usernames.toArray([]))];
+            // not ourselves or a friend; a name the list doesn't have removes nothing else
+            let me = this.context.username, friends = this.socialData.friends;
+            return userList.filter(name => name !== me && ! friends.includes(name));
         },
         allFollowers() {
             return this.socialData.friends.concat(this.socialData.followers);
