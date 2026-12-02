@@ -88,11 +88,6 @@ module.exports = {
   position:absolute;
 }
 
-/* a wait the page under it stays usable through, which can be long on a connection that hangs */
-.pg-spinner--passive {
-    pointer-events: none;
-}
-
 /* anchored, not just fixed: a fixed box with no offset starts at wherever it
    flowed, so the spinner drew below the middle of the page - or off it */
 .spinner-fixed-position {
