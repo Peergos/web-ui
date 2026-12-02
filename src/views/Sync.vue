@@ -574,7 +574,7 @@ module.exports = {
 
 		getSyncState() {
 			let that = this;
-			this.localPost("/peergos/v0/sync/get-pairs").then(function(result, err) {
+			return this.localPost("/peergos/v0/sync/get-pairs").then(function(result, err) {
 				if (result == null || result.pairs == null)
 					return;
 				// keep the live status already merged onto the previous objects
@@ -734,7 +734,7 @@ module.exports = {
 						return that.context.createSecretLink(peergosDir, true, java.util.Optional.empty(), "", "", false);
 					}).thenCompose(link => {
 						const cap = link.toLinkString(that.context.signer.publicKeyHash)
-						const label = cap.substring(cap.lastIndexOf("/", cap.indexOf("#")) + 1, cap.indexOf("#"))
+						const label = that.linkLabel(cap)
 						// localPost returns a native Promise; thenCompose requires the java
 						// future type, so bridge rather than returning the Promise
 						let added = peergos.shared.util.Futures.incomplete();
@@ -863,18 +863,62 @@ module.exports = {
 			let that = this;
 			this.confirm_message = this.translate("SYNC.STOPPAIR.CONFIRM");
 			this.confirm_body = this.fmt("SYNC.STOPPAIR.BODY", this.prettifyHostFolder(pair.localpath));
-			this.confirm_func = () => { that.removeSyncPair(pair.label); };
+			this.confirm_func = () => { that.removeSyncPair(pair); };
 			this.confirm_cancel_func = () => {};
 			this.showConfirm = true;
 		},
 
-		removeSyncPair(label) {
+		removeSyncPair(pair) {
 			let that = this;
 			// a removal that already happened answers with an error, so reload from the
 			// server either way rather than report a failure for a pair that has gone
-			this.localPost("/peergos/v0/sync/remove-pair?label=" + label)
+			this.localPost("/peergos/v0/sync/remove-pair?label=" + pair.label)
 				.catch(() => {})
-				.then(() => that.getSyncState());
+				.then(() => that.getSyncState())
+				.then(() => {
+					// only once the pair is gone, or the link it still syncs through would be revoked
+					if (! that.syncPairs.some(p => p.label === pair.label))
+						that.deleteSyncLink(pair);
+				});
+		},
+
+		/** Add folder makes a writable link for each folder it syncs, which nothing else holds. Left
+		 *  behind, it stays live and Drive goes on showing it, so it goes with the folder: only that
+		 *  link, and only while it holds just this folder. It is found by its label and its members
+		 *  read from the link itself, as the folder may have been renamed or moved since it was added.
+		 *  One already deleted leaves nothing to do. */
+		deleteSyncLink(pair, retried) {
+			let that = this;
+			this.context.getAllSecretLinks().thenCompose(links => {
+				let link = links.toArray([]).find(l => that.linkLabel(that.context.getLinkString(l.getProps())) === pair.label);
+				if (link == null) {
+					// gone after a try that failed: that try got part way, and the folder's keys may not all be new
+					if (retried)
+						that.$toast.error(that.fmt("SYNC.STOPPAIR.LINKLEFT", pair.remotepath), {timeout: false});
+					return that.completed(null);
+				}
+				return that.context.getSecretLinkMembers(link.getProps()).thenCompose(members => {
+					let paths = members.toArray([]).map(m => m.getPath());
+					if (paths.length != 1)
+						return that.completed(null);
+					return that.context.deleteSecretLinkFrom(link.getLabel(), peergos.client.JsUtil.asList(paths));
+				});
+			}).exceptionally(t => {
+				console.log(t);
+				// another device writing into the folder while its keys are replaced stops the update: try once more,
+				// once the pointers this page keeps for 7 s have been read again
+				if (! retried && /PointerCAS|CAS exception|CasException/.test(that.errText(t))) {
+					setTimeout(() => that.deleteSyncLink(pair, true), 8000);
+					return null;
+				}
+				that.$toast.error(that.fmt("SYNC.STOPPAIR.LINKLEFT", pair.remotepath), {timeout: false});
+				return null;
+			});
+		},
+
+		/** the part of a link string the sync api calls a pair's label */
+		linkLabel(link) {
+			return link.substring(link.lastIndexOf("/", link.indexOf("#")) + 1, link.indexOf("#"));
 		},
 
 		openPeergosFolderPicker() {
