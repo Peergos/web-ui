@@ -484,9 +484,7 @@ module.exports = {
             let that = this;
             this.error = null;
             this.startWorking("MOUNT.CHECKING_MFA");
-            this.context.network.account.getSecondAuthMethods(
-                this.context.username, this.context.signer
-            ).thenApply(mfaMethods => {
+            this.context.getSecondAuthMethods().thenApply(mfaMethods => {
                 that.stopWorking();
                 // only other mounts' names matter - the number distinguishes them from each other
                 const existingNames = mfaMethods.toArray([]).map(m => m.name);

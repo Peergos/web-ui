@@ -111,7 +111,7 @@ module.exports = {
     created: function() {
         let that = this;
         this.showSpinner = true;
-        this.context.network.account.getSecondAuthMethods(this.context.username, this.context.signer).thenApply(mfaMethods => {
+        this.context.getSecondAuthMethods().thenApply(mfaMethods => {
             let methods = mfaMethods.toArray([]);
             for(var i=0; i < methods.length;i++) {
                 let method = methods[i];

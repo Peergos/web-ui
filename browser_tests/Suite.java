@@ -116,6 +116,7 @@ public class Suite {
             t("a file with a secret link moved, its question answered and closed, and a folder with one inside", () -> MoveSharedFileTest.run(args1));
             t("a file picked while its folder loads stays picked", () -> PickDuringLoadTest.run(args1));
             t("change password with an authenticator app", () -> ChangePasswordMfaTest.run(args1));
+            t("SLH-DSA identities: a sign up makes one, a sign in moves to one, and the page keeps responding", () -> SlhdsaIdentityTest.run(args1));
             t("friends again after blocking and unblocking", () -> BlockRefriendTest.run(args1));
             t("an entry renamed keeps the alarms the dialog does not show", () -> CalendarOtherAlarmsTest.run(args1));
             t("calendar repeat shapes", () -> CalendarRecurrenceTest.run(args1));

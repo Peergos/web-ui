@@ -1925,6 +1925,71 @@ function mldsa44_verify(signature, message, publicKey) {
     return future;
 }
 
+function slhdsa_sha2_128f_public_key(seed) {
+    var keys = window.slh_dsa_sha2_128f.keygen(new Uint8Array(seed));
+    return convertToByteArray(new Int8Array(keys.publicKey));
+}
+
+// SLH-DSA signing takes a few hundred ms, so it runs off the page's thread, a few at once, as at sign up
+var slhdsaWorkerCount = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 4));
+var slhdsaCallbacks = new Map();
+var slhdsaNextId = 0;
+// outstanding signatures per worker: an idle one is used first, so another starts only when all are busy
+var slhdsaBusy = [];
+function slhdsaPickWorker() {
+    var best = 0;
+    for (var i = 0; i < slhdsaWorkerCount; i++) {
+        if (!(slhdsaBusy[i] > 0))
+            return i;
+        if (slhdsaBusy[i] < slhdsaBusy[best])
+            best = i;
+    }
+    return best;
+}
+var slhdsaWorkers = lazyWorkerPool(slhdsaWorkerCount, function() {
+    var w = new Worker('/js/slhdsa-worker.js');
+    w.onmessage = function(e) {
+        var pending = slhdsaCallbacks.get(e.data.id);
+        if (pending) {
+            slhdsaCallbacks.delete(e.data.id);
+            slhdsaBusy[pending.worker]--;
+            if (e.data.error)
+                pending.reject(e.data.error);
+            else
+                pending.resolve(e.data.result);
+        }
+    };
+    return w;
+});
+
+function slhdsa_sha2_128f_sign(message, context, seed) {
+    var future = peergos.shared.util.Futures.incomplete();
+    var id = slhdsaNextId++;
+    var worker = slhdsaPickWorker();
+    slhdsaBusy[worker] = (slhdsaBusy[worker] || 0) + 1;
+    slhdsaCallbacks.set(id, {
+        worker: worker,
+        resolve: function(sig) {
+            future.complete(convertToByteArray(new Int8Array(sig)));
+        },
+        reject: function(err) {
+            future.completeExceptionally(java.lang.Throwable.of(new Error(err)));
+        }
+    });
+    slhdsaWorkers(worker).postMessage({id: id, message: new Uint8Array(message), context: new Uint8Array(context), seed: new Uint8Array(seed)});
+    return future;
+}
+
+function slhdsa_sha2_128f_verify(signature, message, context, publicKey) {
+    var future = peergos.shared.util.Futures.incomplete();
+    try {
+        future.complete(window.slh_dsa_sha2_128f.verify(new Uint8Array(publicKey), new Uint8Array(message), new Uint8Array(signature), new Uint8Array(context)));
+    } catch (e) {
+        future.complete(false);
+    }
+    return future;
+}
+
 if (window.crypto.subtle == null) { // polyfill webcrypto if it is absent
     console.log("Using webcrypto polyfill.");
     window.crypto.subtle = {
@@ -2304,6 +2369,9 @@ var tweetNaCl = {
         this.mldsa44_public_key = mldsa44_public_key;
         this.mldsa44_sign = mldsa44_sign;
         this.mldsa44_verify = mldsa44_verify;
+        this.slhdsa_sha2_128f_public_key = slhdsa_sha2_128f_public_key;
+        this.slhdsa_sha2_128f_sign = slhdsa_sha2_128f_sign;
+        this.slhdsa_sha2_128f_verify = slhdsa_sha2_128f_verify;
     }   
 };
 
