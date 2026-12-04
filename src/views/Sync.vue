@@ -372,7 +372,7 @@ module.exports = {
 			if (this.counts.ERROR > 0 || this.globalError != null)
 				return "error";
 			// nothing was checked against the server, so this is not a settled state
-			if (this.offline || this.awaitingPass)
+			if (this.offline || this.awaitingPass || this.pendingWithNoPass)
 				return "pending";
 			// a folder yet to be reached is work outstanding, so the banner stays
 			// busy rather than claiming everything is settled
@@ -398,7 +398,7 @@ module.exports = {
 			}
 			if (this.offline)
 				return this.translate("SYNC.SUMMARY.OFFLINE");
-			if (this.awaitingPass)
+			if (this.awaitingPass || this.pendingWithNoPass)
 				return this.translate("SYNC.STATE.PENDING");
 			if (this.tone === 'busy')
 				return this.syncPairs.length === 1 ?
@@ -406,6 +406,12 @@ module.exports = {
 					// which folder the pass is on, so the count climbs rather than counts down
 					this.fmt2("SYNC.SUMMARY.SYNCING", Math.max(this.syncingIndex + 1, 1), this.syncPairs.length);
 			return this.translate("SYNC.SUMMARY.OK");
+		},
+		// a folder pending with no pass running waits for the next pass, whether no pass
+		// has reached it yet or the last one left it because it changed elsewhere
+		// meanwhile: not busy, and not settled either
+		pendingWithNoPass() {
+			return this.counts.PENDING > 0 && ! this.syncBusy;
 		},
 		// disabled from the click until the run we asked for has finished
 		syncing() {
