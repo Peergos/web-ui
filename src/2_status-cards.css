@@ -489,10 +489,12 @@ a.pg-btn {
 }
 
 /* The head gives way first, so the leaf is only cut when it alone is longer than the
-   row. A percentage cap can't do this: the value is sized by its own text, so the cap
-   cut a leaf whose head was short, as with D:\Photos. */
+   row. The leaf doesn't shrink at all: even a fraction of a pixel of the shrink cut its
+   last letters for an ellipsis. It is capped at the whole row only: the value is sized
+   by its own text, so a smaller percentage cut a leaf whose head was short (D:\Photos). */
 .pg-path__tail {
-	flex: 0 1 auto;
+	flex: 0 0 auto;
+	max-width: 100%;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -903,8 +905,11 @@ a.pg-btn {
 		flex: 1 1 100%;
 	}
 
+	/* sized by their labels, not shared out equally: three to a phone's row leaves each too
+	   narrow for its label, so a button that doesn't fit moves to the next row whole */
 	.pg-summary__actions .pg-btn {
-		flex: 1 1 0;
+		flex: 1 1 auto;
+		white-space: nowrap;
 	}
 
 	.pg-card__head {
@@ -929,12 +934,25 @@ a.pg-btn {
 		/* basis 0, not auto: the head wraps, and wrapping is decided on the hypothetical
 		   size, so a long nowrap path would push the status onto its own line first */
 		flex: 1 1 0;
-		min-width: 0;
+		/* but not to a sliver: at 320px a wide status left the paths 44px, so below
+		   this the status moves to a line of its own instead */
+		min-width: 150px;
 	}
 
 	.pg-endpoint {
 		flex: 0 0 auto;
 		min-width: 0;
+	}
+
+	/* a path too long for the row puts the folder's name on a line of its own, wrapped
+	   rather than cut, instead of clipping both halves side by side */
+	.pg-endpoint .pg-endpoint__value {
+		flex-wrap: wrap;
+	}
+
+	.pg-endpoint .pg-path__tail {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 
 	/* Material's minimum touch target; 40px is comfortable with a mouse, not a thumb */
