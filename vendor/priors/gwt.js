@@ -1917,11 +1917,9 @@ function mldsa44_sign(message, seed) {
 
 function mldsa44_verify(signature, message, publicKey) {
     var future = peergos.shared.util.Futures.incomplete();
-    try {
-        future.complete(window.ml_dsa44.verify(new Uint8Array(publicKey), new Uint8Array(message), new Uint8Array(signature)));
-    } catch (e) {
-        future.complete(false);
-    }
+    pqCall({op: 'mldsa-verify', signature: new Uint8Array(signature), message: new Uint8Array(message), publicKey: new Uint8Array(publicKey)},
+        function(valid) { future.complete(valid); },
+        function(err) { future.complete(false); });
     return future;
 }
 
@@ -1930,29 +1928,30 @@ function slhdsa_sha2_128f_public_key(seed) {
     return convertToByteArray(new Int8Array(keys.publicKey));
 }
 
-// SLH-DSA signing takes a few hundred ms, so it runs off the page's thread, a few at once, as at sign up
-var slhdsaWorkerCount = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 4));
-var slhdsaCallbacks = new Map();
-var slhdsaNextId = 0;
-// outstanding signatures per worker: an idle one is used first, so another starts only when all are busy
-var slhdsaBusy = [];
-function slhdsaPickWorker() {
+// SLH-DSA signing takes a few hundred ms, and a login verifies batches of ML-DSA and SLH-DSA signatures, which would
+// hold the page in one task, so all of these run off the page's thread, a few at once
+var pqWorkerCount = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 4));
+var pqCallbacks = new Map();
+var pqNextId = 0;
+// outstanding calls per worker: an idle one is used first, so another starts only when all are busy
+var pqBusy = [];
+function pqPickWorker() {
     var best = 0;
-    for (var i = 0; i < slhdsaWorkerCount; i++) {
-        if (!(slhdsaBusy[i] > 0))
+    for (var i = 0; i < pqWorkerCount; i++) {
+        if (!(pqBusy[i] > 0))
             return i;
-        if (slhdsaBusy[i] < slhdsaBusy[best])
+        if (pqBusy[i] < pqBusy[best])
             best = i;
     }
     return best;
 }
-var slhdsaWorkers = lazyWorkerPool(slhdsaWorkerCount, function() {
-    var w = new Worker('/js/slhdsa-worker.js');
+var pqWorkers = lazyWorkerPool(pqWorkerCount, function() {
+    var w = new Worker('/js/pq-worker.js');
     w.onmessage = function(e) {
-        var pending = slhdsaCallbacks.get(e.data.id);
+        var pending = pqCallbacks.get(e.data.id);
         if (pending) {
-            slhdsaCallbacks.delete(e.data.id);
-            slhdsaBusy[pending.worker]--;
+            pqCallbacks.delete(e.data.id);
+            pqBusy[pending.worker]--;
             if (e.data.error)
                 pending.reject(e.data.error);
             else
@@ -1962,31 +1961,28 @@ var slhdsaWorkers = lazyWorkerPool(slhdsaWorkerCount, function() {
     return w;
 });
 
+function pqCall(msg, resolve, reject) {
+    var id = pqNextId++;
+    var worker = pqPickWorker();
+    pqBusy[worker] = (pqBusy[worker] || 0) + 1;
+    pqCallbacks.set(id, {worker: worker, resolve: resolve, reject: reject});
+    msg.id = id;
+    pqWorkers(worker).postMessage(msg);
+}
+
 function slhdsa_sha2_128f_sign(message, context, seed) {
     var future = peergos.shared.util.Futures.incomplete();
-    var id = slhdsaNextId++;
-    var worker = slhdsaPickWorker();
-    slhdsaBusy[worker] = (slhdsaBusy[worker] || 0) + 1;
-    slhdsaCallbacks.set(id, {
-        worker: worker,
-        resolve: function(sig) {
-            future.complete(convertToByteArray(new Int8Array(sig)));
-        },
-        reject: function(err) {
-            future.completeExceptionally(java.lang.Throwable.of(new Error(err)));
-        }
-    });
-    slhdsaWorkers(worker).postMessage({id: id, message: new Uint8Array(message), context: new Uint8Array(context), seed: new Uint8Array(seed)});
+    pqCall({op: 'slhdsa-sign', message: new Uint8Array(message), context: new Uint8Array(context), seed: new Uint8Array(seed)},
+        function(sig) { future.complete(convertToByteArray(new Int8Array(sig))); },
+        function(err) { future.completeExceptionally(java.lang.Throwable.of(new Error(err))); });
     return future;
 }
 
 function slhdsa_sha2_128f_verify(signature, message, context, publicKey) {
     var future = peergos.shared.util.Futures.incomplete();
-    try {
-        future.complete(window.slh_dsa_sha2_128f.verify(new Uint8Array(publicKey), new Uint8Array(message), new Uint8Array(signature), new Uint8Array(context)));
-    } catch (e) {
-        future.complete(false);
-    }
+    pqCall({op: 'slhdsa-verify', signature: new Uint8Array(signature), message: new Uint8Array(message), context: new Uint8Array(context), publicKey: new Uint8Array(publicKey)},
+        function(valid) { future.complete(valid); },
+        function(err) { future.complete(false); });
     return future;
 }
 

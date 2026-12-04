@@ -187,7 +187,7 @@ const precachedAssets = [
   'js/blake2b.js',
   'js/mldsa.js',
   'js/slhdsa.js',
-  'js/slhdsa-worker.js',
+  'js/pq-worker.js',
   'js/vendor.js',
   'js/peergoslib.nocache.js',
   'js/wrapper.js',
