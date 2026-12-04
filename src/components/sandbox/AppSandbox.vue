@@ -247,7 +247,8 @@ module.exports = {
             prompt_max_input_size: null,
             prompt_value: '',
             prompt_consumer_func: () => {},
-            prompt_action: 'ok',
+            // a prompt that names no action of its own says OK, translated
+            prompt_action: '',
             isSaveActionEnabled: true,
             isAppGalleryMode: false,
             showAppInstallation: false,
@@ -3322,7 +3323,7 @@ module.exports = {
                     } else if (path.endsWith("/icon") || path.endsWith("/icon/")) {
                         let chatId = path.substring(0, path.indexOf("/icon"));
                         this.app_prompt_value = '';
-                        this.prompt_action = that.translate("PROMPT.OK");
+                        this.app_prompt_action = that.translate("PROMPT.OK");
                         var existingAppIconBase64 = "";
                         let encoder = new TextEncoder();
                         let data = encoder.encode("");
