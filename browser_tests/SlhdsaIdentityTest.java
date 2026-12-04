@@ -1,0 +1,182 @@
+import peergos.server.Builder;
+import peergos.shared.Crypto;
+import peergos.shared.NetworkAccess;
+import peergos.shared.corenode.UserPublicKeyLink;
+import peergos.shared.crypto.asymmetric.PublicSigningKey;
+import peergos.shared.crypto.hash.PublicKeyHash;
+import peergos.shared.user.UserContext;
+
+import java.net.URI;
+import java.nio.file.*;
+import java.util.*;
+
+/** SLH-DSA identities in the browser: a sign up makes one, and a sign in replaces an Ed25519 identity with one. SLH-DSA
+ *  signing is slow, so it runs in a worker, and the page must keep responding meanwhile: the longest the page's
+ *  thread is held is measured, with an Ed25519 sign up for comparison.
+ *
+ *  Usage: java -cp ../server/Peergos.jar SlhdsaIdentityTest.java [engine] [url]
+ */
+public class SlhdsaIdentityTest {
+    static final String PASSWORD = "slhdsa-test-password";
+    // a page held this long misses clicks and keys, rather than only drawing late
+    static final long MAX_STALL_MILLIS = 250;
+
+    public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (AssertionError e) {
+            System.out.println(e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    public static void run(String[] args) throws Exception {
+        String engine = args.length > 0 ? args[0] : "firefox";
+        String given = args.length > 1 ? args[1] : null;
+        boolean headless = ! "0".equals(System.getenv("HEADLESS"));
+        Server own = given == null ? Server.start(Paths.get("..", "server").toAbsolutePath().normalize()) : null;
+        String url = own != null ? own.url() : given;
+        Crypto crypto = Builder.initCrypto();
+        NetworkAccess network = Builder.buildJavaNetworkAccess(URI.create(url).toURL(), false, Optional.empty(), Optional.empty()).join();
+        String suffix = Long.toString(System.currentTimeMillis() % 100_000_000, 36);
+        try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-slhdsa-"), headless)) {
+            d.setWindowRect(1280, 900);
+
+            String ed = "ed" + suffix;
+            Stalls edSignup = signUp(d, url, ed, false);
+            expectIdentity(network, ed, PublicSigningKey.Type.Ed25519, 1);
+            System.out.println("  ok   an Ed25519 sign up, for comparison: " + edSignup);
+
+            String slh = "slh" + suffix;
+            Stalls slhSignup = signUp(d, url, slh, true);
+            expectIdentity(network, slh, PublicSigningKey.Type.SlhdsaSha2_128f, 1);
+            System.out.println("  ok   a sign up makes an SLH-DSA identity: " + slhSignup);
+            slhSignup.assertResponsive("the SLH-DSA sign up");
+            Page.gotoDrive(d);
+            System.out.println("  ok   its drive opens");
+            Page.logout(d);
+            Stalls slhLogin = signIn(d, url, slh, true);
+            expectIdentity(network, slh, PublicSigningKey.Type.SlhdsaSha2_128f, 1);
+            slhLogin.assertResponsive("signing in with an SLH-DSA identity");
+            System.out.println("  ok   it signs in again: " + slhLogin);
+            Page.logout(d);
+
+            // made by an older client, as every account so far was
+            String old = "old" + suffix;
+            UserContext.signUp(old, PASSWORD, "", network.clear(), crypto).join();
+            PublicKeyHash before = expectIdentity(network, old, PublicSigningKey.Type.Ed25519, 1);
+            Stalls migration = signIn(d, url, old, true);
+            PublicKeyHash after = expectIdentity(network, old, PublicSigningKey.Type.SlhdsaSha2_128f, 2);
+            if (after.equals(before))
+                throw new AssertionError("FAIL the migrated identity should be a new key");
+            migration.assertResponsive("the sign in that replaced the identity");
+            System.out.println("  ok   signing in replaces an Ed25519 identity with an SLH-DSA one: " + migration);
+            Page.gotoDrive(d);
+            System.out.println("  ok   its drive opens");
+            Page.logout(d);
+
+            Stalls migrated = signIn(d, url, old, true);
+            expectIdentity(network, old, PublicSigningKey.Type.SlhdsaSha2_128f, 2);
+            Page.gotoDrive(d);
+            System.out.println("  ok   the migrated account signs in again, without another rotation: " + migrated);
+            UserContext api = UserContext.signIn(old, PASSWORD, mfa -> null, network.clear(), crypto).join();
+            if (! api.signer.publicKeyHash.equals(after))
+                throw new AssertionError("FAIL the java client should sign in with the new identity");
+            System.out.println("  ok   and the java client signs in with its new identity");
+            System.out.println("PASS");
+        } finally {
+            if (own != null)
+                own.close();
+        }
+    }
+
+    /** The newest identity the pki names for username, checked to be of the given type, as link `links` of its chain */
+    static PublicKeyHash expectIdentity(NetworkAccess network, String username, PublicSigningKey.Type type, int links) {
+        List<UserPublicKeyLink> chain = network.coreNode.getChain(username).join();
+        if (chain.size() != links)
+            throw new AssertionError("FAIL " + username + "'s chain should have " + links + " links: " + chain.size());
+        PublicKeyHash owner = chain.get(chain.size() - 1).owner;
+        PublicSigningKey.Type actual = network.dhtClient.getSigningKey(owner, owner).join().get().type();
+        if (actual != type)
+            throw new AssertionError("FAIL " + username + "'s identity should be " + type + ": " + actual);
+        return owner;
+    }
+
+    /** Opens the page fresh, which sets SLH-DSA identities to the given choice, as a release would */
+    static void open(WebDriver d, String url, boolean slhdsa) {
+        d.navigate(url + "/");
+        d.waitForScript("the sign-in card", "document.querySelectorAll('.tabs__header button').length === 3", 60_000);
+        d.waitForScript("peergos to load", "!!(window.peergos && peergos.shared.crypto.SigningKeyPair)", 60_000);
+        d.script("peergos.shared.crypto.SigningKeyPair.setSlhdsaIdentities(arguments[0]); return 1;", slhdsa);
+    }
+
+    static Stalls signUp(WebDriver d, String url, String username, boolean slhdsa) {
+        open(d, url, slhdsa);
+        d.script("document.querySelectorAll('.tabs__header button')[2].click(); return 1;");
+        d.waitForScript("the sign up form", "!!document.querySelector('[role=tabpanel] button.signup')"
+                + " && document.querySelectorAll('[role=tabpanel] input[type=password]').length === 2", 30_000);
+        d.script(
+                "const set = (el, v) => {" +
+                "  const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;" +
+                "  s.call(el, v); el.dispatchEvent(new Event('input', {bubbles: true}));" +
+                "};" +
+                "const p = document.querySelector('[role=tabpanel]');" +
+                "set(p.querySelector('input[name=username]'), arguments[0]);" +
+                "p.querySelectorAll('input[type=password]').forEach(i => set(i, arguments[1]));" +
+                "p.querySelectorAll('.pg-check input[type=checkbox]').forEach(b => { if (! b.checked) b.click(); });" +
+                "return 1;", username, PASSWORD);
+        Stalls.start(d);
+        d.script("document.querySelector('[role=tabpanel] button.signup').click(); return 1;");
+        awaitSignedIn(d, "sign up");
+        return Stalls.stop(d);
+    }
+
+    static Stalls signIn(WebDriver d, String url, String username, boolean slhdsa) {
+        open(d, url, slhdsa);
+        Stalls.start(d);
+        Page.login(d, username, PASSWORD);
+        return Stalls.stop(d);
+    }
+
+    static void awaitSignedIn(WebDriver d, String what) {
+        try {
+            d.waitForScript(what + " to complete", "/upgrade/i.test(document.body.innerText)", 300_000);
+        } catch (RuntimeException e) {
+            System.out.println("  " + what + " never completed, the page showing: " + d.scriptQuiet(
+                    "return JSON.stringify([...document.querySelectorAll('.Vue-Toastification__toast')].map(t => t.textContent.trim()))"));
+            throw e;
+        }
+    }
+
+    /** How long the page's thread was held at a time: the gaps between timer ticks asked for every 5ms */
+    record Stalls(long millis, long longest, List<Long> over100) {
+        static void start(WebDriver d) {
+            d.script("const s = window.__stalls = {longest: 0, over: [], start: performance.now(), last: performance.now(), on: true};"
+                    + "const tick = () => { if (! s.on) return; const now = performance.now(), gap = now - s.last;"
+                    + "  if (gap > s.longest) s.longest = gap; if (gap > 100) s.over.push(Math.round(gap)); s.last = now; setTimeout(tick, 5); };"
+                    + "setTimeout(tick, 5); return 1;");
+        }
+
+        @SuppressWarnings("unchecked")
+        static Stalls stop(WebDriver d) {
+            Map<String, Object> r = (Map<String, Object>) d.script("const s = window.__stalls; s.on = false;"
+                    + " return {millis: Math.round(performance.now() - s.start), longest: Math.round(s.longest), over: s.over};");
+            List<Long> over = new ArrayList<>();
+            for (Object o : (List<Object>) r.get("over"))
+                over.add(((Number) o).longValue());
+            return new Stalls(((Number) r.get("millis")).longValue(), ((Number) r.get("longest")).longValue(), over);
+        }
+
+        void assertResponsive(String what) {
+            if (longest > MAX_STALL_MILLIS)
+                throw new AssertionError("FAIL " + what + " held the page for " + longest + "ms at once, over "
+                        + MAX_STALL_MILLIS + "ms: " + this);
+        }
+
+        @Override
+        public String toString() {
+            return millis + "ms, the page held at most " + longest + "ms at once"
+                    + (over100.isEmpty() ? "" : ", over 100ms " + over100.size() + " times: " + over100);
+        }
+    }
+}

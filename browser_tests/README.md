@@ -34,7 +34,7 @@ Single file source programs, so there is no build step - `java` compiles them on
 
 ## Coverage
 
-Covered: sign in and reach the drive, change the password of an account with an authenticator app, upload a file, upload a group of files in one go, upload a
+Covered: sign in and reach the drive, change the password of an account with an authenticator app, an SLH-DSA identity made at sign up and an Ed25519 one replaced by it at sign in, with the page never held for more than 250ms at a time meanwhile, upload a file, upload a group of files in one go, upload a
 folder with a nested subfolder, upload files of which one is gone from the disk since it was picked, render a pdf in the pdf app, follow markdown links to a sibling
 and into a subdirectory, render html with links and images from both its own directory and a
 subdirectory, two concurrent downloads, download a folder as a zip (also from the selection bar, by real clicks), search a nested folder by name and end the search by closing its dialog, the drive held still under a finger and the wheel behind the search dialog and a phone's navigation panel, a spinner while Custom Apps is slow to open, from a moment after the click until its page is in, and down with the reason when its lookup fails, move a file that has a secret link, and a folder whose file has one, by cut and paste, download a calendar event
