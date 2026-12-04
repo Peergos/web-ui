@@ -5,12 +5,15 @@ import peergos.shared.corenode.UserPublicKeyLink;
 import peergos.shared.crypto.asymmetric.PublicSigningKey;
 import peergos.shared.crypto.hash.PublicKeyHash;
 import peergos.shared.user.UserContext;
+import peergos.shared.user.fs.*;
+import peergos.shared.util.*;
 
 import java.net.URI;
 import java.nio.file.*;
 import java.util.*;
 
-/** SLH-DSA identities in the browser: a sign up makes one, and a sign in replaces an Ed25519 identity with one. SLH-DSA
+/** SLH-DSA identities in the browser: a sign up makes one, and a sign in replaces an Ed25519 identity with one, along
+ *  with moving its writers to hybrid Ed25519 + ML-DSA keys, as a release turning both on would. SLH-DSA
  *  signing is slow, so it runs in a worker, and the page must keep responding meanwhile: the longest the page's
  *  thread is held is measured, with an Ed25519 sign up for comparison.
  *
@@ -63,19 +66,29 @@ public class SlhdsaIdentityTest {
 
             // made by an older client, as every account so far was
             String old = "old" + suffix;
-            UserContext.signUp(old, PASSWORD, "", network.clear(), crypto).join();
+            UserContext made = UserContext.signUp(old, PASSWORD, "", network.clear(), crypto).join();
+            byte[] data = new byte[5000];
+            new Random(7).nextBytes(data);
+            made.getByPath(PathUtil.get(old)).join().get()
+                    .uploadOrReplaceFile("a.bin", AsyncReader.build(data), data.length, made.network, crypto, () -> false, x -> {}).join();
             PublicKeyHash before = expectIdentity(network, old, PublicSigningKey.Type.Ed25519, 1);
-            Stalls migration = signIn(d, url, old, true);
+            expectHomeWriter(old, crypto, network, PublicSigningKey.Type.Ed25519);
+            Stalls migration = signIn(d, url, old, true, true);
             PublicKeyHash after = expectIdentity(network, old, PublicSigningKey.Type.SlhdsaSha2_128f, 2);
             if (after.equals(before))
                 throw new AssertionError("FAIL the migrated identity should be a new key");
-            migration.assertResponsive("the sign in that replaced the identity");
-            System.out.println("  ok   signing in replaces an Ed25519 identity with an SLH-DSA one: " + migration);
+            UserContext moved = expectHomeWriter(old, crypto, network, PublicSigningKey.Type.HybridEd25519MLDSA);
+            FileWrapper file = moved.getByPath(PathUtil.get(old, "a.bin")).join().get();
+            byte[] read = Serialize.readFully(file.getInputStream(moved.network, crypto, x -> {}).join(), data.length).join();
+            if (! Arrays.equals(data, read))
+                throw new AssertionError("FAIL the file made before the upgrade should read back after it");
+            migration.assertResponsive("the sign in that replaced the identity and moved to hybrid writers");
+            System.out.println("  ok   signing in replaces an Ed25519 identity with an SLH-DSA one, and moves its writers to hybrid keys: " + migration);
             Page.gotoDrive(d);
             System.out.println("  ok   its drive opens");
             Page.logout(d);
 
-            Stalls migrated = signIn(d, url, old, true);
+            Stalls migrated = signIn(d, url, old, true, true);
             expectIdentity(network, old, PublicSigningKey.Type.SlhdsaSha2_128f, 2);
             Page.gotoDrive(d);
             System.out.println("  ok   the migrated account signs in again, without another rotation: " + migrated);
@@ -102,12 +115,27 @@ public class SlhdsaIdentityTest {
         return owner;
     }
 
-    /** Opens the page fresh, which sets SLH-DSA identities to the given choice, as a release would */
+    /** The account's home writer, checked to be of the given type, signed in through the java client */
+    static UserContext expectHomeWriter(String username, Crypto crypto, NetworkAccess network, PublicSigningKey.Type type) {
+        UserContext user = UserContext.signIn(username, PASSWORD, mfa -> null, network.clear(), crypto).join();
+        FileWrapper home = user.getUserRoot().join();
+        PublicSigningKey.Type actual = network.dhtClient.getSigningKey(home.owner(), home.writer()).join().get().type();
+        if (actual != type)
+            throw new AssertionError("FAIL " + username + "'s home writer should be " + type + ": " + actual);
+        return user;
+    }
+
     static void open(WebDriver d, String url, boolean slhdsa) {
+        open(d, url, slhdsa, false);
+    }
+
+    /** Opens the page fresh, which sets SLH-DSA identities and hybrid writers to the given choices, as a release would */
+    static void open(WebDriver d, String url, boolean slhdsa, boolean hybrid) {
         d.navigate(url + "/");
         d.waitForScript("the sign-in card", "document.querySelectorAll('.tabs__header button').length === 3", 60_000);
         d.waitForScript("peergos to load", "!!(window.peergos && peergos.shared.crypto.SigningKeyPair)", 60_000);
-        d.script("peergos.shared.crypto.SigningKeyPair.setSlhdsaIdentities(arguments[0]); return 1;", slhdsa);
+        d.script("peergos.shared.crypto.SigningKeyPair.setSlhdsaIdentities(arguments[0]);"
+                + "peergos.shared.crypto.SigningKeyPair.setHybridWriters(arguments[1]); return 1;", slhdsa, hybrid);
     }
 
     static Stalls signUp(WebDriver d, String url, String username, boolean slhdsa) {
@@ -132,7 +160,11 @@ public class SlhdsaIdentityTest {
     }
 
     static Stalls signIn(WebDriver d, String url, String username, boolean slhdsa) {
-        open(d, url, slhdsa);
+        return signIn(d, url, username, slhdsa, false);
+    }
+
+    static Stalls signIn(WebDriver d, String url, String username, boolean slhdsa, boolean hybrid) {
+        open(d, url, slhdsa, hybrid);
         Stalls.start(d);
         Page.login(d, username, PASSWORD);
         return Stalls.stop(d);
