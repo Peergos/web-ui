@@ -43,6 +43,7 @@ public class Suite {
             t("an upload with a file gone since it was picked", () -> UploadUnreadableFileTest.run(args1));
             t("render a pdf in the pdf app", () -> PdfRenderTest.run(args1));
             t("follow markdown links", () -> MarkdownLinksTest.run(args1));
+            t("a file's SHA-256 in its details", () -> FileDetailsHashTest.run(args1, false));
             t("html viewer links and images", () -> HtmlViewerTest.run(args1));
             t("paging through a big file in the hex viewer", () -> HexViewerTest.run(args1));
             t("cancel an upload", () -> CancelUploadTest.run(args1));
