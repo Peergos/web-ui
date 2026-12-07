@@ -2525,6 +2525,7 @@ module.exports = {
                             name:name,
                             current: 0,
                             total: files.length,
+                            started: 0,
                             startTime: Date.now(),
                         };
                         let transfer = transfers.start(name, 'upload');
@@ -2559,7 +2560,8 @@ module.exports = {
                                         done: uploadParams.progress.done,
                                         max: uploadParams.progress.max,
                                         current: uploadParams.progress.current,
-                                        total: uploadParams.progress.total
+                                        total: uploadParams.progress.total,
+                                        started: uploadParams.progress.started
                                     }
                                 }
                             });
@@ -2835,11 +2837,17 @@ module.exports = {
                 done:0,
                 max:file.size * 2,
                 finished:false,
-                lastUpdate: false
+                lastUpdate: false,
+                counted: false
             };
             let thumbnailOffset = 20 * 1024;
             let updateProgressBar = function(len){
                 let firstUpdate = updater.done == 0;
+                // its share of the batch's max, as processFileUpload counted it, is the bar's to fill now
+                if (!updater.counted) {
+                    updater.counted = true;
+                    uploadParams.progress.started += (file.size + (4096 - (file.size % 4096))) * 2;
+                }
                 updater.done += (len.value_0 * 2);
                 uploadParams.progress.done += (len.value_0 * 2);
                 if (!updater.finished && updater.done >= (updater.max + thumbnailOffset)) {
@@ -2913,7 +2921,8 @@ module.exports = {
                             done: uploadParams.progress.done,
                             max: uploadParams.progress.max,
                             current: uploadParams.progress.current,
-                            total: uploadParams.progress.total
+                            total: uploadParams.progress.total,
+                            started: uploadParams.progress.started
                             },
                         }
                     });
