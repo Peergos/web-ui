@@ -2777,6 +2777,9 @@ module.exports = {
                 future.complete(true);
             } else {
                 this.uploadFile(files[index], uploadParams, previousDirectoryHolder).exceptionally(t => {
+                    // cancelled while it was being read, which is no fault of the file's
+                    if (transfers.isCancelled(uploadParams.transfer))
+                        return false;
                     // A file that could not be prepared, most often because it can no longer be read
                     // (gone, moved or locked since it was picked), is left out and said so, in one
                     // message per upload, rather than stopping the whole upload unseen.
@@ -2895,7 +2898,9 @@ module.exports = {
                             jsModifiedDate.getUTCDate(), jsModifiedDate.getUTCHours(),
                             jsModifiedDate.getUTCMinutes(), jsModifiedDate.getUTCSeconds(), jsModifiedDate.getMilliseconds());
             let fileModifiedDateTime = peergos.client.JsUtil.fromUtcMillis(utcJsModifiedDate);
-            peergos.shared.user.fs.HashTree.buildParallel(x => new peergos.shared.user.fs.BrowserFileReader(new browserio.JSFileReader(file)), (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32),
+            // once the upload is cancelled the rest of the file is not read for its hash
+            let isCancelled = () => transfers.isCancelled(uploadParams.transfer);
+            peergos.shared.user.fs.HashTree.buildParallel(x => new peergos.shared.user.fs.BrowserFileReader(new browserio.JSFileReader(file, isCancelled)), (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32),
             file.size, peergos.shared.user.fs.FileProperties.chunkSizeForNewFiles(), that.context.crypto.hasher, 8).thenCompose(function(hashtree) {
 
                 return java_reader.reset().thenApply(function(resetReader) {
