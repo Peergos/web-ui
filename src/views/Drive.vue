@@ -2859,13 +2859,18 @@ module.exports = {
                 let uploadingMsg = that.translate("DRIVE.UPLOAD.TITLE.UPLOADING");
                 var process = updater.done > (updater.max /2) ? uploadingMsg : encryptingMsg;
                 let title = '[' + uploadParams.progress.current + '/' + uploadParams.progress.total + '] ' + process;
+                // whatever draws the toast next shows these, so a file through on its first report counts
+                // too. A report of nothing, which a file already through gets as its blocks are committed,
+                // even after the last word, has nothing to add.
+                if (len.value_0 > 0) {
+                    uploadParams.lastTitle = title;
+                    uploadParams.lastSubtitle = that.formatTitle(file.name);
+                }
                 if (!firstUpdate && !updater.lastUpdate) {
                     if (updater.finished) {
                         updater.lastUpdate = true;
                     }
                     const stats = helpers.formatTransferStats(uploadParams.progress.done, uploadParams.progress.max, uploadParams.progress.startTime);
-                    uploadParams.lastTitle = title;
-                    uploadParams.lastSubtitle = that.formatTitle(file.name);
                     that.addUploadProgressMessage(uploadParams, title, that.formatTitle(file.name), stats, file.directory, false);
                 }
             };
@@ -2906,17 +2911,27 @@ module.exports = {
 		},
         addUploadProgressMessage: function(uploadParams, title, subtitle, stats, directory, finalCall) {
             let that = this;
+            // the refresh shows the last word too, rather than bring back the last file's title
+            if (finalCall && uploadParams.lastTitle != null) {
+                uploadParams.lastTitle = title;
+                uploadParams.lastSubtitle = subtitle;
+            }
             function update(message, conversationId) {
                 let future = peergos.shared.util.Futures.incomplete();
                 setTimeout( () => {
+                    // An upload's updates wait their turn behind each other, and by then the title
+                    // one was queued with is old, beside a percentage read now. So it shows the
+                    // latest, as the once-a-second refresh does. A move or copy keeps its own.
+                    let latest = !finalCall && uploadParams.lastTitle != null;
                     that.$toast.update(uploadParams.name,
                     {content:
                         {
                             component: ProgressBar,
                             props:  {
-                            title: title,
-                            subtitle: subtitle,
-                            stats: stats,
+                            title: latest ? uploadParams.lastTitle : title,
+                            subtitle: latest ? uploadParams.lastSubtitle : subtitle,
+                            stats: latest ? helpers.formatTransferStats(uploadParams.progress.done,
+                                uploadParams.progress.max, uploadParams.progress.startTime) : stats,
                             kind: 'upload',
                             done: uploadParams.progress.done,
                             max: uploadParams.progress.max,
