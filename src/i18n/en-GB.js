@@ -748,6 +748,8 @@ module.exports = {
     "SYNC.STARTED":"Syncing now",
     "SYNC.ERROR.HOMEDIR":"You cannot sync to your home dir, please make a sub folder",
     "SYNC.ERROR.SETTING":"Could not update this sync setting:",
+    "SYNC.BATTERY":"Battery optimisation is on for Peergos, so background sync only runs now and then and may stop part way.",
+    "SYNC.BATTERY.ALLOW":"Allow background sync",
     "APPNAV.MOUNT":"Mount",
     "MOUNT.TIMEOUT":"The drive did not appear. Check that the app has permission to mount.",
     "MOUNT.UNMOUNT":"Unmount",
