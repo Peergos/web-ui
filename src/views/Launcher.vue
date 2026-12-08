@@ -285,6 +285,9 @@ module.exports = {
             isTemplateApp: false,
             currentApp: null,
             replace_showApplyAll: false,
+            // the app a link asks for, until the installed apps are known
+            requestedApp: null,
+            appsListed: false,
         }
     },
     props: [],
@@ -386,11 +389,16 @@ module.exports = {
     },
     created: function() {
         this.messenger = new peergos.shared.messaging.Messenger(this.context);
+        this.requestedApp = this.appToLaunch(this.getPropsFromUrl());
         this.startLauncher();
+    },
+    mounted: function() {
+        window.addEventListener('hashchange', this.onHashChange);
     },
     beforeUnmount: function() {
         this.closed = true;
         clearTimeout(this.customAppsBusyTimer);
+        window.removeEventListener('hashchange', this.onHashChange);
     },
     methods: {
         /** The launcher's folder, then its apps. If it cannot be read (offline, say) the spinner
@@ -565,7 +573,53 @@ module.exports = {
                 that.appsList = installedApps;
                 that.loadAppIcons();
                 that.showSpinner = false;
+                that.appsListed = true;
+                that.launchRequestedApp();
             }
+        },
+        /** The name of the installed app a link asks for, as a shortcut on Android's home screen
+         *  makes: {"app":"Launcher","args":{"launch":name}}. Only a name an app can have: any
+         *  link can say anything, and this one is shown back. */
+        appToLaunch: function(props) {
+            let args = props == null || props.app !== "Launcher" ? null : props.args;
+            let name = args == null ? null : args.launch;
+            return typeof name === "string" && /^[A-Za-z0-9][A-Za-z0-9_!-]{0,127}$/.test(name) ? name : null;
+        },
+        /** Opens it as a tap on it in the grid does, once the installed apps are known */
+        launchRequestedApp: function() {
+            let name = this.requestedApp;
+            // a view left before its apps were known leaves it to the next one
+            if (name == null || ! this.appsListed || this.closed)
+                return;
+            this.requestedApp = null;
+            // In place of the link, so a reload doesn't open the app again, and going back
+            // doesn't follow the link again: back leaves, as from the view it was followed from.
+            this.updateHistory("Launcher", this.context.username, {filename: ""}, false, true);
+            let app = this.appsList.find(a => a.name === name);
+            if (app == null || ! app.launchable) {
+                this.$toast.error(this.translate("LAUNCHER.APP.MISSING").replace("$NAME", name));
+                return;
+            }
+            if (this.showAppSandbox && this.sandboxAppName === name)
+                return;
+            let that = this;
+            // what was open in its place is closed first, so the new one starts afresh, and a
+            // picker asked for by another app can't open a file in this one
+            this.showAppSandbox = false;
+            this.showNewFilePicker = false;
+            this.showFilePicker = false;
+            this.showFolderPicker = false;
+            this.openedAt = null;
+            this.$nextTick(() => that.launchAppFromUI(app));
+        },
+        // A shortcut tapped while the launcher is already open: the view stays, so nothing
+        // else would read it.
+        onHashChange: function() {
+            let name = this.appToLaunch(this.getPropsFromUrl());
+            if (name == null)
+                return;
+            this.requestedApp = name;
+            this.launchRequestedApp();
         },
         appInstallSuccess(appName) {
             let appIndex = this.appsList.findIndex(v => v.name === appName);
@@ -1008,6 +1062,10 @@ module.exports = {
             let filePath = peergos.client.PathUtils.directoryToPath([this.context.username, ".apps", name]);
             file.remove(parent, filePath, this.context).thenApply(function(b){
                 that.deRegisterApp(app);
+                // a shortcut to it on the phone's home screen is greyed out, rather than opening nothing
+                if (typeof window.Android !== "undefined" && window.Android != null
+                        && typeof window.Android.disableAppShortcut === "function")
+                    window.Android.disableAppShortcut(app.name);
                 let appIndex = that.appsList.findIndex(v => v.name === app.name);
                 if (appIndex > -1) {
                     that.appsList.splice(appIndex, 1);

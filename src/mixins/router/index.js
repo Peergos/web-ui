@@ -10,7 +10,8 @@ module.exports = {
             return path;
         },
 
-	updateHistory(app, path, args, writable) {
+	/* replace: in place of the current entry, rather than a new one to come back to */
+	updateHistory(app, path, args, writable, replace) {
             path = this.canonical(path);
 	    console.log('updateHistory:', app, path, args)
             
@@ -33,7 +34,11 @@ module.exports = {
 	    var encodedProps = propsToFragment(rawProps);
             const props = (currentProps != null && currentProps.secretLink) ? rawProps : this.encryptProps(encodedProps);
             
-	    window.location.hash = "#" + propsToFragment(props);
+	    const fragment = "#" + propsToFragment(props);
+	    if (replace)
+		window.location.replace(fragment);
+	    else
+		window.location.hash = fragment;
 	},
         
 	getPropsFromUrl() {

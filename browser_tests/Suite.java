@@ -67,6 +67,7 @@ public class Suite {
             t("what the mount page says about syncing into a phone's own apps", () -> MountDeviceTest.run(args1));
             t("the launcher's apps and shortcuts", () -> LauncherViewTest.run(args1));
             t("an app left open by a view change answers nothing once reopened", () -> AppLeftOpenTest.run(args1));
+            t("an app put on a phone's home screen, and opened from there", () -> AppShortcutTest.run(args1));
             t("signing in with no apps installed yet", () -> NoAppsYetTest.run(args1));
             t("an app installed straight from a zip", () -> AppFromZipTest.run(args1));
             t("an app reaches only its own chats", () -> AppChatIsolationTest.run(args1));
