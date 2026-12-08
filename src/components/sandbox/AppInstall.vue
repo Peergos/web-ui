@@ -437,10 +437,15 @@ module.exports = {
                 return;
             }
             let that = this;
-            this.context.getByPath(this.installAppFromFolder).thenApply(srcDirectoryOpt => {
+            this.context.getByPath(this.installAppFromFolder).thenCompose(srcDirectoryOpt =>
                 that.calculateTotalSize(srcDirectoryOpt.ref, that.installAppFromFolder).thenApply(statistics => {
                     callback(srcDirectoryOpt.ref, statistics.apparentSize);
-                });
+                })
+            ).exceptionally(throwable => {
+                // the app's folder couldn't be read, so nothing was installed
+                that.showError("Unable to install App. Please try again");
+                that.showSpinner = false;
+                return null;
             });
         },
         archivePath(relativePath) {
