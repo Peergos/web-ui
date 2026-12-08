@@ -3554,7 +3554,10 @@ module.exports = {
 				path = path.substring(1);
 
 			// this.path = path ? path.split('/') : [];
-		        let pathArr = path.length > 0 ? path.split('/') : []
+			// without empty names, as every other setter of the path: one given with a trailing
+			// slash left an empty last name, and the rows listed for it looked their files up
+			// under a path with an extra slash, which finds nothing
+		        let pathArr = path.split('/').filter(n => n.length > 0)
                         this.$store.commit('SET_PATH', pathArr)
 
 			this.showSpinner = true;
