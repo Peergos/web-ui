@@ -2195,8 +2195,19 @@ var scryptJS = {
 	    return res;
 	}
 
+        // An upload cancelled while its files are still being hashed says so through the
+        // readers, so that what is left of a file is neither read nor hashed for nothing.
+        function readerCancelled(reader, future) {
+            if (typeof reader.isCancelled !== 'function' || ! reader.isCancelled())
+                return false;
+            future.completeExceptionally(java.lang.Throwable.of(new Error('Cancelled')));
+            return true;
+        }
+
         this.sha256FileSection = function(reader, startHi, startLo, endHi, endLo) {
             var future = peergos.shared.util.Futures.incomplete();
+            if (readerCancelled(reader, future))
+                return future;
             var start = startHi * 4294967296 + (startLo >>> 0);
             var end = endHi * 4294967296 + (endLo >>> 0);
             var id = sha256FileNextId++;
@@ -2254,6 +2265,8 @@ var scryptJS = {
 
         this.blake3FileSection = function(reader, startHi, startLo, endHi, endLo, asChainingValue, startChunkHi, startChunkLo) {
             var future = peergos.shared.util.Futures.incomplete();
+            if (readerCancelled(reader, future))
+                return future;
             var start = startHi * 4294967296 + (startLo >>> 0);
             var end = endHi * 4294967296 + (endLo >>> 0);
             var id = blake3FileNextId++;
@@ -2390,11 +2403,13 @@ window.crypto.subtle.importKey != null && window.crypto.subtle.importKey("pkcs8"
 
 
 var browserio = {
-    JSFileReader: function(file) {
+    // `isCancelled`, if given, says when the rest of the file is no longer wanted
+    JSFileReader: function(file, isCancelled) {
 	this.name = file.name;
 	this.file = file;
 	this.size = file.size;
 	this.offset = 0;
+	this.isCancelled = isCancelled;
 	
 	this.seek = function(hi, low) {
 	    this.offset = low;

@@ -41,11 +41,13 @@ public class Suite {
             t("upload a group of files", () -> UploadGroupTest.run(args1));
             t("upload folder", () -> UploadFolderTest.run(args1));
             t("an upload with a file gone since it was picked", () -> UploadUnreadableFileTest.run(args1));
+            t("upload progress while a big file goes up", () -> UploadProgressTest.run(args1));
             t("render a pdf in the pdf app", () -> PdfRenderTest.run(args1));
             t("follow markdown links", () -> MarkdownLinksTest.run(args1));
             t("html viewer links and images", () -> HtmlViewerTest.run(args1));
             t("paging through a big file in the hex viewer", () -> HexViewerTest.run(args1));
             t("cancel an upload", () -> CancelUploadTest.run(args1));
+            t("cancel an upload while its file is still being read", () -> CancelWhileReadingTest.run(args1));
             // The one thing a phone does differently: its panel must not decide how the next
             // desktop session opens. Cheap, and no engine here is too wide to be a phone.
             t("the drive on a phone", () -> MobileNavTest.run(args1));

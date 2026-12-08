@@ -2525,6 +2525,7 @@ module.exports = {
                             name:name,
                             current: 0,
                             total: files.length,
+                            started: 0,
                             startTime: Date.now(),
                         };
                         let transfer = transfers.start(name, 'upload');
@@ -2559,7 +2560,8 @@ module.exports = {
                                         done: uploadParams.progress.done,
                                         max: uploadParams.progress.max,
                                         current: uploadParams.progress.current,
-                                        total: uploadParams.progress.total
+                                        total: uploadParams.progress.total,
+                                        started: uploadParams.progress.started
                                     }
                                 }
                             });
@@ -2775,6 +2777,9 @@ module.exports = {
                 future.complete(true);
             } else {
                 this.uploadFile(files[index], uploadParams, previousDirectoryHolder).exceptionally(t => {
+                    // cancelled while it was being read, which is no fault of the file's
+                    if (transfers.isCancelled(uploadParams.transfer))
+                        return false;
                     // A file that could not be prepared, most often because it can no longer be read
                     // (gone, moved or locked since it was picked), is left out and said so, in one
                     // message per upload, rather than stopping the whole upload unseen.
@@ -2835,11 +2840,17 @@ module.exports = {
                 done:0,
                 max:file.size * 2,
                 finished:false,
-                lastUpdate: false
+                lastUpdate: false,
+                counted: false
             };
             let thumbnailOffset = 20 * 1024;
             let updateProgressBar = function(len){
                 let firstUpdate = updater.done == 0;
+                // its share of the batch's max, as processFileUpload counted it, is the bar's to fill now
+                if (!updater.counted) {
+                    updater.counted = true;
+                    uploadParams.progress.started += (file.size + (4096 - (file.size % 4096))) * 2;
+                }
                 updater.done += (len.value_0 * 2);
                 uploadParams.progress.done += (len.value_0 * 2);
                 if (!updater.finished && updater.done >= (updater.max + thumbnailOffset)) {
@@ -2851,13 +2862,18 @@ module.exports = {
                 let uploadingMsg = that.translate("DRIVE.UPLOAD.TITLE.UPLOADING");
                 var process = updater.done > (updater.max /2) ? uploadingMsg : encryptingMsg;
                 let title = '[' + uploadParams.progress.current + '/' + uploadParams.progress.total + '] ' + process;
+                // whatever draws the toast next shows these, so a file through on its first report counts
+                // too. A report of nothing, which a file already through gets as its blocks are committed,
+                // even after the last word, has nothing to add.
+                if (len.value_0 > 0) {
+                    uploadParams.lastTitle = title;
+                    uploadParams.lastSubtitle = that.formatTitle(file.name);
+                }
                 if (!firstUpdate && !updater.lastUpdate) {
                     if (updater.finished) {
                         updater.lastUpdate = true;
                     }
                     const stats = helpers.formatTransferStats(uploadParams.progress.done, uploadParams.progress.max, uploadParams.progress.startTime);
-                    uploadParams.lastTitle = title;
-                    uploadParams.lastSubtitle = that.formatTitle(file.name);
                     that.addUploadProgressMessage(uploadParams, title, that.formatTitle(file.name), stats, file.directory, false);
                 }
             };
@@ -2882,7 +2898,9 @@ module.exports = {
                             jsModifiedDate.getUTCDate(), jsModifiedDate.getUTCHours(),
                             jsModifiedDate.getUTCMinutes(), jsModifiedDate.getUTCSeconds(), jsModifiedDate.getMilliseconds());
             let fileModifiedDateTime = peergos.client.JsUtil.fromUtcMillis(utcJsModifiedDate);
-            peergos.shared.user.fs.HashTree.buildParallel(x => new peergos.shared.user.fs.BrowserFileReader(new browserio.JSFileReader(file)), (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32),
+            // once the upload is cancelled the rest of the file is not read for its hash
+            let isCancelled = () => transfers.isCancelled(uploadParams.transfer);
+            peergos.shared.user.fs.HashTree.buildParallel(x => new peergos.shared.user.fs.BrowserFileReader(new browserio.JSFileReader(file, isCancelled)), (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32),
             file.size, peergos.shared.user.fs.FileProperties.chunkSizeForNewFiles(), that.context.crypto.hasher, 8).thenCompose(function(hashtree) {
 
                 return java_reader.reset().thenApply(function(resetReader) {
@@ -2898,22 +2916,33 @@ module.exports = {
 		},
         addUploadProgressMessage: function(uploadParams, title, subtitle, stats, directory, finalCall) {
             let that = this;
+            // the refresh shows the last word too, rather than bring back the last file's title
+            if (finalCall && uploadParams.lastTitle != null) {
+                uploadParams.lastTitle = title;
+                uploadParams.lastSubtitle = subtitle;
+            }
             function update(message, conversationId) {
                 let future = peergos.shared.util.Futures.incomplete();
                 setTimeout( () => {
+                    // An upload's updates wait their turn behind each other, and by then the title
+                    // one was queued with is old, beside a percentage read now. So it shows the
+                    // latest, as the once-a-second refresh does. A move or copy keeps its own.
+                    let latest = !finalCall && uploadParams.lastTitle != null;
                     that.$toast.update(uploadParams.name,
                     {content:
                         {
                             component: ProgressBar,
                             props:  {
-                            title: title,
-                            subtitle: subtitle,
-                            stats: stats,
+                            title: latest ? uploadParams.lastTitle : title,
+                            subtitle: latest ? uploadParams.lastSubtitle : subtitle,
+                            stats: latest ? helpers.formatTransferStats(uploadParams.progress.done,
+                                uploadParams.progress.max, uploadParams.progress.startTime) : stats,
                             kind: 'upload',
                             done: uploadParams.progress.done,
                             max: uploadParams.progress.max,
                             current: uploadParams.progress.current,
-                            total: uploadParams.progress.total
+                            total: uploadParams.progress.total,
+                            started: uploadParams.progress.started
                             },
                         }
                     });
