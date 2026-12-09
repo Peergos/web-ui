@@ -120,6 +120,7 @@ module.exports = {
     "DRIVE.CONFIRM.DOWNLOAD.FOLDER.TITLE":"Are you sure you want to download folder: $NAME?",
     "DRIVE.OFFLINE":"You are offline. This needs a connection.",
     "DRIVE.OFFLINE.FOLDER":"This folder is not available offline: it has not been opened on this device.",
+    "DRIVE.NOT.FOUND":"Not found: it may have been moved or deleted",
     "CALENDAR.OFFLINE":"The calendar is not available offline: it has not been opened on this device.",
     "APP.OFFLINE":"This app is not available offline: it has not been opened on this device.",
     "OFFLINE.BANNER":"Offline. Showing what is saved on this device.",
