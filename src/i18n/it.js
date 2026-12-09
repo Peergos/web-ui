@@ -437,7 +437,6 @@ module.exports = {
     "LAUNCHER.UPDATES.ONE":"1 ha un aggiornamento",
     "LAUNCHER.UPDATES.MANY":"$COUNT hanno aggiornamenti",
     "LAUNCHER.APP.REMOVE":"Rimuovi app",
-    "LAUNCHER.APP.REMOVE.CONFIRM":"Sei sicuro di voler rimuovere questa app (inclusi tutti i dati associati)?",
     "LAUNCHER.SHORTCUT.REMOVE":"Rimuovi collegamento",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM":"Sei sicuro di voler rimuovere questo collegamento?",
     "SOCIAL.TITLE":"Visualizzazione social",

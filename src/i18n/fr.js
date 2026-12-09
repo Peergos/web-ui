@@ -437,7 +437,6 @@ module.exports = {
     "LAUNCHER.UPDATES.ONE":"1 a une mise à jour",
     "LAUNCHER.UPDATES.MANY": "$COUNT a des mises à jour",
     "LAUNCHER.APP.REMOVE": "Supprimer l'application",
-    "LAUNCHER.APP.REMOVE.CONFIRM": "Êtes-vous sûr de vouloir supprimer cette application (y compris toutes les données associées)?",
     "LAUNCHER.SHORTCUT.REMOVE": "Supprimer le raccourci",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM": "Êtes-vous sûr de vouloir supprimer ce raccourci?",
     "SOCIAL.TITLE": "Vue sociale",

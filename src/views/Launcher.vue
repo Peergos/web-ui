@@ -63,6 +63,14 @@
                     :consumer_cancel_func="confirm_consumer_cancel_func"
                     :consumer_func="confirm_consumer_func">
             </Confirm>
+            <Choice
+                v-if="showChoice"
+                v-on:hide-choice="showChoice = false"
+                :choice_message='choice_message'
+                :choice_body="choice_body"
+                :choice_consumer_func="choice_consumer_func"
+                :choice_options="choice_options">
+            </Choice>
             <AppDetails
                 v-if="showAppDetails"
                 v-on:hide-app-details="closeAppDetails"
@@ -92,6 +100,7 @@
                         {{ translate("LAUNCHER.CUSTOM") }}
                         </button>
                     <button type="button" class="pg-btn" @click="checkForAppUpdates()">{{ translate("LAUNCHER.UPDATE") }}</button>
+                    <button type="button" class="pg-btn" @click="browseAppData()">{{ translate("LAUNCHER.APP.DATA.BROWSE") }}</button>
                     <span class="launcher-bar__message">{{updateMessage}}</span>
                 </div>
                 <section v-if="appsList.length ==0" class="pg-empty">
@@ -171,6 +180,7 @@ const AppHeader = require("../components/AppHeader.vue");
 const AppDetails = require("../components/sandbox/AppDetails.vue");
 const AppGrid = require("../components/app-grid/AppGrid.vue");
 const AppSandbox = require("../components/sandbox/AppSandbox.vue");
+const Choice = require("../components/choice/Choice.vue");
 const Confirm = require("../components/confirm/Confirm.vue");
 const FilePicker = require('../components/picker/FilePicker.vue');
 const FolderPicker = require('../components/picker/FolderPicker.vue');
@@ -197,6 +207,7 @@ module.exports = {
 		AppDetails,
 		AppGrid,
 		AppSandbox,
+		Choice,
 		Confirm,
 		FilePicker,
 		FolderPicker,
@@ -232,6 +243,11 @@ module.exports = {
             appsList: [],
             appsSortBy: "name",
             appsNormalSortOrder: true,
+            showChoice: false,
+            choice_message: '',
+            choice_body: '',
+            choice_consumer_func: () => {},
+            choice_options: [],
             showConfirm: false,
             confirm_message: "",
             confirm_body: "",
@@ -946,39 +962,29 @@ module.exports = {
             this.currentAppPropertiesFile = null;
             this.showAppDetails = false;
         },
-        confirmRemoveApp(appName, replaceFunction, cancelFunction) {
-            this.confirm_message = this.translate("LAUNCHER.APP.REMOVE") + ': ' + appName;
-            this.confirm_body = this.translate("LAUNCHER.APP.REMOVE.CONFIRM");
-            this.confirm_consumer_cancel_func = cancelFunction;
-            this.confirm_consumer_func = replaceFunction;
-            this.showConfirm = true;
+        browseAppData() {
+            this.openFileOrDir("Drive", "/" + this.context.username + "/.apps", {filename:""});
         },
         removeApp: function(app) {
-            let that = this;
             if (app.name == 'htmlviewer') {
                 this.showErrorMessage('Unable to remove HTML Viewer');
-            } else {
-                this.confirmRemoveApp(app.displayName,
-                    () => {
-                        that.showConfirm = false;
-                        that.deleteApp(app);
-                    },
-                    () => {
-                        that.showConfirm = false;
-                        that.showSpinner = false;
-                    }
-                );
+                return;
             }
+            let that = this;
+            this.choice_message = this.translate("LAUNCHER.APP.REMOVE") + ': ' + app.displayName;
+            this.choice_body = this.translate("LAUNCHER.APP.REMOVE.DATA");
+            this.choice_options = [this.translate("LAUNCHER.APP.REMOVE.KEEP.DATA"), this.translate("LAUNCHER.APP.REMOVE.DELETE.DATA")];
+            this.choice_consumer_func = (index) => that.deleteApp(app, index == 1);
+            this.showChoice = true;
         },
-        deleteApp(app) {
+        deleteApp(app, deleteData) {
             let that = this;
             this.showSpinner = true;
             if (app.template.length > 0) {
-                let that = this;
                 let messenger = new peergos.shared.messaging.Messenger(this.context);
                 messenger.getChat(app.chatId).thenApply(function(controller) {
                     messenger.deleteChat(controller).thenApply(res => {
-                        that.processAppDelete(app);
+                        that.processAppDelete(app, deleteData);
                     }).exceptionally(function(throwable) {
                         console.log(throwable);
                         that.showErrorMessage('Error deleting template App: ' + app.name);
@@ -986,39 +992,58 @@ module.exports = {
                     });
                 });
             } else {
-                this.processAppDelete(app);
+                this.processAppDelete(app, deleteData);
             }
         },
-        processAppDelete(app) {
+        processAppDelete(app, deleteData) {
             let that = this;
-            let appDirName = app.name;
-            this.context.getByPath("/" + this.context.username + "/.apps").thenApply(appDirOpt => {
-                if (appDirOpt.ref != null) {
-                    appDirOpt.ref.getChild(appDirName, that.context.crypto.hasher, that.context.network).thenApply(appToDeleteOpt => {
-                        if (appToDeleteOpt.ref != null) {
-                            that.deleteAppFolder(app, appToDeleteOpt.ref, appDirOpt.ref);
-                        }
-                    });
+            let appDirPath = "/" + this.context.username + "/.apps/" + app.name;
+            this.context.getByPath(appDirPath).thenApply(appDirOpt => {
+                if (appDirOpt.ref == null) {
+                    that.appRemoved(app);
+                    return;
                 }
+                let appDir = appDirOpt.ref;
+                appDir.getChildren(that.context.crypto.hasher, that.context.network).thenApply(children => {
+                    let arr = children.toArray();
+                    let hasData = arr.some(f => f.getName() == "data");
+                    if (deleteData || !hasData) {
+                        that.context.getByPath("/" + that.context.username + "/.apps").thenApply(appsDirOpt => {
+                            that.removeAppFiles([appDir], appsDirOpt.ref, appDirPath.substring(0, appDirPath.lastIndexOf("/")), app);
+                        });
+                    } else {
+                        // the manifest goes last: until it does, the app is still listed and can be removed again
+                        let toRemove = arr.filter(f => f.getName() != "data" && f.getName() != "peergos-app.json")
+                            .concat(arr.filter(f => f.getName() == "peergos-app.json"));
+                        that.removeAppFiles(toRemove, appDir, appDirPath, app);
+                    }
+                });
             });
         },
-        deleteAppFolder: function(app, file, parent) {
-            let name = file.getFileProperties().name;
+        removeAppFiles(files, parent, parentPath, app) {
             let that = this;
-            let filePath = peergos.client.PathUtils.directoryToPath([this.context.username, ".apps", name]);
-            file.remove(parent, filePath, this.context).thenApply(function(b){
-                that.deRegisterApp(app);
-                let appIndex = that.appsList.findIndex(v => v.name === app.name);
-                if (appIndex > -1) {
-                    that.appsList.splice(appIndex, 1);
-                    that.forceAppDisplayUpdate++;
-                }
-                that.showSpinner = false;
+            if (files.length == 0) {
+                this.appRemoved(app);
+                return;
+            }
+            let file = files[0];
+            let filePath = peergos.client.PathUtils.directoryToPath((parentPath + "/" + file.getName()).split("/").filter(n => n.length > 0));
+            file.remove(parent, filePath, this.context).thenApply(updatedParent => {
+                that.removeAppFiles(files.slice(1), updatedParent, parentPath, app);
             }).exceptionally(function(throwable) {
                 console.log('Unexpected error: ' + throwable);
                 that.showErrorMessage('Error deleting App: ' + app.name);
                 that.showSpinner = false;
             });
+        },
+        appRemoved(app) {
+            this.deRegisterApp(app);
+            let appIndex = this.appsList.findIndex(v => v.name === app.name);
+            if (appIndex > -1) {
+                this.appsList.splice(appIndex, 1);
+                this.forceAppDisplayUpdate++;
+            }
+            this.showSpinner = false;
         },
         confirmRemoveShortcut(replaceFunction, cancelFunction) {
             this.confirm_message = this.translate("LAUNCHER.SHORTCUT.REMOVE");
