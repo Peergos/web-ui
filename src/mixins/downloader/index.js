@@ -6,46 +6,88 @@ const transfers = require("../transfers/index.js");
 module.exports = {
 
   methods: {
-    calculateDirectoryStatistics(file, path, accumulator, future) {
-        let that = this;
-        file.getChildren(this.context.crypto.hasher, this.context.network).thenApply(function (children) {
-            let arr = children.toArray();
-            for (var i = 0; i < arr.length; i++) {
-                let child = arr[i];
-                let childProps = child.getFileProperties();
-                if (childProps.isDirectory) {
-                    accumulator.folderCount += 1;
-                    accumulator.apparentSize += 4096;
-                    let newPath = path + "/" + childProps.name;
-                    accumulator.directoryMap.set(newPath, '');
-                    that.calculateDirectoryStatistics(child, newPath, accumulator, future);
-                } else {
-                    accumulator.fileCount += 1;
-                    let size = that.getFileSize(childProps);
-                    accumulator.actualSize += size;
-                    accumulator.apparentSize += (size + (4096 - (size % 4096)));
-                }
-            }
-              accumulator.directoryMap.delete(path);
-            if (accumulator.directoryMap.size == 0) {
-                future.complete(accumulator);
-            }
-        });
-    },
-    calculateTotalSize(file, path) {
+    /** Lists every folder under dir and hands each entry found to visit, with its path and its
+     *  folder's. At most 8 folders are read at a time, not every subfolder as soon as it is found:
+     *  a big tree had dozens of reads open at once, for minutes on a phone.
+     *
+     *  The answer is true once everything is listed, false if stopped() said to give up first,
+     *  and fails with the first folder that can't be read, which before left it waiting for good.
+     */
+    walkTree(dir, path, visit, stopped) {
         let future = peergos.shared.util.Futures.incomplete();
-        let accumulator = { folderName: file.getFileProperties().name, actualSize: 0, apparentSize: 4096, directoryMap: new Map(), fileCount: 0, folderCount: 0 };
-        if (file.isDirectory()) {
-            accumulator.folderName = file.getFileProperties().name;
-              this.calculateDirectoryStatistics(file, path + file.getFileProperties().name, accumulator, future);
-          } else {
-              accumulator.fileCount += 1;
-              let size = this.getFileSize(file.getFileProperties());
-              accumulator.actualSize += size;
-              accumulator.apparentSize += (size + (4096 - (size % 4096)));
-              future.complete(accumulator);
-          }
+        let waiting = [{dir: dir, path: path}];
+        let reading = 0, over = false;
+        let that = this;
+        let fail = throwable => {
+            if (! over) {
+                over = true;
+                future.completeExceptionally(throwable);
+            }
+            return null;
+        };
+        let next = () => {
+            if (over)
+                return;
+            if (stopped != null && stopped()) {
+                over = true;
+                future.complete(false);
+                return;
+            }
+            if (waiting.length == 0 && reading == 0) {
+                over = true;
+                future.complete(true);
+                return;
+            }
+            while (! over && reading < 8 && waiting.length > 0) {
+                let folder = waiting.pop();
+                reading++;
+                folder.dir.getChildren(that.context.crypto.hasher, that.context.network).thenApply(children => {
+                    reading--;
+                    if (over)
+                        return;
+                    children.toArray().forEach(child => {
+                        let childPath = folder.path + "/" + child.getFileProperties().name;
+                        visit(child, childPath, folder.path);
+                        if (child.getFileProperties().isDirectory)
+                            waiting.push({dir: child, path: childPath});
+                    });
+                    next();
+                }).exceptionally(fail);
+            }
+        };
+        // begun inside a future, as every later step is, so that anything thrown on the way fails
+        // the walk as an exception its callers can read, rather than escaping them
+        peergos.shared.util.Futures.of(true).thenApply(go => next()).exceptionally(fail);
         return future;
+    },
+    /** What a file or folder holds. Counted into totals when they are given, so that whoever
+     *  shows them sees them grow, and only until stopped() says to give up. */
+    calculateTotalSize(file, path, totals, stopped) {
+        let props = file.getFileProperties();
+        let counted = totals || {};
+        counted.folderName = props.name;
+        counted.actualSize = 0;
+        counted.apparentSize = 4096;
+        counted.fileCount = 0;
+        counted.folderCount = 0;
+        let that = this;
+        let add = childProps => {
+            if (childProps.isDirectory) {
+                counted.folderCount += 1;
+                counted.apparentSize += 4096;
+            } else {
+                counted.fileCount += 1;
+                let size = that.getFileSize(childProps);
+                counted.actualSize += size;
+                counted.apparentSize += (size + (4096 - (size % 4096)));
+            }
+        };
+        if (! file.isDirectory()) {
+            add(props);
+            return peergos.shared.util.Futures.of(counted);
+        }
+        return this.walkTree(file, path + props.name, child => add(child.getFileProperties()), stopped)
+            .thenApply(done => counted);
     },
     // This will only work up to a file size of 2^52 bytes (the biggest integer you can fit in a double)
     // But who ever needed a filesize > 4 PB ? ;-)
