@@ -2362,7 +2362,14 @@ module.exports = {
 				this.uploadIntoArchive(evt.dataTransfer.files);
 			}
 		},
-		getEntries(items, itemIndex, that, allFiles, intoFolder) {
+		getEntries(items, itemIndex, that, allFiles, intoFolder, unreadable) {
+			unreadable = unreadable || [];
+			// An entry the browser can't read, such as a folder it may not list or a file gone since
+			// the drop, is left out and said so, as a picked file is, rather than the drop doing nothing.
+			let leaveOut = function (entry) {
+				unreadable.push(entry.fullPath.substring(1) + (entry.isDirectory ? "/" : ""));
+				that.getEntries(items, ++itemIndex, that, allFiles, intoFolder, unreadable);
+			};
 			if (itemIndex < items.length) {
 				let item = items[itemIndex];
 				if (item.isDirectory) {
@@ -2375,9 +2382,9 @@ module.exports = {
 								}
 								doBatch();
 							} else {
-								that.getEntries(items, ++itemIndex, that, allFiles, intoFolder);
+								that.getEntries(items, ++itemIndex, that, allFiles, intoFolder, unreadable);
 							}
-						});
+						}, function () { leaveOut(item); });
 					};
 					doBatch();
 				} else {
@@ -2387,13 +2394,19 @@ module.exports = {
                                 + that.extractDirectory(item);
                             allFiles.push(fileEntry);
                         }
-                        that.getEntries(items, ++itemIndex, that, allFiles, intoFolder);
-                    });
+                        that.getEntries(items, ++itemIndex, that, allFiles, intoFolder, unreadable);
+                    }, function () { leaveOut(item); });
 				}
-			} else if (this.archive != null) {
-				this.uploadIntoArchive(allFiles);
 			} else {
-				this.processFileUpload(allFiles);
+				if (unreadable.length > 0) {
+					let names = unreadable.slice(0, 5).join(", ") + (unreadable.length > 5 ? " +" + (unreadable.length - 5) : "");
+					this.$toast.error(this.translate("DRIVE.UPLOAD.UNREADABLE").replace("$NAMES", names), {timeout: false});
+				}
+				if (this.archive != null) {
+					this.uploadIntoArchive(allFiles);
+				} else {
+					this.processFileUpload(allFiles);
+				}
 			}
 		},
         extractDirectory(file) {
