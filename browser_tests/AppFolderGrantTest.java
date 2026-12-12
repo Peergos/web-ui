@@ -309,8 +309,13 @@ public class AppFolderGrantTest {
             awaitPicker(d);
             WebDriver.sleep(2000);
             check(Boolean.TRUE.equals(d.script("return !!document.querySelector('.fp-selection__empty')")), "an existing folder is not preselected");
-            pickerButton(d, "Cancel");
-            await(d, "suggestExisting");
+            // but the user may pick it: it is chosen as it is, not made again
+            d.script("document.querySelector('.fp-row__input[value=\"' + arguments[0] + '\"]').click();", "/" + user + "/" + PHOTOS);
+            d.waitForScript("the folder picked", "!document.querySelector('.fp-selection__empty')", 60_000);
+            check(Boolean.FALSE.equals(d.script("return !!document.querySelector('.fp-selection__new')")), "picked, the folder there is not marked new");
+            pickerButton(d, "Select");
+            Map<String, Object> pickedGrant = only(await(d, "suggestExisting").text);
+            check(("/" + user + "/" + PHOTOS).equals(pickedGrant.get("path")), "picked, the folder there under the suggested name is granted: " + pickedGrant);
             // a suggestion is a name, never a path
             for (String bad : List.of("..%2Fescape", ".hidden", "a%2Fb")) {
                 start(d, "suggestBad", "GET", ask + bad, null, null);
