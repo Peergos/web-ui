@@ -278,10 +278,22 @@ module.exports = {
                 done();
                 return;
             }
-            // the suggested folder was chosen, so it is made now; should something of that name have appeared since
-            // the picker opened, making it fails and the picker stays open
-            let slash = this.suggestedFolder.lastIndexOf("/");
-            this.mkdirAtPath(this.suggestedFolder.substring(0, slash), this.suggestedFolder.substring(slash + 1), done);
+            // the suggested folder was chosen, so it is made now, unless a folder of that name has appeared since the
+            // picker opened: that one is chosen. A file of that name makes it fail, and the picker stays open
+            this.showSpinner = true;
+            this.context.getByPath(this.suggestedFolder).thenApply(function(opt) {
+                that.showSpinner = false;
+                if (opt.ref != null && opt.ref.isDirectory()) {
+                    that.suggestionNew = false;
+                    done();
+                    return;
+                }
+                let slash = that.suggestedFolder.lastIndexOf("/");
+                that.mkdirAtPath(that.suggestedFolder.substring(0, slash), that.suggestedFolder.substring(slash + 1), done);
+            }).exceptionally(function(throwable) {
+                that.showSpinner = false;
+                that.$toast.error(throwable.getMessage ? throwable.getMessage() : throwable.toString(), {timeout: false});
+            });
         }
     }
 }

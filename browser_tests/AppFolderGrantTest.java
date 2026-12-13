@@ -304,6 +304,18 @@ public class AppFolderGrantTest {
             pickerButton(d, "Select");
             Map<String, Object> handGrant = only(await(d, "suggestByHand").text);
             check(("/" + user + "/" + byHand).equals(handGrant.get("path")), "made by hand under the suggested name, it is granted: " + handGrant);
+            // made elsewhere while the picker is open, the suggested folder is chosen as it is, not made again
+            String meanwhile = "Meanwhile" + RUN;
+            start(d, "suggestMeanwhile", "GET", ask + meanwhile, null, null);
+            awaitPicker(d);
+            d.waitForScript("the suggestion marked new", "!!document.querySelector('.fp-selection__new')", 60_000);
+            d.script("const c = window.__launcher.context; window.__made = null;"
+                    + "c.getByPath(arguments[0]).thenCompose(o => o.ref.mkdir(arguments[1], c.network, false, java.util.Optional.empty(), c.crypto))"
+                    + ".thenApply(() => window.__made = true);", "/" + user, meanwhile);
+            d.waitForScript("the folder made elsewhere", "window.__made === true", 60_000);
+            pickerButton(d, "Select");
+            Map<String, Object> meanwhileGrant = only(await(d, "suggestMeanwhile").text);
+            check(("/" + user + "/" + meanwhile).equals(meanwhileGrant.get("path")), "made while the picker was open, the folder is granted: " + meanwhileGrant);
             // a folder already there is not chosen for the user: an app proposes a new folder, never one with files in it
             start(d, "suggestExisting", "GET", ask + PHOTOS, null, null);
             awaitPicker(d);
