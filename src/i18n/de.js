@@ -443,7 +443,6 @@ module.exports = {
     "LAUNCHER.UPDATES.ONE": "1 App wurde aktualisiert",
     "LAUNCHER.UPDATES.MANY": "$COUNT Apps wurden aktualisiert",
     "LAUNCHER.APP.REMOVE": "App entfernen",
-    "LAUNCHER.APP.REMOVE.CONFIRM": "Möchten Sie diese App (einschließlich aller zugehörigen Daten) wirklich entfernen?",
     "LAUNCHER.SHORTCUT.REMOVE": "Verknüpfung entfernen",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM": "Möchten Sie diese Verknüpfung wirklich entfernen?",
     "SOCIAL.TITLE": "Social-Media-Ansicht",

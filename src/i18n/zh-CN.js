@@ -417,7 +417,6 @@ module.exports = {
     "LAUNCHER.UPDATES.ONE":"1 个有更新",
     "LAUNCHER.UPDATES.MANY":"$COUNT 个有更新",
     "LAUNCHER.APP.REMOVE":"移除应用程序",
-    "LAUNCHER.APP.REMOVE.CONFIRM":"您确定要删除此应用程序（包括所有关联数据）吗？",
     "LAUNCHER.SHORTCUT.REMOVE":"移除快捷方式",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM":"您确定要移除该快捷方式吗？",
     "SOCIAL.TITLE":"社交显示",
