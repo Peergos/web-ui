@@ -12,10 +12,13 @@
 // plain `window.__peergosDesktop = true` here would land in the preload's own
 // world and the page would never see it.
 
-const {contextBridge} = require('electron');
+const {contextBridge, ipcRenderer} = require('electron');
 
 try {
-    contextBridge.exposeInMainWorld('__peergosDesktop', true);
+    contextBridge.exposeInMainWorld('__peergosDesktop', {
+        // the payment provider's page, in an app window rather than the browser
+        openPayment: url => ipcRenderer.send('open-payment', String(url))
+    });
 } catch (e) {
     // exposeInMainWorld throws if the key is already taken, which happens when
     // both the window preload and the per-frame one run in the same frame. The
