@@ -58,6 +58,12 @@
 					<span>{{ globalError }}</span>
 				</p>
 
+				<!-- Android runs background passes only now and then while Peergos is battery optimised -->
+				<div v-if="batteryOptimized && syncPairs.length > 0" class="pg-callout">
+					<span>{{ translate("SYNC.BATTERY") }}</span>
+					<button type="button" class="pg-btn" @click="askToIgnoreBatteryOptimizations()">{{ translate("SYNC.BATTERY.ALLOW") }}</button>
+				</div>
+
 				<!-- First run -->
 				<section v-if="syncPairs.length === 0" class="pg-empty">
 					<span class="pg-empty__mark" aria-hidden="true">
@@ -313,6 +319,7 @@ module.exports = {
 			fastPollTimeoutID: null,
 			updateStatusIntervalID: "",
 			error: null,
+			batteryOptimized: false,
 		}
 	},
 	props: [],
@@ -431,6 +438,9 @@ module.exports = {
 		this.simplePickerTitle = this.translate("SYNC.LOCAL.PICK");
 		this.getSyncState();
 		this.getWhichChooser();
+		// the Android app answers on the bridge it was asked through, which only our own page has
+		if (window.PeergosBridge != null)
+			window.PeergosBridge.addEventListener("message", this.onBridgeReply);
 		this.updateStatus();
 		let that = this;
 		this.updateStatusIntervalID = setInterval(() => {
@@ -438,6 +448,8 @@ module.exports = {
 		}, 1000);
 	},
 	unmounted() {
+		if (window.PeergosBridge != null)
+			window.PeergosBridge.removeEventListener("message", this.onBridgeReply);
 		clearInterval(this.updateStatusIntervalID);
 		clearTimeout(this.syncPendingTimeoutID);
 		this.stopFastPoll();
@@ -594,6 +606,7 @@ module.exports = {
 					merged.push(p);
 				}
 				that.syncPairs = merged;
+				that.askBatteryOptimized();
 			})
 		},
 
@@ -604,6 +617,7 @@ module.exports = {
 			// no point polling a backgrounded webview
 			if (typeof document !== 'undefined' && document.hidden)
 				return;
+			this.askBatteryOptimized();
 			this.localPost("/peergos/v0/sync/status").then(function(result, err) {
 				if (result == null)
 					return;
@@ -660,6 +674,22 @@ module.exports = {
 			}).catch(function(e) {
 				// the local server going away is expected on shutdown; don't spam toasts
 			})
+		},
+
+		askBatteryOptimized() {
+			if (this.syncPairs.length > 0 && typeof window.Android !== "undefined"
+					&& typeof window.Android.batteryOptimized === "function")
+				window.Android.batteryOptimized();
+		},
+
+		onBridgeReply(event) {
+			let reply = JSON.parse(event.data);
+			if (typeof reply.batteryOptimized === "boolean")
+				this.batteryOptimized = reply.batteryOptimized;
+		},
+
+		askToIgnoreBatteryOptimizations() {
+			window.Android.askToIgnoreBatteryOptimizations();
 		},
 
 		prettifyHostFolder(uri) {

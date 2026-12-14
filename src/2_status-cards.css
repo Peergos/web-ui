@@ -1012,6 +1012,11 @@ a.pg-btn {
 	border-radius: 12px;
 }
 
+.pg-callout > .pg-btn {
+	align-self: flex-start;
+	margin-top: 6px;
+}
+
 .pg-input {
 	width: 100%;
 	min-height: 40px;
