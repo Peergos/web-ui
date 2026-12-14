@@ -1597,7 +1597,8 @@ module.exports = {
                 // file: the pdf viewer opens on nothing at all and says the document is empty.
                 let chosen = this.selectedFiles[0];
                 if (chosen != null && chosen.isWrapper)
-                    return chosen.getFile().thenApply(f => that.openInApp(args, app));
+                    return chosen.getFile().thenApply(f => that.openInApp(args, app))
+                        .exceptionally(t => that.standInFailed(chosen.getName(), t));
                 this.closeApps();
                 this.viewerFile = this.selectedFiles[0] || null;
                 if (app == "Gallery")
@@ -1739,7 +1740,18 @@ module.exports = {
 		failureText(throwable) {
 		    if (this.noteOffline(throwable))
 			return this.translate("DRIVE.OFFLINE");
-		    return this.uriDecode(throwable.getMessage());
+		    let message = throwable.getMessage();
+		    if (message != null) {
+			try {
+			    return this.uriDecode(message);
+			} catch (e) {
+			    return message; // not url encoded after all, as a bare % shows
+			}
+		    }
+		    // a lookup that found nothing has no message, and decoding none threw, inside the
+		    // very handler that was to say what went wrong
+		    return String(throwable).indexOf("NoSuchElementException") >= 0 ?
+			this.translate("DRIVE.NOT.FOUND") : String(throwable);
 		},
 
                 buildCapWrapper(cap, listedPath) {
@@ -1816,6 +1828,17 @@ module.exports = {
                         },
                         name: name,
                     }
+                },
+
+                /** A row still filling in is a stand-in, as made above, and acting on it needs its
+                 *  file, which it looks up by the path it was listed at. When that fails - offline,
+                 *  or the file was moved or deleted since the folder was listed - this says which and
+                 *  why; before, nothing was said and nothing happened. It also answers what fails in
+                 *  the step after, which nothing answered either. One toast a name, which goes by
+                 *  itself, so that a few rows gone can't stack up over a download's progress. */
+                standInFailed(name, throwable) {
+                    this.$toast.error(name + ": " + this.failureText(throwable), {id: "row-failed:" + name});
+                    return null;
                 },
 
                 setChildCount(byName, name, file) {
@@ -2181,7 +2204,8 @@ module.exports = {
         // does, rather than asking a wrapper for children it does not have.
         let wrapped = files.filter(f => f.isWrapper);
         if (wrapped.length > 0)
-            return wrapped[0].getFile().thenApply(f => that.zipAndDownloadFolders(files));
+            return wrapped[0].getFile().thenApply(f => that.zipAndDownloadFolders(files))
+                .exceptionally(t => that.standInFailed(wrapped[0].getName(), t));
         this.showSpinner = true;
         let futureTotalSize = peergos.shared.util.Futures.incomplete();
         let path = this.getPath;
@@ -3498,7 +3522,7 @@ module.exports = {
 				that.allowReadWriteSharing = true;
 				that.allowCreateSecretLink = true;
 				that.showShare = true;
-			}));
+			})).exceptionally(t => that.standInFailed(filename, t));
 		},
 		closeShare() {
 			this.showShare = false;
@@ -3554,7 +3578,10 @@ module.exports = {
 				path = path.substring(1);
 
 			// this.path = path ? path.split('/') : [];
-		        let pathArr = path.length > 0 ? path.split('/') : []
+			// without empty names, as every other setter of the path: one given with a trailing
+			// slash left an empty last name, and the rows listed for it looked their files up
+			// under a path with an extra slash, which finds nothing
+		        let pathArr = path.split('/').filter(n => n.length > 0)
                         this.$store.commit('SET_PATH', pathArr)
 
 			this.showSpinner = true;
@@ -3571,6 +3598,11 @@ module.exports = {
                        that.downloadFile(fullfile).thenApply(res => {
                         setTimeout(() => that.reduceDownload(index + 1, files, future), 10);//browser download may fail on tiny files if timeout not used
                     });
+                   }).exceptionally(t => {
+                       // say which, and go on with the rest
+                       that.standInFailed(file.getName(), t);
+                       setTimeout(() => that.reduceDownload(index + 1, files, future), 10);
+                       return null;
                    });
                 else
                     that.downloadFile(file).thenApply(res => {
@@ -3704,7 +3736,8 @@ module.exports = {
 
             if (file.isWrapper) {
                 let path = this.getPath;
-                return file.getFile().thenApply(f => that.resumeOpen(filename, path, writable, waited));
+                return file.getFile().thenApply(f => that.resumeOpen(filename, path, writable, waited))
+                    .exceptionally(t => that.standInFailed(filename, t));
             }
 
             var app = this.getApp(file, this.getPath, writable);
@@ -3817,7 +3850,8 @@ module.exports = {
 				var that = this;
 				this.confirmDownload(file, () => {
                                     if (file.isWrapper)
-                                        file.getFile().thenApply(fullfile => {that.downloadFile(fullfile);});
+                                        file.getFile().thenApply(fullfile => {that.downloadFile(fullfile);})
+                                            .exceptionally(t => that.standInFailed(file.getName(), t));
                                     else
                                         that.downloadFile(file);
                                 });
@@ -4283,7 +4317,7 @@ module.exports = {
 		    let standIn = selected.find(f => f.isWrapper);
 		    if (standIn != null) {
 		        standIn.getFile().thenApply(file => that.deleteSelection(selected.map(f => f === standIn ? file : f)))
-		            .exceptionally(t => that.deleteFailed(t));
+		            .exceptionally(t => that.deleteFailed(t, standIn.getName()));
 		        return;
 		    }
 		    let parent = this.currentDir;
@@ -4299,9 +4333,15 @@ module.exports = {
 		    }).exceptionally(t => that.deleteFailed(t));
 		},
 
-		deleteFailed(throwable) {
+		// name: the row it failed on, when that's known
+		deleteFailed(throwable, name) {
 		    this.errorTitle = this.translate("DRIVE.DELETE.ERROR");
-		    this.errorBody = throwable.getMessage();
+		    // A stand-in whose file has gone fails with no message, which the dialog showed as
+		    // "Unknown error". The dialog decodes what it's given, so what doesn't come from the
+		    // exception is encoded for it: a name may hold a % or a +.
+		    let message = throwable.getMessage();
+		    this.errorBody = message != null ? message :
+			encodeURIComponent((name != null ? name + ": " : "") + this.failureText(throwable));
 		    this.showError = true;
 		    this.showSpinner = false;
 		},
@@ -4342,7 +4382,8 @@ module.exports = {
 			}
 			if (file.isWrapper) {
 				// a stand-in from a listing still filling in: the delete needs the file itself
-				file.getFile().thenApply(real => this.deleteOne(real, parent, context));
+				file.getFile().thenApply(real => this.deleteOne(real, parent, context))
+					.exceptionally(t => this.standInFailed(file.getName(), t));
 				return;
 			}
 			let name = file.getFileProperties().name;
