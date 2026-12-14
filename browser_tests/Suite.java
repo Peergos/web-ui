@@ -25,6 +25,7 @@ public class Suite {
             // Before anything uploads: if the browser's BLAKE3 disagreed with the Java one,
             // every later hash in the run is built on it, and the failure to look at is this.
             t("browser and java blake3 agree", () -> Blake3AgreementTest.run(args1));
+            t("the browser's sha-256 of a stream: thousands of reads, a failed read", () -> StreamSha256Test.run(args1));
             // Before the links: the first of them puts the admin's own first two folders in a link,
             // and the one it makes writable is recommended-apps, Custom Apps' page. From then on that
             // no longer resolves as a public file, so Custom Apps can't be opened for the rest of the run.

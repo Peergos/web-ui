@@ -2240,20 +2240,20 @@ var scryptJS = {
 		
 		priv.recurse = function(toRead) {
 		    if (toRead == 0) {
-			var res = peergos.shared.util.Futures.incomplete();
-			res.complete(true);
-			return res;
+			var data = new Int8Array(h.complete());
+			var res = convertToByteArray(data.slice(0, 32));
+			future.complete(res);
+			return;
 		    }
-		    return asyncReader.readIntoArray(buf, 0, Math.min(buf.length, toRead)).thenCompose(function(bytesRead){
+		    asyncReader.readIntoArray(buf, 0, Math.min(buf.length, toRead)).thenApply(function(bytesRead){
 			h.update(bytesRead.value_0 == buf.length ? buf : buf.slice(0, bytesRead.value_0));
-			return priv.recurse(toRead - bytesRead.value_0);
+			// on a fresh stack: a few thousand reads nested in each other overflow it, and the hash never completes
+			queueMicrotask(function() { priv.recurse(toRead - bytesRead.value_0); });
+		    }).exceptionally(function(t) {
+			future.completeExceptionally(t);
 		    });
 		}
-		priv.recurse(fileSize).thenApply(function(){
-		    var data = new Int8Array(h.complete());
-		    var res = convertToByteArray(data.slice(0, 32));
-		    future.complete(res);
-		});
+		priv.recurse(fileSize);
 		return future;
 	    }
 	    // load entire file into ram if < 10 MiB (webcrypto is 20x faster)
@@ -2270,7 +2270,9 @@ var scryptJS = {
 		    }).catch(function(err){
 			future.completeExceptionally(java.lang.Throwable.of(err));
 		    });
-            });
+            }).exceptionally(function(t) {
+		future.completeExceptionally(t);
+	    });
 	    return future;
 	}
 
