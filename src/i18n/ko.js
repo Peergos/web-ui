@@ -441,7 +441,6 @@ module.exports = {
     "LAUNCHER.UPDATES.ONE":"1개 업데이트 있음",
     "LAUNCHER.UPDATES.MANY":"$COUNT개 업데이트 있음",
     "LAUNCHER.APP.REMOVE":"앱 제거",
-    "LAUNCHER.APP.REMOVE.CONFIRM":"이 앱(관련 데이터 포함)을 제거하시겠습니까?",
     "LAUNCHER.SHORTCUT.REMOVE":"바로가기 제거",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM":"이 바로가기를 제거하시겠습니까?",
     "SOCIAL.TITLE":"소셜 보기",

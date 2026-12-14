@@ -29,7 +29,7 @@
 // which is pure python. That is what lets the flatpak build stay offline without
 // vendoring an npm tree or compiling anything.
 
-const {app, BrowserWindow, Menu, dialog, session, shell} = require('electron');
+const {app, BrowserWindow, Menu, dialog, ipcMain, session, shell} = require('electron');
 const {spawn} = require('child_process');
 const fs = require('fs');
 const http = require('http');
@@ -92,6 +92,7 @@ X-Flatpak=org.peergos.Peergos
 `;
 
 let win = null;
+let payment = null;
 let tray = null;
 let trayAvailable = false;
 // paused is kept apart from the state rather than read off it: an error while
@@ -384,6 +385,51 @@ function launch(url) {
         shell.openExternal(url);
 }
 
+// The payment provider's page, in a window of ours rather than the browser. Sign
+// up and upgrade carry on when the Peergos window gets focus back, which a modal
+// child hands back when the page closes itself after saving the card. Only the
+// Peergos ui's top frame can ask: an app's frame has no preload.
+function openPayment(event, url) {
+    if (win === null || win.isDestroyed() || event.senderFrame !== win.webContents.mainFrame)
+        return;
+    let target;
+    try {
+        target = new URL(url);
+    } catch (e) {
+        return;
+    }
+    if (target.protocol !== 'https:' && target.protocol !== 'http:')
+        return;
+    if (payment !== null && !payment.isDestroyed()) {
+        payment.loadURL(url);
+        payment.focus();
+        return;
+    }
+    payment = new BrowserWindow({
+        parent: win,
+        modal: true,
+        width: 560,
+        height: 820,
+        title: 'Peergos payment',
+        icon: path.join(__dirname, 'icons', 'peergos.png'),
+        webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false
+        }
+    });
+    payment.setMenuBarVisibility(false);
+    payment.webContents.setWindowOpenHandler(({url}) => {
+        launch(url);
+        return {action: 'deny'};
+    });
+    payment.on('closed', () => {
+        payment = null;
+        showWindow();
+    });
+    payment.loadURL(url);
+}
+
 function createWindow() {
     win = new BrowserWindow({
         width: 1280,
@@ -543,6 +589,7 @@ app.on('window-all-closed', () => app.quit());
 
 async function start() {
     wireSession();
+    ipcMain.on('open-payment', openPayment);
     // The window is built either way: it keeps the app alive whether or not it
     // is ever shown, and leaves the page warm for the first click.
     createWindow();

@@ -17,7 +17,7 @@
                 <footer class="pg-dialog__foot">
                     <div class="pg-dialog__actions">
                         <span class="pg-dialog__spacer"></span>
-                        <a class="pg-btn pg-btn--primary" @click="yes()" v-bind:href="href" target="_blank">Ok</a>
+                        <a class="pg-btn pg-btn--primary" @click="yes($event)" v-bind:href="href" target="_blank">Ok</a>
                     </div>
                 </footer>
             </div>
@@ -41,9 +41,14 @@ const DialogClose = require("./dialog/DialogClose.vue");
         close: function() {
             this.$emit("hide-continue");
         },
-        yes: function() {
+        yes: function(event) {
             this.close();
             this.ok_func();
+            const desktop = window.__peergosDesktop;
+            if (this.href && desktop && desktop.openPayment) {
+                event.preventDefault();
+                desktop.openPayment(this.href);
+            }
         }
     }
 }

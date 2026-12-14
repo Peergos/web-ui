@@ -457,7 +457,6 @@ module.exports = {
     "LAUNCHER.UPDATES.ONE":"1 heeft een update",
     "LAUNCHER.UPDATES.MANY":"$COUNT hebben updates",
     "LAUNCHER.APP.REMOVE":"Verwijder App",
-    "LAUNCHER.APP.REMOVE.CONFIRM":"Ben je zeker dat je deze App wil verwijderen (Dit is inclusief alle geassocieerde data)?",
     "LAUNCHER.SHORTCUT.REMOVE":"Verwijder sneltoets",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM":"Ben je zeker dat je deze sneltoets wil weghalen??",
     "SOCIAL.TITLE":"Sociale view",

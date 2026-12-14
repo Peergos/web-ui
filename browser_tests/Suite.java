@@ -40,6 +40,7 @@ public class Suite {
             t("upload file", () -> UploadTest.run(args1));
             t("upload a group of files", () -> UploadGroupTest.run(args1));
             t("upload folder", () -> UploadFolderTest.run(args1));
+            t("a dropped folder with a file and a folder that can't be read", () -> DroppedUnreadableEntryTest.run(args1));
             t("an upload with a file gone since it was picked", () -> UploadUnreadableFileTest.run(args1));
             t("render a pdf in the pdf app", () -> PdfRenderTest.run(args1));
             t("follow markdown links", () -> MarkdownLinksTest.run(args1));
@@ -56,6 +57,7 @@ public class Suite {
             // different ways and which the file menu must not be mistaken for.
             t("picking files in the grid", () -> GridSelectionTest.run(args1));
             t("one tap opens a file", () -> TapToOpenTest.run(args1));
+            t("acting on a row still loading whose file has gone says so", () -> StandInGoneTest.run(args1));
             t("a folder cut with the selection bar can't be pasted into itself", () -> CutIntoItselfTest.run(args1));
             // Sorting is shared state drawn by two views: the header's menu sets it, the
             // table's headings set it, and both views must follow whichever did.

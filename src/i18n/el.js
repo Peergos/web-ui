@@ -484,7 +484,6 @@ module.exports = {
     "LAUNCHER.UPDATES.ONE":"1 έχει ενημέρωση",
     "LAUNCHER.UPDATES.MANY":"$COUNT έχουν ενημερώσεις",
     "LAUNCHER.APP.REMOVE":"Κατάργηση εφαρμογής",
-    "LAUNCHER.APP.REMOVE.CONFIRM":"Είστε βέβαιοι ότι θέλετε να καταργήσετε αυτήν την εφαρμογή (μαζί με όλα τα σχετικά δεδομένα);",
     "LAUNCHER.SHORTCUT.REMOVE":"Κατάργηση συντόμευσης",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM":"Είστε βέβαιοι ότι θέλετε να καταργήσετε αυτήν τη συντόμευση;",
     "SOCIAL.TITLE":"Κοινωνική προβολή",

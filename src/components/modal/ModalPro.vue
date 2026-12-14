@@ -238,12 +238,16 @@ module.exports = {
 		var that = this;
 		this.context.getPaymentProperties(true).thenApply(function(props) {
 		    that.paymentUrl = props.getUrl() + "&username=" + that.context.username + "&client_secret=" + props.getClientSecret();
-                    //  open payment card page in new tab
-                    let link = document.createElement('a')
-                    let click = new MouseEvent('click')
-                    link.target = "_blank";
-                    link.href = that.paymentUrl;
-                    link.dispatchEvent(click);
+                    const desktop = window.__peergosDesktop;
+                    if (desktop && desktop.openPayment) {
+                        desktop.openPayment(that.paymentUrl);
+                    } else {
+                        let link = document.createElement('a')
+                        let click = new MouseEvent('click')
+                        link.target = "_blank";
+                        link.href = that.paymentUrl;
+                        link.dispatchEvent(click);
+                    }
 		    //that.showCard = true;
             	    that.startAddCardListener(desired);
 		});

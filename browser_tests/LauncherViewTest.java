@@ -106,9 +106,11 @@ public class LauncherViewTest {
             d.waitForScript("the remove item", "[...document.querySelectorAll('.app-grid-flex-container #appMenu li')].some(li => li.textContent.trim() === 'Remove')", 10_000);
             d.script("[...document.querySelectorAll('#appMenu li')].find(li => li.textContent.trim() === 'Remove').click(); return 1;");
             d.waitForScript("the removal to confirm", "!!document.querySelector('.pg-dialog') && document.querySelector('.pg-dialog').textContent.includes('Sketch')", 30_000);
-            d.script("[...document.querySelectorAll('.pg-dialog button')].find(b => b.textContent.trim() === 'Yes').click(); return 1;");
+            if (! Boolean.TRUE.equals(d.script("return !!document.querySelector('.choice-block--on') && document.querySelector('.choice-block--on').textContent.includes('keep')")))
+                throw new AssertionError("Removing an app should keep its data unless asked not to");
+            d.script("[...document.querySelectorAll('.pg-dialog button')].find(b => b.textContent.trim() === 'Confirm').click(); return 1;");
             d.waitForScript("two apps left", "document.querySelectorAll('.app-tile').length === 2", 60_000);
-            System.out.println("  ok   removing an app from its menu, once confirmed, takes its tile away");
+            System.out.println("  ok   removing an app from its menu, keeping its data, takes its tile away");
 
             // the app goes before its confirmation has faded out, and that dialog's Yes would pass
             // for the next one's: wait for it to be gone
@@ -132,6 +134,12 @@ public class LauncherViewTest {
             openLauncher(d);
             d.waitForScript("what was left", "document.querySelectorAll('.app-tile').length === 2 && document.querySelectorAll('.shortcut-table tbody tr').length === 1", 60_000);
             System.out.println("  ok   and both are gone after signing in again");
+
+            d.script("[...document.querySelectorAll('.launcher-bar button')].find(b => b.textContent.trim() === 'Browse App Data').click(); return 1;");
+            d.waitForScript("the drive", "!!document.querySelector('.drive-view') && !document.querySelector('.launcher-view')", 30_000);
+            Page.gotoView(d, "Drive", "downloadFile", "__drive");
+            d.waitUntil("the apps folder open", () -> Page.currentPath(d).replaceAll("/$", "").endsWith("/.apps") ? Boolean.TRUE : null, 30_000);
+            System.out.println("  ok   Browse App Data opens the apps folder in the drive");
             System.out.println("PASS");
         } finally {
             if (own != null)
