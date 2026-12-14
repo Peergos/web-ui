@@ -33,6 +33,7 @@ const {app, BrowserWindow, Menu, dialog, ipcMain, session, shell} = require('ele
 const {spawn} = require('child_process');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 
@@ -98,6 +99,47 @@ let trayAvailable = false;
 // paused is kept apart from the state rather than read off it: an error while
 // paused is reported as ERROR, and the menu still has to offer resume.
 let status = {state: 'NONE', message: 'Peergos', paused: false};
+
+// ------------------------------------------------------------ network fence
+
+// CSP does not cover WebRTC, so a sandboxed app could send what it can read to
+// any host. Chromium resolves nothing but localhost, and the Peergos session goes
+// through a proxy that does not exist, with WebRTC limited to proxied
+// connections: nothing leaves the window but loopback, from any frame or realm.
+// Each closes a hole the others leave - without the resolver rules a TURN
+// hostname is still looked up, without the proxy TCP candidates connect directly.
+const NO_DNS = 'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost';
+const NOWHERE = 'http://nowhere.invalid:9';
+app.commandLine.appendSwitch('host-resolver-rules', NO_DNS);
+
+// The payment page and its 3-D Secure redirects need the real network. They get
+// it through this CONNECT proxy, which resolves in node and so outside the rules.
+// Nothing in the Peergos window can reach it: CSP keeps apps to their own origin,
+// and WebRTC cannot speak HTTP.
+function startPaymentProxy() {
+    const proxy = http.createServer((req, res) => {
+        res.writeHead(405);
+        res.end();
+    });
+    proxy.on('connect', (req, client, head) => {
+        let target;
+        try {
+            target = new URL('http://' + req.url);
+        } catch (e) {
+            client.destroy();
+            return;
+        }
+        const upstream = net.connect(Number(target.port) || 443, target.hostname, () => {
+            client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+            upstream.write(head);
+            upstream.pipe(client);
+            client.pipe(upstream);
+        });
+        upstream.on('error', () => client.destroy());
+        client.on('error', () => upstream.destroy());
+    });
+    return new Promise(resolve => proxy.listen(0, 'localhost', () => resolve(proxy.address().port)));
+}
 
 // ---------------------------------------------------------------- autostart
 
@@ -413,6 +455,7 @@ function openPayment(event, url) {
         title: 'Peergos payment',
         icon: path.join(__dirname, 'icons', 'peergos.png'),
         webPreferences: {
+            session: session.fromPartition('persist:payment'),
             sandbox: true,
             contextIsolation: true,
             nodeIntegration: false
@@ -444,6 +487,7 @@ function createWindow() {
         }
     });
     win.setMenuBarVisibility(false);
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
 
     // Without a tray there is no way back to a hidden window, so let it quit.
     win.on('close', event => {
@@ -523,8 +567,13 @@ function createWindow() {
     win.loadURL(LAUNCH_URL);
 }
 
-function wireSession() {
+async function wireSession() {
     const peergos = session.defaultSession;
+    await peergos.setProxy({proxyRules: NOWHERE, proxyBypassRules: '<local>'});
+    const paymentSession = session.fromPartition('persist:payment');
+    await paymentSession.setProxy({proxyRules: 'http://localhost:' + await startPaymentProxy()});
+    paymentSession.setPermissionRequestHandler((contents, permission, callback) =>
+        callback(permission === 'clipboard-sanitized-write'));
 
     // The camera is the one permission worth asking about, for scanning QR
     // codes. Everything else is refused, bar the clipboard write behind every
@@ -588,7 +637,7 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => app.quit());
 
 async function start() {
-    wireSession();
+    await wireSession();
     ipcMain.on('open-payment', openPayment);
     // The window is built either way: it keeps the app alive whether or not it
     // is ever shown, and leaves the page warm for the first click.
