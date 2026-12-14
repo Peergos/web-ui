@@ -73,6 +73,11 @@ module.exports = {
 		total: {
 			type: Number,
 			default: 0
+		},
+		// with the count: how much of max the files that have begun going up come to
+		started: {
+			type: Number,
+			default: 0
 		}
 	},
 
@@ -85,10 +90,13 @@ module.exports = {
 				return measured
 			// A batch's total is the size of its files alone, while what goes up carries
 			// their padding and thumbnails too - a tenth as much again for a folder of
-			// small ones, so the bytes run out before the files do. The count is exact:
-			// a file still going cannot have contributed more than its whole share, which
-			// is what the bar follows once the estimate has overrun.
-			measured = Math.min(measured, (this.current + 1) / this.total * 100)
+			// small ones, so the bytes run out before the files do. A file still going
+			// cannot have contributed more than its whole share, so the bar goes no further
+			// than the shares of the files begun. Their sizes, not their count: by count a
+			// big file going up first holds the bar at 0% for as long as it takes. A caller
+			// that gives no shares is held by the 99% below alone, rather than at 0%.
+			if (this.started > 0)
+				measured = Math.min(measured, this.started / this.max * 100)
 			// and the last of them is not done until it says so
 			if (this.current < this.total)
 				measured = Math.min(measured, 99)
