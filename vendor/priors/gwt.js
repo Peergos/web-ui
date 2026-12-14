@@ -243,7 +243,91 @@ function postMultipartProm(url, dataArrays, timeout) {
     return future;
 }
 
+// A page served from the S3 bucket itself, framed so that block puts are same origin from it. Cross origin each
+// put carries signed headers to a url never seen before, so the browser sends a CORS preflight first, every time.
+// Under COEP require-corp only a credentialless frame can show it, as S3 can't send COEP or CORP, so where those
+// aren't supported, or the page never says it's ready, puts go direct as they always have.
+var s3Uploader = {
+    origin: null,
+    frame: null,
+    ready: false,
+    nextId: 0,
+    pending: new Map()
+};
+
+function useS3Uploader(pageUrl) {
+    if (s3Uploader.frame != null || ! ('credentialless' in HTMLIFrameElement.prototype))
+        return;
+    var origin;
+    try {
+        origin = new URL(pageUrl).origin;
+    } catch (e) {
+        return;
+    }
+    var frame = document.createElement('iframe');
+    frame.credentialless = true;
+    frame.style.display = 'none';
+    s3Uploader.origin = origin;
+    s3Uploader.frame = frame;
+    window.addEventListener('message', function(e) {
+        if (e.source !== frame.contentWindow || e.origin !== origin)
+            return;
+        var m = e.data;
+        if (m.type === 'ready') {
+            s3Uploader.ready = true;
+            return;
+        }
+        var reply = s3Uploader.pending.get(m.id);
+        if (reply != null) {
+            s3Uploader.pending.delete(m.id);
+            reply(m);
+        }
+    });
+    frame.src = pageUrl + '#' + encodeURIComponent(window.location.origin);
+    document.body.appendChild(frame);
+}
+
+function putViaS3Uploader(url, data, headers) {
+    var future = peergos.shared.util.Futures.incomplete();
+    var plainHeaders = [];
+    for (var i = 0; i < headers.length; i++)
+        plainHeaders.push(headers[i]);
+    var id = s3Uploader.nextId++;
+    var finished = false;
+    var deadline = null;
+    var finish = function(m) {
+        if (finished)
+            return;
+        finished = true;
+        clearTimeout(deadline);
+        s3Uploader.pending.delete(id);
+        releaseRequestSlot();
+        if (m.status == 200) {
+            future.complete(convertToByteArray(new Int8Array(m.response)));
+        } else if (m.status == 0 || m.status == 429 || m.status == 500 || m.status == 503) {
+            future.completeExceptionally(new peergos.shared.storage.RateLimitException());
+        } else {
+            future.completeExceptionally(java.lang.Throwable.of(Error("HTTP " + m.status)));
+        }
+    };
+    acquireRequestSlot(() => {
+        s3Uploader.pending.set(id, finish);
+        // the frame can go away without answering, and a put that never completes stalls a writer for good
+        deadline = setTimeout(() => finish({status: 0}), REQUEST_TIMEOUT_MILLIS + 10000);
+        // a copy, not a transfer: a retry sends the same bytes again
+        s3Uploader.frame.contentWindow.postMessage({type: 'put', id: id, url: url, headers: plainHeaders,
+            data: new Uint8Array(data), timeout: REQUEST_TIMEOUT_MILLIS}, s3Uploader.origin);
+    });
+    return future;
+}
+
 function putProm(url, data, headers) {
+    if (s3Uploader.ready && url.startsWith(s3Uploader.origin + '/'))
+        return putViaS3Uploader(url, data, headers);
+    return putDirect(url, data, headers);
+}
+
+function putDirect(url, data, headers) {
     var future = peergos.shared.util.Futures.incomplete();
     var req = new XMLHttpRequest();
     req.open('PUT', url);
@@ -310,6 +394,7 @@ var http = {
 	this.post = postProm;
 	this.postMultipart = postMultipartProm;
 	this.put = putProm;
+	this.useS3Uploader = useS3Uploader;
     }
 };
 
