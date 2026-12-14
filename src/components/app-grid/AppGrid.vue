@@ -5,6 +5,7 @@
             <ul id="appMenu" v-if="showAppMenu" class="pg-menu" tabindex="0" @mouseleave="menuLeave($event)"
                 @focusout="menuLeave($event)" @keydown.esc="menuLeave($event)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
                 <li @keyup.enter="showDetails($event)" @click="showDetails($event)">Details</li>
+                <li v-if="canAddToHomeScreen(selectedApp)" @keyup.enter="addToHomeScreen($event)" @click="addToHomeScreen($event)">{{ translate("LAUNCHER.APP.HOME.SCREEN") }}</li>
                 <li v-if="selectedApp.template.length > 0" @keyup.enter="updateAccessToApp($event)" @click="updateAccessToApp($event)">Share</li>
                 <li v-if="selectedApp.updateAvailable" @keyup.enter="updateApp($event)" @click="updateApp($event)">Update</li>
                 <li @keyup.enter="removeApp($event)" @click="removeApp($event)">Remove</li>
@@ -31,10 +32,12 @@
 </div>
 </template>
 <script>
+const i18n = require("../../i18n/index.js");
 
 module.exports = {
     components: {
     },
+    mixins: [i18n],
     data: function() {
         return {
             selectedApp: null,
@@ -98,6 +101,25 @@ module.exports = {
         showDetails: function(e) {
             this.appDetailsFunc(this.selectedApp);
             this.closeMenu(e);
+        },
+        /** Only the Android app can put a shortcut on the phone's home screen, and only for an
+         *  app that opens from the grid */
+        canAddToHomeScreen: function(app) {
+            return app != null && app.launchable && typeof window.Android !== "undefined" && window.Android != null
+                && typeof window.Android.pinAppShortcut === "function";
+        },
+        /** The phone asks the user where to put it. A tap on it opens the app as a tap on it here does. */
+        addToHomeScreen: function(e) {
+            let app = this.selectedApp;
+            this.closeMenu(e);
+            if (! this.canAddToHomeScreen(app))
+                return;
+            // the icon as the grid shows it, if it is one Android takes: a template app's comes
+            // from its manifest, which can hold anything
+            let icon = app.thumbnail;
+            let usable = typeof icon === "string" && icon.length <= 1024 * 1024
+                && /^data:image\/(png|jpeg|webp);base64,/.test(icon);
+            window.Android.pinAppShortcut(app.name, app.gridDisplayName || app.displayName, usable ? icon : "");
         },
         launch: function(app) {
             this.closeMenu();

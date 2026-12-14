@@ -546,6 +546,8 @@ module.exports = {
     "LAUNCHER.APP.DATA.BROWSE":"Browse App Data",
     "LAUNCHER.SHORTCUT.REMOVE":"Remove shortcut",
     "LAUNCHER.SHORTCUT.REMOVE.CONFIRM":"Are you sure you want to remove this shortcut?",
+    "LAUNCHER.APP.MISSING":"$NAME can't be opened: it may have been removed",
+    "LAUNCHER.APP.HOME.SCREEN":"Add to home screen",
     "SOCIAL.TITLE":"Social view",
     "SOCIAL.SEND.TITLE":"Send follow request",
     "SOCIAL.SELECT":"please select user",
