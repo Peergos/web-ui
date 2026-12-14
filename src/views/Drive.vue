@@ -645,6 +645,8 @@ module.exports = {
 			appChoiceOptions: [],
 			appChoiceConsumer: (index, remember) => { },
             showFolderProperties: false,
+            // what Properties shows, filled in while it counts
+            folder_properties: null,
             showFileDetails: false,
             showAppInstallation: false,
             showAppRunner: false,
@@ -2083,13 +2085,23 @@ module.exports = {
                 return;
             this.closeMenu();
             let file = this.selectedFiles[0];
-            this.showSpinner = true;
+            let path = this.getPath;
             let that = this;
-            this.calculateTotalSize(file, this.getPath).thenApply(statistics => {
-                that.showSpinner = false;
-                that.showFolderProperties = true;
-                that.folder_properties = statistics;
-            });
+            // Open now and count in the background: on a big tree the count takes minutes, and
+            // it was done first, under a spinner nothing could close.
+            this.folder_properties = {folderName: file.getName(), fileCount: 0, folderCount: 0, actualSize: 0,
+                counted: false, failure: null, closed: false};
+            this.showFolderProperties = true;
+            let shown = this.folder_properties;
+            // a row still filling in is a stand-in, which has no folder to list
+            let ready = file.isWrapper ? file.getFile() : peergos.shared.util.Futures.of(file);
+            ready.thenCompose(folder => that.calculateTotalSize(folder, path, shown, () => shown.closed))
+                .thenApply(totals => {
+                    shown.counted = true;
+                }).exceptionally(throwable => {
+                    shown.failure = that.failureText(throwable);
+                    return null;
+                });
         },
         viewFileDetails() {
             if (this.selectedFiles.length != 1)
@@ -2145,6 +2157,11 @@ module.exports = {
                 } else {
                     that.reduceTotalSize(index + 1, path, files, updatedAccumTotalSize, stats, future);
                 }
+            }).exceptionally(throwable => {
+                that.showSpinner = false;
+                that.$toast.error(that.failureText(throwable), {timeout: false});
+                future.complete(false);
+                return null;
             });
         }
     },
@@ -2250,6 +2267,10 @@ module.exports = {
                         }).exceptionally(function (throwable) {
                             that.$toast.error(that.failureText(throwable))
                         });
+                    } else if (! res) {
+                        // a folder couldn't be read, and the error says so: nothing will be zipped
+                        transfers.finish(progress.transfer);
+                        that.$toast.dismiss(progress.toastId);
                     }
                 });
             }
@@ -2265,13 +2286,19 @@ module.exports = {
             this.showToastError(this.translate("DRIVE.ZIP.ERROR"));
         }
     },
-	zipAndDownloadFolder() {
-            if (this.selectedFiles.length != 1)
+	// resolved: the folder, once a stand-in for it has been resolved
+	zipAndDownloadFolder(resolved) {
+            if (resolved == null && this.selectedFiles.length != 1)
                 return;
             this.closeMenu();
-            let file = this.selectedFiles[0];
-			this.showSpinner = true;
+            let file = resolved || this.selectedFiles[0];
 			let that = this;
+			// a row still filling in is a stand-in, which has no folder to list: resolve it and
+			// come back, as zipping a selection does
+			if (file.isWrapper)
+			    return file.getFile().thenApply(f => that.zipAndDownloadFolder(f))
+			        .exceptionally(throwable => that.$toast.error(file.getName() + ": " + that.failureText(throwable)));
+			this.showSpinner = true;
             this.calculateTotalSize(file, this.getPath).thenApply(statistics => {
                 that.showSpinner = false;
                 if (statistics.fileCount == 0) {
@@ -2320,6 +2347,7 @@ module.exports = {
                     );
                 }
             }).exceptionally(function (throwable) {
+                that.showSpinner = false;
                 that.$toast.error(that.failureText(throwable))
             });
 		},
@@ -2334,26 +2362,14 @@ module.exports = {
             this.showConfirm = true;
         },
 		collectFilesToZip(prefix, file, path, accumulator, future) {
-			let that = this;
-			file.getChildren(this.context.crypto.hasher, this.context.network).thenApply(function (children) {
-				let arr = children.toArray();
-				for (var i = 0; i < arr.length; i++) {
-					let child = arr[i];
-					let childProps = child.getFileProperties();
-					if (childProps.isDirectory) {
-						let newPath = path + "/" + childProps.name;
-						accumulator.directoryMap.set(newPath, '');
-						that.collectFilesToZip(prefix, child, newPath, accumulator, future);
-					} else {
-					    let relativePath = path.substring(prefix.length);
-						accumulator.files.push({path: relativePath, file: child});
-					}
-				}
-				accumulator.directoryMap.delete(path)
-				if (accumulator.directoryMap.size == 0) {
-					future.complete(accumulator);
-				}
-			});
+			this.walkTree(file, path, (child, childPath, folderPath) => {
+				if (! child.getFileProperties().isDirectory)
+					accumulator.files.push({path: folderPath.substring(prefix.length), file: child});
+			}).thenApply(done => future.complete(accumulator))
+				.exceptionally(throwable => {
+					future.completeExceptionally(throwable);
+					return null;
+				});
 		},
 		// intoFolder names a folder in this directory to upload into, when the
 		// files were dropped onto it rather than onto empty space
@@ -3215,6 +3231,12 @@ module.exports = {
                             that.reduceSizeCalculation(index + 1, path, fileTreeNodes, updatedAccumApparentSize, sizeFuture);
                         }
                     }
+                }).exceptionally(throwable => {
+                    // the space they need couldn't be counted, so nothing is copied
+                    that.showSpinner = false;
+                    that.$toast.error(that.failureText(throwable), {timeout:false});
+                    sizeFuture.complete(false);
+                    return null;
                 });
             }
         },
@@ -3461,6 +3483,11 @@ module.exports = {
                                         that.showSpinner = false;
                                     });
                             }
+                        }).exceptionally(throwable => {
+                            // the space it needs couldn't be counted, so nothing was copied
+                            that.showSpinner = false;
+                            that.$toast.error(that.failureText(throwable), {timeout:false, id: 'upload'});
+                            return null;
                         });
                         this.clipboard.op = null;
                     }
