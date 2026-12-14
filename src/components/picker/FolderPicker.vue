@@ -114,7 +114,8 @@ module.exports = {
             disableDriveSelection: false,
             folderPickerTitle: '',
             chosen: {},
-            suggestionMade: false,
+            // the suggested folder wasn't there, so it became the selection, to be made on Select
+            suggestionNew: false,
         }
     },
     props: ['baseFolder', 'selectedFolder_func', 'multipleFolderSelection', 'initiallySelectedPaths', 'noDriveSelection', 'pickerTitle', 'pickerChoices', 'pickerChoicesTitle', 'suggestedFolder'],
@@ -140,7 +141,7 @@ module.exports = {
         },
         /** The selection holds the suggested folder, which does not exist yet. */
         suggestionPending: function() {
-            return this.suggestedFolder != null && ! this.suggestionMade && this.selectedFoldersList.includes(this.suggestedFolder);
+            return this.suggestionNew && this.selectedFoldersList.includes(this.suggestedFolder);
         },
     },
     created: function() {
@@ -155,8 +156,10 @@ module.exports = {
         // cancel answers with, and is only made if it is still selected when the user confirms.
         if (this.suggestedFolder != null && this.selectedFoldersList.length == 0) {
             this.context.getByPath(this.suggestedFolder).thenApply(opt => {
-                if (opt.ref == null && that.selectedFoldersList.length == 0)
+                if (opt.ref == null && that.selectedFoldersList.length == 0) {
                     that.selectedFoldersList = [that.suggestedFolder];
+                    that.suggestionNew = true;
+                }
             });
         }
         let numberOfFriends = this.friendnames.length;
@@ -252,7 +255,7 @@ module.exports = {
                 that.showSpinner = false;
                 // the user may make the suggested folder by hand, with New folder: it is there now
                 if (newPath === that.suggestedFolder)
-                    that.suggestionMade = true;
+                    that.suggestionNew = false;
                 if (!that.multipleFolderSelection) {
                     that.selectedFoldersList = [newPath];
                 } else {
@@ -270,14 +273,27 @@ module.exports = {
             let that = this;
             let folders = this.withoutNested(this.selectedFoldersList);
             let done = () => that.selectedFolder_func(folders, Object.assign({}, that.chosen));
-            if (this.suggestedFolder == null || this.suggestionMade || ! folders.includes(this.suggestedFolder)) {
+            // a folder already there under the suggested name, picked by the user, is chosen as any other is
+            if (! this.suggestionNew || ! folders.includes(this.suggestedFolder)) {
                 done();
                 return;
             }
-            // the suggested folder was chosen, so it is made now; should something of that name have appeared since
-            // the picker opened, making it fails and the picker stays open
-            let slash = this.suggestedFolder.lastIndexOf("/");
-            this.mkdirAtPath(this.suggestedFolder.substring(0, slash), this.suggestedFolder.substring(slash + 1), done);
+            // the suggested folder was chosen, so it is made now, unless a folder of that name has appeared since the
+            // picker opened: that one is chosen. A file of that name makes it fail, and the picker stays open
+            this.showSpinner = true;
+            this.context.getByPath(this.suggestedFolder).thenApply(function(opt) {
+                that.showSpinner = false;
+                if (opt.ref != null && opt.ref.isDirectory()) {
+                    that.suggestionNew = false;
+                    done();
+                    return;
+                }
+                let slash = that.suggestedFolder.lastIndexOf("/");
+                that.mkdirAtPath(that.suggestedFolder.substring(0, slash), that.suggestedFolder.substring(slash + 1), done);
+            }).exceptionally(function(throwable) {
+                that.showSpinner = false;
+                that.$toast.error(throwable.getMessage ? throwable.getMessage() : throwable.toString(), {timeout: false});
+            });
         }
     }
 }
