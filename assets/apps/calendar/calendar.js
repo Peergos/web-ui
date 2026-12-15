@@ -430,10 +430,12 @@ let editScope = 'all';
 let pendingScopeEvent = null;
 let pendingScopeAction = 'edit';
 let popoverEvent = null;
-// What had the keyboard before the phone's sheet took it, to hand it back.
+// What had the keyboard before details that took it, which it goes back to as they close
 let popoverOpener = null;
 // When the host was last asked to open a link from the details.
 let linkAskedAt = 0;
+// A screen too short for the bars and a grid at once (calendar.css)
+let SHORT_SCREEN = window.matchMedia('(max-height: 480px)');
 
 function setInputMode(allDay) {
     startTimeInput.style.display = allDay ? 'none' : '';
@@ -1786,16 +1788,23 @@ function showEventPopover(ev, anchorEl) {
     // See .event-popover.has-actions in calendar.css
     popover.classList.toggle('has-actions', anyAction);
 
+    // Details opened over others, as a reminder can, move the outline to their own entry
+    let previous = document.querySelector('.fc-event-selected');
+    if (previous) previous.classList.remove('fc-event-selected');
     anchorEl.classList.add('fc-event-selected');
     popover.classList.add('open');
     // On a phone the details are a sheet over the page, modal as the dialogs
     // are: the keyboard goes into it and stays there until it closes, so
-    // nothing it reaches is hidden under it (WCAG 2.4.11).
+    // nothing it reaches is hidden under it (WCAG 2.4.11). On a short screen
+    // the column scrolls under the details, and a Tab from them through the
+    // page would scroll their entry away and close them: the keyboard goes
+    // into them there too, unless someone is typing a search or at work in a
+    // dialog as they open.
     let sheet = PHONE_NOW.matches;
     popover.setAttribute('aria-modal', String(sheet));
-    if (sheet) {
+    if (sheet || (SHORT_SCREEN.matches && document.activeElement !== searchInput && openDialogs.length === 0)) {
         if (!popover.contains(document.activeElement)) popoverOpener = document.activeElement;
-        popoverCloseButton.focus();
+        popoverCloseButton.focus({ preventScroll: true });
     }
     positionPopover(anchorEl);
     // Re-position shortly after - FullCalendar's own row-height pass can
@@ -1806,11 +1815,30 @@ function showEventPopover(ev, anchorEl) {
     }, 0);
 }
 
+// The "+N" a hidden entry is counted in: its day's, or where a day has more than one, the one level with it
+function moreLinkOf(entry) {
+    let day = entry.closest('[data-date]');
+    let links = day ? Array.from(day.querySelectorAll('[aria-haspopup="dialog"]')) : [];
+    let box = entry.getBoundingClientRect();
+    return links.find(function (link) {
+        let r = link.getBoundingClientRect();
+        return r.top < box.bottom && box.top < r.bottom;
+    }) || links[0];
+}
+
 function hideEventPopover() {
-    if (popover.contains(document.activeElement) && popoverOpener && popoverOpener.isConnected) popoverOpener.focus();
+    let selected = document.querySelector('.fc-event-selected');
+    // The keyboard goes back to what had it. Once that can no longer take it - a search result once the
+    // list closes - it goes to the entry, or to the entry's "+N" where there is no room to draw it. On a
+    // short screen it goes without scrolling the column from the entry.
+    if (popover.contains(document.activeElement) && popoverOpener) {
+        [popoverOpener, selected, selected && moreLinkOf(selected)].some(function (el) {
+            if (el) el.focus({ preventScroll: SHORT_SCREEN.matches });
+            return el && document.activeElement === el;
+        });
+    }
     popoverOpener = null;
     popoverEvent = null;
-    let selected = document.querySelector('.fc-event-selected');
     if (selected) selected.classList.remove('fc-event-selected');
     popover.classList.remove('open');
 }
@@ -2189,7 +2217,10 @@ function resolvePendingSearchJump() {
     if (ev) {
         let anchorEl = findEventAnchorEl(ev.id);
         pendingSearchJump = null;
-        if (anchorEl) showEventPopover(ev, anchorEl);
+        if (anchorEl) {
+            bringIntoColumn(anchorEl);
+            showEventPopover(ev, anchorEl);
+        }
         return;
     }
     if (Date.now() - pendingSearchJump.at < SEARCH_JUMP_TIMEOUT_MS) return;
@@ -2212,6 +2243,20 @@ function jumpToSearchResult(ev, jumpDate) {
     openPopoverNear(ev.id, jumpDate);
 }
 
+// On a short screen most of Month is below the column's fold, and details the app opens itself -
+// from a search, a link or a reminder - are placed by their entry, so it is brought into view.
+// The other views scroll inside themselves. A day's "+N" list closes first, as a tap beside it
+// would: a scroll of the column closes it, and the click that does would close the details too.
+function bringIntoColumn(el) {
+    let list = document.querySelector('.pg-more-list:not([hidden])');
+    if (list && !list.contains(el)) closeMoreList();
+    if (calendar.view.type !== 'dayGridMonth') return;
+    let column = document.getElementById('main-column');
+    let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
+    if (box.top < view.top || box.bottom > view.bottom)
+        column.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+}
+
 // Opens the occurrence nearest the date asked for, on the chip the grid drew for it. Says
 // whether it found one: a grid that has not drawn that day yet has nothing to hang a
 // popover off.
@@ -2222,6 +2267,7 @@ function openPopoverNear(id, at) {
         }, null) || calendar.getEventById(id);
     let anchorEl = findEventAnchorEl(id);
     if (!instance || !anchorEl) return false;
+    bringIntoColumn(anchorEl);
     showEventPopover(instance, anchorEl);
     return true;
 }
@@ -4204,6 +4250,28 @@ calendarListEl.addEventListener('scroll', function () {
     if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
 });
 
+// On a short screen the column around the calendar scrolls too, and moves an
+// entry from beside its details, a day from under its "+N" list and a button
+// from under its menu. The details follow their entry while any of it shows -
+// the app scrolls it into view, and the column's end moves as the keyboard
+// goes - and close once none of it does; the list and a menu close.
+// Closing hands the focus back to what opened it, which the browser would
+// scroll back into view: the column stays where the scroll put it.
+document.getElementById('main-column').addEventListener('scroll', function () {
+    let details = popover.classList.contains('open');
+    let menu = document.querySelector('.calendar-menu.open');
+    let more = document.querySelector('.pg-more-list:not([hidden])');
+    if (!details && !menu && !more) return;
+    let at = this.scrollTop;
+    let entry = details ? document.querySelector('.fc-event-selected') : null;
+    let box = entry && entry.getBoundingClientRect(), view = this.getBoundingClientRect();
+    if (entry && box.bottom > view.top && box.top < view.bottom) positionPopover(entry);
+    else if (details) hideEventPopover();
+    if (menu) closeAllCalendarMenus();
+    if (more) closeMoreList();
+    if (this.scrollTop !== at) this.scrollTop = at;
+});
+
 renderCalendarList();
 
 // eventClick fires on both clicks of a double-click - the first click's
@@ -4532,7 +4600,8 @@ let SWIPE_MIN_DISTANCE = 50;
 let PULL_MIN_DISTANCE = 80;
 
 function scrolledToTop(target) {
-    for (let el = target; el && el !== calendarEl; el = el.parentElement) {
+    // all the way up: on a short screen the column around the calendar scrolls as well
+    for (let el = target; el; el = el.parentElement) {
         if (el.scrollTop > 0) return false;
     }
     return true;

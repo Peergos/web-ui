@@ -58,6 +58,20 @@ wider - Month, with every view in the toolbar - unless the calendar has been
 touched or the phone turned by then. Details the host opened meanwhile, from a
 link or a reminder, are opened again.
 
+On a screen at most 480px tall - a phone on its side, a short window - the bars
+and a grid do not fit at once. The view is then one screen tall, Month at least
+350px, and the main column scrolls the bars away above it. Every view but Month
+has a scroller of its own, which takes a drag first: the column scrolls from
+the bars, or once that scroller is at its end. Pull to refresh counts the
+column's scroll as it does theirs. An entry's details, a day's "+N" list and
+a menu are placed on the page: as the column scrolls, the details follow their
+entry while any of it shows and close once none does, and the others close.
+In Month, details the app opens itself, from a search, a link or a reminder,
+first scroll their entry into view. Details take the keyboard as they open, as
+a Tab through the page would scroll their entry away, and give it back as they
+close, to their entry or its "+N" if what had it can no longer take it. They
+leave it in the search box or a dialog.
+
 The rest of the chrome is opaque. Breezy's neutral surfaces are alpha
 overlays (2-20% black or white) and its faint foreground a pale grey, which
 read as washed out over this app's backgrounds; both are restated as solid
@@ -462,6 +476,10 @@ Gotchas in this version, each of which the code comments point back here for:
   hook, so Month's are moved out of the last column with CSS instead: the row
   opens a gutter and the number, absolutely positioned with an inline offset
   recomputed per row, is pinned into it.
+- The view is the calendar element's second box, under the toolbar, and none
+  of its classes survives the theme's hashing. The short-screen rule in
+  `calendar.css` sizes it as `#calendar > :last-child`, so a `footerToolbar`
+  would need that rule changed.
 
 - A bare-number `duration` on a recurring event silently produces
   `end === start`. Use the object form (`{ milliseconds: n }`).
