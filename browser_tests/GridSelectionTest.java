@@ -543,7 +543,7 @@ public class GridSelectionTest {
         clearSelection(d);
     }
 
-    private static String canSynthesiseTouch() {
+    static String canSynthesiseTouch() {
         return "try {"
                 + "  if (typeof Touch !== 'function' || typeof TouchEvent !== 'function') return false;"
                 + "  new Touch({identifier: 1, target: document.body});"
@@ -571,7 +571,7 @@ public class GridSelectionTest {
         WebDriver.sleep(800);
     }
 
-    private static String touchHelpers() {
+    static String touchHelpers() {
         return "function at(el) { const b = el.getBoundingClientRect();"
                 + "  return [b.left + b.width / 2, b.top + b.height / 2]; }"
                 + "function touch(el, type, x, y) {"
