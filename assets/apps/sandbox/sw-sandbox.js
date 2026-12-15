@@ -421,21 +421,32 @@ function cacheFetch(event) {
         });
     }));
 }
+// Every response, as a same-origin page without it would let an app reach WebRTC
+function withConnectionAllowlist(response) {
+    if (response.type == 'error' || response.type == 'opaqueredirect')
+        return response;
+    const headers = new Headers(response.headers);
+    headers.set('Connection-Allowlist', '(response-origin)');
+    return new Response(response.body, {status: response.status, statusText: response.statusText, headers: headers});
+}
 function appFetch(event) {
+    event.respondWith(Promise.resolve(appFetchResponse(event)).then(withConnectionAllowlist));
+}
+function appFetchResponse(event) {
     const url = event.request.url;
     if (url.endsWith('/ping')) {
-      return event.respondWith(new Response('pong', {
+      return new Response('pong', {
         headers: { 'Access-Control-Allow-Origin': '*' }
-      }));
+      });
     }
     if (downloadUrls.has(url)) {
         downloadUrls.delete(url);
-        return event.respondWith(new Response('', {
+        return new Response('', {
             headers: [['Content-type', 'text/html']].concat(SANDBOX_HEADERS)
-        }));
+        });
     }
-    event.respondWith(resolveInstance(event).then(found =>
-        found.response != null ? found.response : appResponse(event, found.inst)));
+    return resolveInstance(event).then(found =>
+        found.response != null ? found.response : appResponse(event, found.inst));
 }
 let SANDBOX_HEADERS = [
     ['Cross-Origin-Embedder-Policy', 'credentialless'],
