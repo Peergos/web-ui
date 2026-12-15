@@ -49,6 +49,7 @@ public class Suite {
             t("paging through a big file in the hex viewer", () -> HexViewerTest.run(args1));
             t("cancel an upload", () -> CancelUploadTest.run(args1));
             t("cancel an upload while its file is still being read", () -> CancelWhileReadingTest.run(args1));
+            t("a file read from past 2 GiB and past 4 GiB", () -> FileReaderSeekTest.run(args1));
             // The one thing a phone does differently: its panel must not decide how the next
             // desktop session opens. Cheap, and no engine here is too wide to be a phone.
             t("the drive on a phone", () -> MobileNavTest.run(args1));
