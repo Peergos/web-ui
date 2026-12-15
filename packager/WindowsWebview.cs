@@ -211,6 +211,32 @@ class PeergosWindow : Form
     private static readonly string launchUrl = Environment.GetEnvironmentVariable("PEERGOS_URL");
     private static readonly string localToken = Environment.GetEnvironmentVariable("PEERGOS_LOCAL_TOKEN");
     private readonly WebView2 webView;
+    private Form payment;
+    private WebView2 paymentView;
+    private CoreWebView2Environment paymentEnvironment;
+
+    // CSP does not cover WebRTC, so a sandboxed app could send what it can read to
+    // any host. The browser resolves nothing but localhost, goes through a proxy that
+    // does not exist, and WebRTC is limited to proxied connections: nothing leaves the
+    // window but loopback, from any frame or realm. Each closes a hole the others
+    // leave - without the resolver rules a TURN hostname is still looked up, without
+    // the proxy TCP candidates connect directly. Runtime 158 obeys only the plain
+    // WebRTC switch and ignores the force- one; earlier runtimes have gone the other
+    // way, so both are passed.
+    private const string NETWORK_FENCE =
+        "--host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost\" "
+        + "--proxy-server=http://nowhere.invalid:9 --proxy-bypass-list=<local> "
+        + "--webrtc-ip-handling-policy=disable_non_proxied_udp "
+        + "--force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+
+    // Read by assets/js/webauthn.js, which then routes security keys through the local
+    // server, and by the payment flow. WebView2 has WebAuthn of its own, and that is
+    // precisely the problem: from a localhost page it can only ever mint credentials
+    // for rpId localhost, so a key registered in a browser for peergos.net could never
+    // be offered here. A browser at the same address never sees this set.
+    private const string DESKTOP_SHIM =
+        "window.__peergosDesktop = {openPayment: function (url) {"
+        + " window.chrome.webview.postMessage('openPayment ' + url); }};";
     private readonly NotifyIcon tray;
     private readonly ToolStripMenuItem statusItem;
     private readonly ToolStripMenuItem pauseItem;
@@ -384,7 +410,8 @@ class PeergosWindow : Form
         webViewStarted = true;
         try
         {
-            var environment = await CoreWebView2Environment.CreateAsync(null, UserDataFolder(), null);
+            var environment = await CoreWebView2Environment.CreateAsync(null, UserDataFolder("WebView2"),
+                new CoreWebView2EnvironmentOptions(NETWORK_FENCE));
             await webView.EnsureCoreWebView2Async(environment);
             webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
@@ -393,14 +420,9 @@ class PeergosWindow : Form
             // args, so one handler covers the lot.
             webView.CoreWebView2.NavigationStarting += OnNavigationStarting;
             webView.CoreWebView2.FrameNavigationStarting += OnNavigationStarting;
-            // Read by assets/js/webauthn.js, which then routes security keys through the
-            // local server. WebView2 has WebAuthn of its own, and that is precisely the
-            // problem: from a localhost page it can only ever mint credentials for rpId
-            // localhost, so a key registered in a browser for peergos.net could never be
-            // offered here. A browser at the same address never sees this set, and is
-            // left alone. Before Navigate, or the first page misses it.
-            await webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
-                "window.__peergosDesktop = true;");
+            webView.CoreWebView2.WebMessageReceived += OnWebMessage;
+            // Before Navigate, or the first page misses it.
+            await webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(DESKTOP_SHIM);
             webView.CoreWebView2.Navigate(launchUrl ?? "http://localhost:" + port);
         }
         catch (Exception e)
@@ -576,12 +598,87 @@ class PeergosWindow : Form
         }
     }
 
+    // Only the top document's messages arrive here - a frame's go to its own
+    // CoreWebView2Frame - so an app cannot ask for the unfenced payment window.
+    private void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        Uri source;
+        if (! Uri.TryCreate(e.Source, UriKind.Absolute, out source)
+            || source.Host != "localhost" || source.Port.ToString() != port)
+            return;
+        string message;
+        try { message = e.TryGetWebMessageAsString(); }
+        catch (ArgumentException) { return; }
+        const string OPEN_PAYMENT = "openPayment ";
+        if (message != null && message.StartsWith(OPEN_PAYMENT))
+            OpenPayment(message.Substring(OPEN_PAYMENT.Length));
+    }
+
+    // The payment provider's page, in a window of ours rather than the browser. Sign
+    // up and upgrade carry on when the Peergos window gets focus back, which this
+    // hands back when the page closes itself after saving the card. Its environment
+    // has a user data folder of its own, so it runs in a browser process of its own,
+    // outside the network fence: 3-D Secure can send it to any bank.
+    private async void OpenPayment(string url)
+    {
+        Uri uri;
+        if (! Uri.TryCreate(url, UriKind.Absolute, out uri)
+            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return;
+        if (payment != null)
+        {
+            if (paymentView.CoreWebView2 != null)
+                paymentView.CoreWebView2.Navigate(uri.AbsoluteUri);
+            payment.Activate();
+            return;
+        }
+        Form form = new Form
+        {
+            Text = "Peergos payment",
+            Icon = AppIcon(),
+            ClientSize = new Size(560, 820),
+            StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false
+        };
+        WebView2 view = new WebView2 { Dock = DockStyle.Fill };
+        form.Controls.Add(view);
+        payment = form;
+        paymentView = view;
+        form.FormClosed += (_, __) =>
+        {
+            payment = null;
+            paymentView = null;
+            ShowWindow();
+        };
+        form.Show(this);
+        try
+        {
+            if (paymentEnvironment == null)
+                paymentEnvironment = await CoreWebView2Environment.CreateAsync(null, UserDataFolder("WebView2Payment"), null);
+            await view.EnsureCoreWebView2Async(paymentEnvironment);
+            view.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            view.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
+            // The page closes itself once the card is saved, but Chromium ignores
+            // window.close() from a window no script opened, so it asks us instead.
+            await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                "window.close = function () { window.chrome.webview.postMessage('close'); };");
+            view.CoreWebView2.WebMessageReceived += (_, __) => form.Close();
+            view.CoreWebView2.WindowCloseRequested += (_, __) => form.Close();
+            view.CoreWebView2.Navigate(uri.AbsoluteUri);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Payment window failed to start: " + ex.Message);
+            form.Close();
+        }
+    }
+
     // WebView2 defaults this to the directory holding the .exe, which under
     // C:\Program Files is not writable - CreateAsync then fails with E_ACCESSDENIED.
-    private static string UserDataFolder()
+    private static string UserDataFolder(string name)
     {
         string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                     "Peergos", "WebView2");
+                                     "Peergos", name);
         Directory.CreateDirectory(folder);
         return folder;
     }
