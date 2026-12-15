@@ -2496,8 +2496,9 @@ var browserio = {
 	this.offset = 0;
 	this.isCancelled = isCancelled;
 	
+	// a long comes from gwt as two signed 32-bit halves
 	this.seek = function(hi, low) {
-	    this.offset = low;
+	    this.offset = hi * 4294967296 + (low >>> 0);
 	    var fut = peergos.shared.util.Futures.incomplete();
 	    fut.complete(true);
 	    return fut;
