@@ -209,13 +209,15 @@ public class CalendarEventTest {
             System.out.println("  ok   Email event as text opens a draft through the host");
 
             // Android's Back is a step back in history here. It closes the "+N" list of a day that
-            // holds more than its cell shows, alone and with the details of one of its entries.
+            // holds more than its cell shows, alone and with the details of one of its entries. The
+            // list stays in the window, however long a title in it.
             for (int i = 1; i <= 8; i++)
                 CalendarApp.write(d, month, "crowd-" + i + ".ics", String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0",
                         "PRODID:-//browser test//EN", "BEGIN:VEVENT", "UID:crowd-" + i, "DTSTAMP:20260101T090000Z",
                         "DTSTART;VALUE=DATE:" + day.format(DateTimeFormatter.BASIC_ISO_DATE),
                         "DTEND;VALUE=DATE:" + day.plusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE),
-                        "SUMMARY:Crowd " + i, "END:VEVENT", "END:VCALENDAR", ""));
+                        "SUMMARY:Crowd " + i + (i == 8 ? " " + "with a long title ".repeat(30) : ""),
+                        "END:VEVENT", "END:VCALENDAR", ""));
             CalendarApp.write(d, month, "fifty.ics", String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0",
                     "PRODID:-//browser test//EN", "BEGIN:VEVENT", "UID:fifty", "DTSTAMP:20260101T090000Z",
                     "DTSTART:" + day.format(DateTimeFormatter.BASIC_ISO_DATE) + "T140000",
@@ -230,6 +232,11 @@ public class CalendarEventTest {
             CalendarApp.waitInFrame(d, "a day with more than it shows", more, 30_000);
             CalendarApp.inFrame(d, more + ".click(); return 1;");
             CalendarApp.waitInFrame(d, "the list of the day's entries", list, 10_000);
+            Object inside = CalendarApp.inFrame(d, "let r = " + list + ".getBoundingClientRect();"
+                    + "return r.left >= 0 && r.right <= window.innerWidth ? 'inside'"
+                    + "  : Math.round(r.left) + '..' + Math.round(r.right) + ' of ' + window.innerWidth;");
+            if (! "inside".equals(inside))
+                throw new AssertionError("A day's \"+N\" list should stay in the window with a long title in it: " + inside);
             CalendarApp.inFrame(d, "history.back(); return 1;");
             CalendarApp.waitInFrame(d, "Back to take the list away, with no step left to go back over",
                     "!document.querySelector('.pg-more-list') && !!(history.state && history.state.calendarRoot)", 10_000);
@@ -240,7 +247,7 @@ public class CalendarEventTest {
             CalendarApp.inFrame(d, "history.back(); return 1;");
             CalendarApp.waitInFrame(d, "Back to close the details and take the list under them away",
                     "!document.querySelector('.pg-more-list') && !" + details, 10_000);
-            System.out.println("  ok   Back closes the \"+N\" list, alone and under the details of one of its entries");
+            System.out.println("  ok   Back closes the \"+N\" list, alone and under the details of one of its entries, and the list stays in the window");
 
             // Week gives a timed block whole lines of its title: an hour has room for one under its time,
             // and a shorter block shows its title alone, at any width. Tomorrow is in this week or the next.
@@ -282,11 +289,36 @@ public class CalendarEventTest {
             CalendarApp.monthView(d);
             System.out.println("  ok   Week shows the title of an hour and of fifty minutes");
 
+            int width = ((Number) d.script("return window.outerWidth;")).intValue();
+            int height = ((Number) d.script("return window.outerHeight;")).intValue();
+
+            // With the calendar list open in a narrower window, a week's first day is too narrow for its
+            // week number and a centred date side by side: the date moves past the number.
+            d.setWindowRect(1000, height);
+            CalendarApp.waitInFrame(d, "a narrower window", "window.innerWidth <= 1000", 20_000);
+            CalendarApp.inFrame(d, "if (document.getElementById('sidebar').classList.contains('collapsed'))"
+                    + "  document.getElementById('sidebar-toggle-button').click(); return 1;");
+            CalendarApp.waitInFrame(d, "the list open, and a first day too narrow for both side by side",
+                    "document.getElementById('sidebar').getAnimations().length === 0"
+                            + " && document.querySelector('#calendar [role=\"gridcell\"][data-date]').getBoundingClientRect().width < 126", 10_000);
+            Object clear = CalendarApp.inFrame(d, "let weeks = 0, under = [];"
+                    + "for (let row of document.querySelectorAll('#calendar [role=\"row\"]')) {"
+                    + "  let badge = row.querySelector(':scope > [aria-hidden=\"true\"][aria-label]'),"
+                    + "      date = row.querySelector('[role=\"gridcell\"] [data-day-number]');"
+                    + "  if (! badge || ! date) continue;"
+                    + "  let b = badge.getBoundingClientRect(), n = date.getBoundingClientRect(); weeks++;"
+                    + "  if (b.right > n.left && n.right > b.left && b.bottom > n.top && n.bottom > b.top) under.push(date.textContent);"
+                    + "}"
+                    + "return weeks > 0 && under.length === 0 ? 'clear' : weeks + ' weeks, under the number: ' + under.join(' ');");
+            if (! "clear".equals(clear))
+                throw new AssertionError("A week's number should not lie over its first date with the calendar list open: " + clear);
+            d.setWindowRect(width, height);
+            CalendarApp.waitInFrame(d, "the wide window again", "window.innerWidth > 1000", 20_000);
+            System.out.println("  ok   a week number keeps clear of the first date with the calendar list open");
+
             // At a phone's width the + is by the right edge, and its menu opens on the screen, not off it;
             // a week number opens the phone's week, 3 days. The width is what the browser gives: Firefox
             // goes no narrower than about 500px.
-            int width = ((Number) d.script("return window.outerWidth;")).intValue();
-            int height = ((Number) d.script("return window.outerHeight;")).intValue();
             CalendarApp.openPopover(d, TITLE);
             d.setWindowRect(400, 800);
             CalendarApp.waitInFrame(d, "the phone's toolbar",
