@@ -60,6 +60,7 @@ function applyFormSpan() {
     while (minutes < 0) { minutes += 1440; days -= 1; }
     while (minutes >= 1440) { minutes -= 1440; days += 1; }
     endDateInput.value = toDateInputValue(addDays(dateFromInputValue(startDateInput.value), days));
+    showDateText(endDateInput);
     if (!allDay) endTimeInput.value = minutesToTimeValue(minutes);
     refreshRangeValidity();
 }
@@ -135,6 +136,12 @@ let isTouchDevice = window.matchMedia('(hover: none)').matches;
 // Drag to move is for a mouse: the previous calendar had it on the desktop and
 // not the phone, where a drag fights the grid's own scrolling.
 let canDragEvents = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+// The app's words are English, so its dates and times are written in English
+// too: the browser's own English where it is set to one, so a US browser keeps
+// "Dec 7, 10:00 AM" and a British one reads "7 Dec, 10:00", and web-ui's
+// English, which is British, for any other language.
+let APP_LOCALE = /^en(-|$)/i.test(navigator.language) ? navigator.language : 'en-GB';
 
 // The colour anything falls back to when none was stored or supplied.
 let DEFAULT_CALENDAR_COLOR = '#3788d8';
@@ -328,6 +335,12 @@ let popoverLocationRow = document.getElementById('popover-location-row');
 let popoverLocation = document.getElementById('popover-location');
 let popoverDescriptionRow = document.getElementById('popover-description-row');
 let popoverDescription = document.getElementById('popover-description');
+let popoverCopyLocationButton = document.getElementById('popover-copy-location');
+let popoverReminderRow = document.getElementById('popover-reminder-row');
+let popoverReminder = document.getElementById('popover-reminder');
+let popoverCalendarRow = document.getElementById('popover-calendar-row');
+let popoverCalendar = document.getElementById('popover-calendar');
+let popoverCalendarSwatch = document.getElementById('popover-calendar-swatch');
 let popoverActions = document.getElementById('popover-actions');
 let popoverCloseButton = document.getElementById('popover-close');
 let popoverEditButton = document.getElementById('popover-edit');
@@ -356,6 +369,13 @@ let searchButton = document.getElementById('search-button');
 let searchClearButton = document.getElementById('search-clear-button');
 let searchInput = document.getElementById('search-input');
 let searchResults = document.getElementById('search-results');
+let utilityBar = document.getElementById('utility-bar');
+let searchOpenButton = document.getElementById('search-open-button');
+let phoneTitle = document.getElementById('phone-title');
+let viewMenuWrap = document.getElementById('view-menu-wrap');
+let viewMenuButton = document.getElementById('view-menu-button');
+let viewMenuLabel = document.getElementById('view-menu-label');
+let viewMenu = document.getElementById('view-menu');
 
 let sidebar = document.getElementById('sidebar');
 let sidebarBackdrop = document.getElementById('sidebar-backdrop');
@@ -410,6 +430,10 @@ let editScope = 'all';
 let pendingScopeEvent = null;
 let pendingScopeAction = 'edit';
 let popoverEvent = null;
+// What had the keyboard before the phone's sheet took it, to hand it back.
+let popoverOpener = null;
+// When the host was last asked to open a link from the details.
+let linkAskedAt = 0;
 
 function setInputMode(allDay) {
     startTimeInput.style.display = allDay ? 'none' : '';
@@ -438,7 +462,8 @@ function updateRepeatVisibility() {
     repeatDetails.style.display = repeating ? '' : 'none';
     repeatIntervalUnit.textContent = intervalUnitLabels[freq] || 'day(s)';
     let endMode = repeatEndInput.value;
-    repeatUntilInput.style.display = (repeating && endMode === 'until') ? '' : 'none';
+    // the field's wrapper, so its written-out date goes with it
+    repeatUntilInput.parentElement.style.display = (repeating && endMode === 'until') ? '' : 'none';
     repeatCountRow.style.display = (repeating && endMode === 'count') ? '' : 'none';
     repeatWeekdayRow.style.display = (freq === 'weekly') ? '' : 'none';
     let byMonth = freq === 'monthly' || freq === 'yearly';
@@ -1128,7 +1153,8 @@ function exportEventAsIcs(ev) {
 // mailto: can't carry an attachment - sends a plain-text summary instead
 // of the .ics file.
 function emailEventBody(ev) {
-    let lines = [formatPopoverTime(ev)];
+    // the no-break spaces and word joiner are for the details' own line breaks
+    let lines = [formatPopoverTime(ev).replace(/\u2060/g, '').replace(/\s/g, ' ')];
     if (ev.extendedProps.recur) lines.push(describeRecur(ev.extendedProps.recur));
     if (ev.extendedProps.location) lines.push(ev.extendedProps.location);
     if (ev.extendedProps.description) lines.push('', ev.extendedProps.description);
@@ -1190,13 +1216,14 @@ emailChoiceBackdrop.addEventListener('click', function (e) {
 // anywhere on a machine with a mail client registered for it, and on one
 // without, opening it produces nothing at all. So the details are copied
 // first and the user is told, then the mail app is offered the same text
-// for the machines where that does work.
+// for the machines where that does work. The host offers it: the sandbox
+// this frame runs in lets it open neither a window nor another app.
 function emailEventAsMailto(ev) {
     let body = emailEventBody(ev);
-    copyText(ev.title + '\n' + body);
-    showToast('Event details copied');
-    let url = 'mailto:?subject=' + encodeURIComponent(ev.title) + '&body=' + encodeURIComponent(body);
-    window.open(url, '_blank');
+    copyText(ev.title + '\n' + body).then(function (copied) {
+        if (copied) showToast('Event details copied');
+    });
+    hostSend({ type: 'openMail', subject: ev.title, body: body });
 }
 
 // A file name from a calendar's or an entry's name, in any language: what is not a letter, a
@@ -1613,9 +1640,13 @@ function moveOccurrence(ev, scope, moved) {
 // Built once, not per call - an Intl.DateTimeFormat is expensive to
 // construct, and search rebuilds every result's meta line on every
 // keystroke.
-let DATE_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-let YEAR_DATE_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-let TIME_FORMAT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+let DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric' });
+let YEAR_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+let LONG_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+let PHONE_RANGE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric' });
+let PHONE_RANGE_YEAR_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
+let PHONE_RANGE_MONTHS_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', year: 'numeric' });
+let TIME_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 
 // A date in a list that spans years, as mail and calendar apps write one: the year only when it is not
 // this one - "Mon, Nov 23", "Wed, Jan 6, 2027".
@@ -1627,11 +1658,65 @@ function formatPopoverTime(ev) {
     if (ev.allDay) {
         let lastDay = toFormEnd(ev.end || ev.start, true);
         if (toDateInputValue(lastDay) === toDateInputValue(ev.start)) {
-            return DATE_FORMAT.format(ev.start) + ' · All day';
+            return LONG_DATE_FORMAT.format(ev.start) + ' · All day';
         }
-        return DATE_FORMAT.format(ev.start) + ' – ' + DATE_FORMAT.format(lastDay) + ' · All day';
+        return LONG_DATE_FORMAT.formatRange(ev.start, lastDay) + ' · All day';
     }
-    return DATE_FORMAT.format(ev.start) + ' · ' + TIME_FORMAT.format(ev.start) + ' – ' + TIME_FORMAT.format(ev.end || ev.start);
+    // the range never breaks: its spaces ("10:00 AM") are no-break ones,
+    // and a word joiner follows the dash, after which a line may otherwise break
+    let time = function (date) { return TIME_FORMAT.format(date).replace(/\s/g, '\u00a0'); };
+    let end = ev.end || ev.start;
+    if (toDateInputValue(end) !== toDateInputValue(ev.start)) {
+        return LONG_DATE_FORMAT.format(ev.start) + ', ' + time(ev.start) + ' – '
+            + LONG_DATE_FORMAT.format(end) + ', ' + time(end);
+    }
+    return LONG_DATE_FORMAT.format(ev.start) + ' · ' + time(ev.start)
+        + '\u00a0–\u2060\u00a0' + time(end);
+}
+
+// Addresses in a description become links, http and https only. The text is
+// whoever wrote the entry's, so it goes in as text nodes and nothing in it is
+// read as markup.
+function fillWithLinks(el, text) {
+    el.textContent = '';
+    // a bidi control ends one, so it can't reorder how the link reads
+    let pattern = /https?:\/\/[^\s<>"\u202a-\u202e\u2066-\u2069]+/gi;
+    let last = 0;
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+        // the full stop or bracket that ends a sentence is not part of the
+        // address; a closing bracket is, while the address opens one to match.
+        // One pass from the end: a description can be any length.
+        let url = match[0];
+        let count = function (ch) { return url.split(ch).length - 1; };
+        let unmatched = { ')': count(')') - count('('), ']': count(']') - count('[') };
+        let end = url.length;
+        for (; end > 0; end--) {
+            let ch = url[end - 1];
+            if ('.,;:!?'.indexOf(ch) !== -1) continue;
+            if (!(unmatched[ch] > 0)) break;
+            unmatched[ch]--;
+        }
+        url = url.slice(0, end);
+        // one with a name or password in it is left as text: the host opens none
+        if (!/^https?:\/\/[^\/?#@]+([\/?#]|$)/i.test(url)) continue;
+        el.appendChild(document.createTextNode(text.slice(last, match.index)));
+        let link = document.createElement('a');
+        link.href = url;
+        link.textContent = url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        // this frame may open no windows; the host asks first, then opens it
+        link.addEventListener('click', function (e) {
+            if (!hostSend({ type: 'openLink', url: url })) return;
+            e.preventDefault();
+            linkAskedAt = Date.now();
+        });
+        el.appendChild(link);
+        last = match.index + url.length;
+        pattern.lastIndex = last;
+    }
+    el.appendChild(document.createTextNode(text.slice(last)));
 }
 
 // Finds an event's current DOM element by id (data-search-event-id, set
@@ -1674,9 +1759,20 @@ function showEventPopover(ev, anchorEl) {
     popoverLocationRow.style.display = location ? '' : 'none';
     if (location) popoverLocation.textContent = location;
 
+    let reminder = ev.extendedProps.reminder;
+    popoverReminderRow.style.display = reminder != null ? '' : 'none';
+    if (reminder != null) popoverReminder.textContent = describeReminder(reminder);
+
+    let cal = getCalendarById(ev.extendedProps.calendarId);
+    popoverCalendarRow.style.display = cal ? '' : 'none';
+    if (cal) {
+        popoverCalendar.textContent = cal.name;
+        popoverCalendarSwatch.style.backgroundColor = colorForCalendarId(cal.id);
+    }
+
     let description = ev.extendedProps.description;
     popoverDescriptionRow.style.display = description ? '' : 'none';
-    if (description) popoverDescription.textContent = description;
+    if (description) fillWithLinks(popoverDescription, description);
 
     // Each action asks its own question rather than the row asking one for all of them:
     // copying or mailing an entry changes nothing in anyone's store, so a reader keeps those.
@@ -1692,6 +1788,15 @@ function showEventPopover(ev, anchorEl) {
 
     anchorEl.classList.add('fc-event-selected');
     popover.classList.add('open');
+    // On a phone the details are a sheet over the page, modal as the dialogs
+    // are: the keyboard goes into it and stays there until it closes, so
+    // nothing it reaches is hidden under it (WCAG 2.4.11).
+    let sheet = PHONE_NOW.matches;
+    popover.setAttribute('aria-modal', String(sheet));
+    if (sheet) {
+        if (!popover.contains(document.activeElement)) popoverOpener = document.activeElement;
+        popoverCloseButton.focus();
+    }
     positionPopover(anchorEl);
     // Re-position shortly after - FullCalendar's own row-height pass can
     // still settle the anchor after this synchronous call.
@@ -1702,6 +1807,8 @@ function showEventPopover(ev, anchorEl) {
 }
 
 function hideEventPopover() {
+    if (popover.contains(document.activeElement) && popoverOpener && popoverOpener.isConnected) popoverOpener.focus();
+    popoverOpener = null;
     popoverEvent = null;
     let selected = document.querySelector('.fc-event-selected');
     if (selected) selected.classList.remove('fc-event-selected');
@@ -1923,6 +2030,7 @@ function searchResultRow(row) {
     item.addEventListener('click', function (e) {
         e.stopPropagation();
         closeSearchResults();
+        foldSearch();
         row.onClick();
     });
     return item;
@@ -2248,11 +2356,12 @@ function renderCalendarSelectOptions(selectedId, target) {
 
 // Every trigger of a .calendar-menu, so closing can reset their state in
 // one place instead of each opener remembering to.
-let MENU_TRIGGER_SELECTOR = '#toolbar-add-button, #overflow-menu-button, .calendar-menu-button';
+let MENU_TRIGGER_SELECTOR = '#toolbar-add-button, #overflow-menu-button, #view-menu-button, .calendar-menu-button';
 
 // The calendar list scrolls on its own, which would clip a menu drawn inside
 // it, so a row's menu spends the time it is open on the body, anchored to the
-// button it belongs to. Everything else (the toolbar menus) stays where it is.
+// button it belongs to. So does the phone's view menu, which FullCalendar's
+// toolbar would clip. The utility bar's menus stay where they are.
 function openCalendarRowMenu(menu, button) {
     menu.homeRow = menu.parentElement;
     document.body.appendChild(menu);
@@ -2265,6 +2374,7 @@ function openCalendarRowMenu(menu, button) {
 }
 
 function closeAllCalendarMenus() {
+    let focusBack = viewMenu.contains(document.activeElement);
     document.querySelectorAll('.calendar-menu.open').forEach(function (menu) {
         menu.classList.remove('open');
         if (!menu.homeRow) return;
@@ -2276,6 +2386,7 @@ function closeAllCalendarMenus() {
     document.querySelectorAll(MENU_TRIGGER_SELECTOR).forEach(function (trigger) {
         trigger.setAttribute('aria-expanded', 'false');
     });
+    if (focusBack) viewMenuButton.focus();
 }
 
 // The account's first calendar can't be deleted, so it is the one that can be emptied: every
@@ -2610,7 +2721,10 @@ const DIALOG_FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled])
 
 function onDialogTab(e) {
     if (e.key !== 'Tab' || openDialogs.length === 0) return;
-    let dialog = openDialogs[openDialogs.length - 1].dialog;
+    keepTabIn(e, openDialogs[openDialogs.length - 1].dialog);
+}
+
+function keepTabIn(e, dialog) {
     // getClientRects() drops the fields the form hides for the current
     // shape of the event (the repeat details, the all-day times).
     let items = Array.prototype.filter.call(dialog.querySelectorAll(DIALOG_FOCUSABLE),
@@ -2623,6 +2737,51 @@ function onDialogTab(e) {
     }
 }
 
+// Title, place and a task's title are one line each in the file, but a long
+// one wraps on screen rather than scrolling sideways out of sight. Enter
+// still saves, as it did in a one-line field, and a pasted line break
+// becomes a space.
+function fitOneLine(area) {
+    area.style.height = 'auto';
+    area.style.height = (area.scrollHeight + area.offsetHeight - area.clientHeight) + 'px';
+}
+
+document.querySelectorAll('textarea.one-line').forEach(function (area) {
+    area.addEventListener('keydown', function (e) {
+        // Safari's Enter that ends a composition has isComposing false, keyCode 229
+        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        let save = area.form && area.form.querySelector('button[type="submit"]');
+        if (save && !save.disabled && save.style.display !== 'none') save.click();
+    });
+    area.addEventListener('input', function () {
+        if (/[\r\n]/.test(area.value)) {
+            let caret = area.selectionStart;
+            let before = area.value.slice(0, caret).replace(/[\r\n]+/g, ' ');
+            area.value = before + area.value.slice(caret).replace(/[\r\n]+/g, ' ');
+            area.setSelectionRange(before.length, before.length);
+        }
+        fitOneLine(area);
+    });
+});
+
+// A date field shows the date written out - "Mon 7 Dec 2026" - over the
+// browser's numeric one, whose order differs from one country to the next.
+// The field underneath still takes the typing and opens the picker; its own
+// digits come back while a keyboard is in it (calendar.css).
+function showDateText(input) {
+    let text = input.parentElement.querySelector('.date-text');
+    // a year typed past four digits is no date yet
+    let date = input.value ? dateFromInputValue(input.value) : null;
+    text.textContent = date && !isNaN(date) ? YEAR_DATE_FORMAT.format(date) : '';
+    input.parentElement.classList.toggle('has-date', !!text.textContent);
+}
+
+document.querySelectorAll('.date-field input').forEach(function (input) {
+    input.addEventListener('input', function () { showDateText(input); });
+    input.addEventListener('change', function () { showDateText(input); });
+});
+
 function openDialog(backdrop, initialFocus) {
     // Opening one that is already up - a second import summary arriving from
     // the host, say - must not stack a second entry, or the one close would
@@ -2632,6 +2791,12 @@ function openDialog(backdrop, initialFocus) {
     if (openDialogs.length === 0) document.addEventListener('keydown', onDialogTab, true);
     openDialogs.push({ backdrop: backdrop, dialog: dialog, opener: document.activeElement });
     backdrop.classList.add('open');
+    dialog.querySelectorAll('textarea.one-line').forEach(function (area) {
+        // one from a file can hold a line break, which a one-line field never kept
+        area.value = area.value.replace(/[\r\n]+/g, ' ');
+        fitOneLine(area);
+    });
+    dialog.querySelectorAll('.date-field input').forEach(showDateText);
     // Focus lands on the first field where there is one to fill in, and on
     // the dialog itself otherwise - either way inside it, so the keyboard
     // is useful straight away and screen readers announce the dialog.
@@ -3083,6 +3248,7 @@ function closeGotoDatePicker() {
     closeDialog(gotoDateBackdrop);
     let trigger = calendarEl.querySelector('.goto-date-trigger');
     if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    phoneTitle.setAttribute('aria-expanded', 'false');
 }
 
 gotoDateBackdrop.addEventListener('click', function (e) {
@@ -3270,7 +3436,7 @@ function leftOutOf(parsed, choice) {
 
 // When each kind in a file falls, for the question: the span of its dates, how many events
 // repeat, and how many tasks have no date at all - a count kept on one line with its word.
-let IMPORT_DATE_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+let IMPORT_DATE_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { month: 'short', day: 'numeric', year: 'numeric' });
 
 function importDateSpan(dates) {
     if (dates.length === 0) return '';
@@ -3642,8 +3808,8 @@ icsFileInput.addEventListener('change', function () {
     }));
 });
 
-// Always visible, not a click-to-open trigger. Clicking the search
-// button just focuses the input - results already render live.
+// Not a click-to-open trigger (a phone's is #search-open-button): clicking
+// the search button just focuses the input - results already render live.
 searchButton.addEventListener('click', function () {
     searchInput.focus();
 });
@@ -3670,6 +3836,14 @@ searchClearButton.addEventListener('click', function () {
 // Below MOBILE_BREAKPOINT (matches calendar.css's `@media (max-width:
 // 700px)`), sidebar is an off-canvas drawer; above it, a collapsing column.
 let MOBILE_BREAKPOINT = 700;
+let PHONE_QUERY = window.matchMedia('(max-width: ' + MOBILE_BREAKPOINT + 'px)');
+// Chromium drops a list's change event if its matches is read between a resize
+// and the next frame, so reads outside the listeners below go to a second list.
+let PHONE_NOW = window.matchMedia(PHONE_QUERY.media);
+
+// The calendar list is open beside the grid wherever both fit - a month still
+// has 130px a day at 1200px with it open - and starts closed below that.
+if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
 
 sidebarToggleButton.addEventListener('click', function () {
     if (window.innerWidth <= MOBILE_BREAKPOINT) {
@@ -3742,7 +3916,7 @@ importSummaryModalBackdrop.addEventListener('click', function (e) {
 // Closes an open calendar "..." menu on any click outside it. Capture
 // phase, not bubble: eventClick's stopPropagation() would otherwise hide
 // clicks on events from a bubble-phase listener here.
-let MENU_INTERNAL_SELECTOR = '.calendar-menu button, .calendar-menu-button, #overflow-menu-button, #toolbar-add-button';
+let MENU_INTERNAL_SELECTOR = '.calendar-menu button, .calendar-menu-button, #overflow-menu-button, #toolbar-add-button, #view-menu-button';
 document.addEventListener('click', function (e) {
     if (!e.target.closest(MENU_INTERNAL_SELECTOR)) closeAllCalendarMenus();
 }, true);
@@ -3765,11 +3939,12 @@ document.addEventListener('click', function (e) {
 // A click on the page around this app - the host's own chrome - never reaches
 // this document, so menus, search results and the popover would sit open
 // behind it. Losing the window is that click, as far as they are concerned.
-// Dialogs are left alone: they hold work in progress.
+// Dialogs are left alone: they hold work in progress. So are the details whose
+// link the host is asking about: its question is what took the window.
 window.addEventListener('blur', function () {
     closeAllCalendarMenus();
     closeSearchResults();
-    if (popover.classList.contains('open')) hideEventPopover();
+    if (popover.classList.contains('open') && Date.now() - linkAskedAt > 1000) hideEventPopover();
 });
 
 // The mobile drawer is two elements moving together (#sidebar itself
@@ -3793,9 +3968,15 @@ function closeTopmostOverlay() {
     else if (scopeModalBackdrop.classList.contains('open')) closeScopeModal();
     else if (gotoDateBackdrop.classList.contains('open')) closeGotoDatePicker();
     else if (calendarModalBackdrop.classList.contains('open')) closeCalendarModal();
-    else if (popover.classList.contains('open')) hideEventPopover();
-    else if (searchResults.classList.contains('open')) closeSearchResults();
+    // Details opened from the "+N" list go with it, as Escape already takes both.
+    else if (popover.classList.contains('open')) { hideEventPopover(); closeMoreList(); }
+    else if (document.querySelector('.pg-more-list:not([hidden])')) closeMoreList();
+    // The results and the phone's unfolded search go in one press. A second
+    // would need the entry popstate arms below for what is still open, and
+    // Android skips an entry pushed with no tap behind it.
+    else if (searchResults.classList.contains('open')) { closeSearchResults(); foldSearch(); }
     else if (document.querySelector('.calendar-menu.open')) closeAllCalendarMenus();
+    else if (utilityBar.classList.contains('searching')) foldSearch();
     else if (sidebarBackdrop.classList.contains('open')) closeSidebar();
 }
 
@@ -3820,7 +4001,18 @@ document.querySelectorAll('[data-close-dialog]').forEach(function (button) {
 // call site), so a MutationObserver arms this reactively rather than
 // hooking every open*() function individually.
 function anyOverlayOpen() {
-    return !!document.querySelector('.event-modal-backdrop.open, .calendar-menu.open, #event-popover.open, #search-results.open, #sidebar-backdrop.open');
+    return !!document.querySelector('.event-modal-backdrop.open, .calendar-menu.open, #event-popover.open, #search-results.open, #sidebar-backdrop.open, #utility-bar.searching, .pg-more-list:not([hidden])');
+}
+
+// FullCalendar's "+N" list has no close of its own to call, only its button,
+// and leaves the page a moment after that is pressed. Marked hidden at once -
+// the theme goes on drawing it till then - it no longer counts as open to a
+// Back that is deciding whether to arm another.
+function closeMoreList() {
+    let list = document.querySelector('.pg-more-list:not([hidden])');
+    if (!list) return;
+    list.hidden = true;
+    list.querySelector('button').click();
 }
 
 // history.state itself is the "armed" flag, not a hand-tracked variable -
@@ -3832,9 +4024,11 @@ function armOverlayBackHandling() {
     history.pushState({ calendarOverlay: true }, '');
 }
 
+// childList as well: the "+N" list is not a class on something already there,
+// FullCalendar adds it to the body.
 new MutationObserver(function () {
     if (anyOverlayOpen()) armOverlayBackHandling();
-}).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+}).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
 
 // Same idea as the overlay guard above, for the root/idle state. A page
 // can't force its own hosting Activity to exit (no web API for that), so
@@ -3873,7 +4067,9 @@ function copyText(text) {
     let copied = false;
     try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
     document.body.removeChild(area);
-    if (!copied && navigator.clipboard) navigator.clipboard.writeText(text);
+    if (copied) return Promise.resolve(true);
+    if (!navigator.clipboard) return Promise.resolve(false);
+    return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
 }
 let lastIdleBackPressTime = 0;
 
@@ -3900,7 +4096,8 @@ window.addEventListener('popstate', function () {
     // Something can still be open underneath (e.g. the sidebar drawer,
     // which isn't part of the modal-priority chain above) - re-arm so
     // the next back press closes that too, instead of leaving the app
-    // with it still open.
+    // with it still open. Android skips an entry pushed with no tap behind
+    // it, which is why what usually stacks is closed in one press above.
     if (anyOverlayOpen()) armOverlayBackHandling();
 });
 
@@ -4014,10 +4211,6 @@ renderCalendarList();
 // and opens edit instead. Desktop-only (see isTouchDevice).
 let eventClickTimer = null;
 
-// Day-grid time text is always e.g. "7a"/"9:30a"/"2p" - no space,
-// optional minutes, single am/pm letter.
-let DAY_GRID_TIME_PATTERN = /^\d{1,2}(:\d{2})?[ap]$/i;
-
 // Breezy right-aligns the time label on a day-grid (Month/Year) chip; these
 // two put it flush left, ahead of the title. Split in half deliberately:
 // this one only measures, the writes happen in a second pass, so a hundred
@@ -4028,10 +4221,10 @@ function planDayGridEventLayout(el) {
     if (!wrapper) return null;
     let divs = Array.prototype.filter.call(wrapper.children, function (c) { return c.tagName === 'DIV'; });
     if (!divs.length) return null;
-    // Identified by content, not position (divs[0]/divs[1]) - Breezy can
-    // render the time div alone before the title div exists, so position
-    // is not a reliable way to tell the two apart.
-    let timeEl = divs.length > 1 ? divs.find(function (d) { return DAY_GRID_TIME_PATTERN.test(d.textContent.trim()); }) : null;
+    // Identified by the app's own class (eventTimeClass), not position
+    // (divs[0]/divs[1]) - Breezy can render the time div alone before the
+    // title div exists, so position is not a reliable way to tell the two apart.
+    let timeEl = divs.length > 1 ? divs.find(function (d) { return d.classList.contains('pg-event-time'); }) : null;
     let titleEl = divs.find(function (d) { return d !== timeEl; });
     return {
         wrapper: wrapper,
@@ -4080,14 +4273,36 @@ function applyDayGridLayout() {
     planned.forEach(applyPlannedEventLayout);
 }
 
-let calendarEl = document.getElementById('calendar');
-let calendar = new FullCalendar.Calendar(calendarEl, {
-    initialView: 'dayGridMonth',
-    locale: 'en',
-    headerToolbar: {
+// On a phone the title is in the bar above (#phone-title) and the five view
+// tabs are one menu (#view-menu): neither fits beside the arrows in one row.
+function toolbarFor(phone) {
+    return phone ? { left: 'prev,today,next', center: '', right: 'viewMenu' } : {
         left: 'prev,today,next',
         center: 'title',
         right: 'multiMonthYear,dayGridMonth,timeGridWeek,timeGridDay,listWeek'
+    };
+}
+
+let VIEW_NAMES = { multiMonthYear: 'Year', dayGridMonth: 'Month', timeGridWeek: 'Week',
+    timeGrid3Day: '3 days', timeGridDay: 'Day', listWeek: 'Agenda' };
+
+let calendarEl = document.getElementById('calendar');
+let calendar = new FullCalendar.Calendar(calendarEl, {
+    // A phone opens on the Agenda: a month of names at 50px a day is
+    // unreadable there, and a list is not.
+    initialView: PHONE_QUERY.matches ? 'listWeek' : 'dayGridMonth',
+    locale: APP_LOCALE,
+    headerToolbar: toolbarFor(PHONE_QUERY.matches),
+    toolbarElements: { viewMenu: function () { return { domNodes: [viewMenuWrap] }; } },
+    views: {
+        // The phone's week: seven columns of 50px hold no title. Its range
+        // names the days, as three of them are rarely a whole month. A block
+        // says when it starts; "10:00-12:30" is wider than a phone's column,
+        // and its height against the hours says when it ends. Entries that
+        // overlap show the first one whole and a "+N" for the rest, rather
+        // than slivers of a column too narrow to share.
+        timeGrid3Day: { type: 'timeGrid', duration: { days: 3 }, eventMaxStack: 1,
+            displayEventEnd: false }
     },
     // "Agenda" is the more familiar name other calendar apps use for
     // this exact view, vs. FullCalendar's generic default "list".
@@ -4102,13 +4317,40 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     // four-event day stretches its whole week to twice the others.
     dayMaxEvents: true,
     navLinks: true,
+    // FullCalendar picks the view a day link opens from the toolbar's
+    // buttons, and the phone's toolbar has none (toolbarFor).
+    navLinkDayClick: 'timeGridDay',
+    // The same for a week number, and the phone's week is 3 days.
+    navLinkWeekClick: function (date) {
+        calendar.changeView(PHONE_NOW.matches ? 'timeGrid3Day' : 'timeGridWeek', date);
+    },
     nowIndicator: true,
     // Events are added by the host bridge once Calendar.vue sends `load`.
     eventClass: function (info) {
-        if (info.event.extendedProps.isTask)
-            return info.event.extendedProps.completed ? 'fc-task fc-task-done' : 'fc-task';
-        return info.event.extendedProps.status === 'cancelled' ? 'fc-event-cancelled' : '';
+        let kind = info.event.extendedProps.isTask
+            ? (info.event.extendedProps.completed ? 'fc-task fc-task-done' : 'fc-task')
+            : (info.event.extendedProps.status === 'cancelled' ? 'fc-event-cancelled' : '');
+        // A block too short for two lines keeps its title and drops its time,
+        // which the axis beside it shows, but in Day (calendar.css).
+        return info.isShort ? kind + ' pg-short' : kind;
     },
+    // Breezy's own classes are hashed; these are the app's.
+    eventTimeClass: 'pg-event-time',
+    eventTitleClass: 'pg-event-title',
+    columnMoreLinkClass: 'pg-more',
+    popoverClass: 'pg-more-list',
+    // The theme's half hour is 29px in a narrow Week and 33px in a wide one:
+    // 33 at every width keeps an hour at 66px or more, and the short form below it.
+    slotMinHeight: 33,
+    // A quarter of an hour is 16.5px of grid; its block is drawn tall enough
+    // for a line of title inside the theme's 4px insets.
+    eventMinHeight: 24,
+    // Under an hour a block has no room for a line of title below its time,
+    // so it takes the one-line form (the theme draws it up to 50px).
+    eventShortHeight: 64,
+    // The first hour's label is centred on its line; a little earlier keeps
+    // it from being cut in half at the top of the grid.
+    scrollTime: '05:45:00',
     eventDidMount: function (info) {
         info.el.dataset.searchEventId = info.event.id;
         info.el.dataset.eventAllDay = info.event.allDay ? '1' : '0';
@@ -4179,6 +4421,14 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // them - the week-number gutter is Month's alone, since Year draws
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
+        phoneTitle.textContent = phoneTitleText(arg.view);
+        phoneTitle.setAttribute('aria-label', phoneTitle.textContent + ', go to date');
+        viewMenuLabel.textContent = VIEW_NAMES[arg.view.type] || '';
+        viewMenuButton.setAttribute('aria-label', viewMenuLabel.textContent + ', change view');
+        viewMenu.querySelectorAll('[data-view]').forEach(function (item) {
+            if (item.dataset.view === arg.view.type) item.setAttribute('aria-current', 'true');
+            else item.removeAttribute('aria-current');
+        });
         // Non-recurring events are stored per month, so any month scrolled
         // into view has to be fetched before its events can appear.
         let cursor = new Date(Date.UTC(arg.start.getUTCFullYear(), arg.start.getUTCMonth(), 1));
@@ -4186,24 +4436,55 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
             requestMonthIfMissing(cursor);
             cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
         }
-        let heading = calendarEl.querySelector('[role="heading"]');
-        if (!heading) return;
-        let text = arg.view.title;
-        heading.innerHTML = '';
-        let trigger = document.createElement('span');
-        trigger.className = 'goto-date-trigger';
-        trigger.textContent = text;
-        trigger.setAttribute('role', 'button');
-        trigger.setAttribute('aria-haspopup', 'dialog');
-        // The title re-renders as the dialog's own fields move the grid.
-        trigger.setAttribute('aria-expanded', String(gotoDateBackdrop.classList.contains('open')));
-        trigger.tabIndex = 0;
-        trigger.setAttribute('aria-label', text + ', go to date');
-        heading.appendChild(trigger);
+        makeTitleGotoDate(arg.view.title);
     }
 });
+
+// The phone's bar holds about half of the toolbar's title, so a range of days
+// is written short there, as the lists write a date: short months, and the
+// year only when it is not this one. "Nov 30 – Dec 6" fits a 360px phone
+// where "November 30 – December 6, 2026" loses its second half.
+function phoneTitleText(view) {
+    if (view.type === 'dayGridMonth' || view.type === 'multiMonthYear') return view.title;
+    // currentEnd is the first day after the range
+    let last = new Date(view.currentEnd.getTime() - 1);
+    let thisYear = new Date().getFullYear();
+    // a range across the new year is too long with its days for a phone's title
+    let format = view.currentStart.getFullYear() !== last.getFullYear() ? PHONE_RANGE_MONTHS_FORMAT
+        : (last.getFullYear() === thisYear ? PHONE_RANGE_FORMAT : PHONE_RANGE_YEAR_FORMAT);
+    return format.formatRange(view.currentStart, last);
+}
+
+// The title opens go-to-date. FullCalendar draws it as plain text, again on
+// every change of range and whenever the toolbar is swapped (the phone's
+// header), so the button is put back each time.
+function makeTitleGotoDate(text) {
+    let heading = calendarEl.querySelector('[role="heading"]');
+    if (!heading) return;
+    heading.innerHTML = '';
+    let trigger = document.createElement('span');
+    trigger.className = 'goto-date-trigger';
+    trigger.textContent = text;
+    trigger.setAttribute('role', 'button');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    // The title re-renders as the dialog's own fields move the grid.
+    trigger.setAttribute('aria-expanded', String(gotoDateBackdrop.classList.contains('open')));
+    trigger.tabIndex = 0;
+    trigger.setAttribute('aria-label', text + ', go to date');
+    heading.appendChild(trigger);
+}
+
 fillReminderChoices(eventReminderSelect);
 fillReminderChoices(taskReminderSelect);
+
+// FullCalendar's short times read well on a 12-hour clock - "7AM" down the
+// side, "9a" on a chip - but come out as "07" and "09" on a 24-hour one,
+// which say nothing on their own; there they are written in full.
+if (!TIME_FORMAT.resolvedOptions().hour12) {
+    let clock = { hour: '2-digit', minute: '2-digit', hour12: false };
+    calendar.setOption('slotHeaderFormat', clock);
+    calendar.setOption('eventTimeFormat', clock);
+}
 
 calendar.render();
 // childList/characterData only, never attributes: the pass writes styles of
@@ -4339,6 +4620,119 @@ calendarEl.addEventListener('keydown', function (e) {
     }
 });
 
+// --- The phone's header ------------------------------------------------
+// One row of ☰, the range, search, + and ⋯ above one of the arrows, Today and
+// the view (toolbarFor). Crossing the breakpoint - a rotated tablet, a resized
+// window - swaps the toolbar, and Week and 3 days for each other. The entry
+// whose details it closes is kept, for a frame sized late (below).
+let shownAtCrossing = null;
+PHONE_QUERY.addEventListener('change', function () {
+    closeAllCalendarMenus();
+    closeSearchResults();
+    foldSearch();
+    // open details were placed for the other layout: a sheet, or beside their entry
+    shownAtCrossing = popover.classList.contains('open') ? popoverEvent : null;
+    if (shownAtCrossing) hideEventPopover();
+    closeMoreList();
+    calendar.setOption('headerToolbar', toolbarFor(PHONE_QUERY.matches));
+    makeTitleGotoDate(calendar.view.title);
+    let type = calendar.view.type;
+    if (PHONE_QUERY.matches && type === 'timeGridWeek') calendar.changeView('timeGrid3Day');
+    else if (!PHONE_QUERY.matches && type === 'timeGrid3Day') calendar.changeView('timeGridWeek');
+});
+
+// The host lays the frame out in its own time, and until it has, the frame has
+// no width, or less than it will: the app starts as it would on a phone. What
+// the width decides at the start is decided again once the frame is wider than
+// a phone, unless the calendar has been used or the phone turned by then. By
+// the query's own event, so the view goes with the toolbar.
+if (PHONE_QUERY.matches) {
+    // a phone turned is no frame sized late, whichever of its events comes first
+    let orientation = function () { return screen.orientation ? screen.orientation.type : window.orientation; };
+    let startedAs = orientation();
+    let sized = function () {
+        if (PHONE_QUERY.matches) return;
+        used();
+        if (orientation() !== startedAs) return;
+        if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
+        if (calendar.view.type === 'listWeek') calendar.changeView('dayGridMonth');
+        // an entry the host showed by then, from a link or a reminder, is shown again
+        if (shownAtCrossing) showRequestedEntry(shownAtCrossing.id, shownAtCrossing.start || new Date());
+    };
+    let used = function () {
+        PHONE_QUERY.removeEventListener('change', sized);
+        window.removeEventListener('pointerdown', used, true);
+        window.removeEventListener('keydown', used, true);
+    };
+    PHONE_QUERY.addEventListener('change', sized);
+    window.addEventListener('pointerdown', used, true);
+    window.addEventListener('keydown', used, true);
+}
+
+// A menu on the body stays where it opened, so a change of width - a phone
+// turned on its side - closes it. Not of height: the keyboard going away
+// under the tap that opened the menu changes that.
+let menuWindowWidth = window.innerWidth;
+window.addEventListener('resize', function () {
+    if (window.innerWidth === menuWindowWidth) return;
+    menuWindowWidth = window.innerWidth;
+    closeAllCalendarMenus();
+    // a one-line field in an open dialog wraps anew at the new width
+    document.querySelectorAll('.event-modal-backdrop.open textarea.one-line').forEach(fitOneLine);
+});
+
+phoneTitle.addEventListener('click', function () {
+    toggleGotoDatePicker(phoneTitle);
+});
+
+viewMenuButton.addEventListener('click', function () {
+    let wasOpen = viewMenu.classList.contains('open');
+    closeAllCalendarMenus();
+    if (wasOpen) return;
+    openCalendarRowMenu(viewMenu, viewMenuButton);
+    viewMenuButton.setAttribute('aria-expanded', 'true');
+    // on the body, the menu is last in the tab order; the keyboard goes to it
+    (viewMenu.querySelector('[aria-current]') || viewMenu.querySelector('button')).focus();
+});
+
+viewMenu.addEventListener('click', function (e) {
+    let item = e.target.closest('[data-view]');
+    if (!item) return;
+    closeAllCalendarMenus();
+    calendar.changeView(item.dataset.view);
+});
+
+// Search folds into a button on a phone and opens over the bar; it folds back
+// once it is left with nothing typed in it, a result is picked, or Escape or
+// Back is pressed. What was typed stays for the next time it opens.
+function foldSearch() {
+    // the field is about to be hidden; the keyboard goes back to its button
+    let focusBack = utilityBar.classList.contains('searching') && searchBar.contains(document.activeElement);
+    utilityBar.classList.remove('searching');
+    if (focusBack) searchOpenButton.focus();
+}
+
+searchOpenButton.addEventListener('click', function () {
+    utilityBar.classList.add('searching');
+    searchInput.focus();
+});
+
+searchInput.addEventListener('blur', function () {
+    if (!searchInput.value) foldSearch();
+});
+
+popover.addEventListener('keydown', function (e) {
+    if (e.key === 'Tab' && PHONE_NOW.matches) keepTabIn(e, popover);
+});
+
+popoverCopyLocationButton.addEventListener('click', function () {
+    if (!popoverEvent) return;
+    copyText(popoverEvent.extendedProps.location || '').then(function (copied) {
+        showToast(copied ? 'Address copied' : "Couldn't copy the address");
+    });
+    popoverCopyLocationButton.focus();
+});
+
 // ===== Tasks =====
 
 function getTaskById(id) {
@@ -4470,9 +4864,9 @@ function formatTaskDue(task) {
     let today = startOfToday();
     let dayDiff = Math.round((new Date(task.due.getFullYear(), task.due.getMonth(), task.due.getDate()) - today) / 86400000);
     let day = dayDiff === 0 ? 'Today' : (dayDiff === 1 ? 'Tomorrow' : (dayDiff === -1 ? 'Yesterday' :
-        task.due.toLocaleDateString(undefined, { month: 'short', day: 'numeric',
+        task.due.toLocaleDateString(APP_LOCALE, { month: 'short', day: 'numeric',
             year: task.due.getFullYear() === today.getFullYear() ? undefined : 'numeric' })));
-    return task.dueAllDay ? day : day + ' ' + task.due.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return task.dueAllDay ? day : day + ' ' + task.due.toLocaleTimeString(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 }
 
 function renderTaskList() {

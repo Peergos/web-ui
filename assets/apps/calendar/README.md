@@ -44,9 +44,19 @@ column, tasks taking the rest - so a long calendar list can't push the tasks
 out of reach. A row's menu is moved to the body while it is open (and put
 back on close): a menu drawn inside a scroll container is clipped by it.
 Dialogs are centred in both axes and scroll their body when the window is
-short. Every `:hover` rule sits behind `@media (hover: hover)` and a press
+short; on a phone the event and task editors take the whole screen. Every
+`:hover` rule sits behind `@media (hover: hover)` and a press
 flashes through `:active` instead - touch has no pointer to leave, so an
 unguarded hover stays lit until something else is tapped.
+
+At most 700px wide (`PHONE_QUERY`) the layout is a phone's: one row of ☰, the
+range, search, + and ⋯ over the arrows, Today and a menu of views; 3 days in
+place of Week; Agenda to start with; an entry's details in a sheet across the
+bottom, modal as the dialogs are. The host may lay the frame out after the app
+has started, so a frame that starts that narrow is decided again once it is
+wider - Month, with every view in the toolbar - unless the calendar has been
+touched or the phone turned by then. Details the host opened meanwhile, from a
+link or a reminder, are opened again.
 
 The rest of the chrome is opaque. Breezy's neutral surfaces are alpha
 overlays (2-20% black or white) and its faint foreground a pale grey, which
@@ -120,6 +130,8 @@ App to host:
 | `emptyCalendar` | delete every event and task in one of our own calendars and keep the calendar - offered for the first one, which can't be deleted; the host asks first, waits for writes in flight, then reads the store again as a refresh does |
 | `requestAddCalendar` / `requestRenameCalendar` / `requestCalendarColorChange` | calendar CRUD, host owns validation and uniqueness |
 | `openShare` | ask the host to open its own share dialog for this calendar or event |
+| `openLink` | open `url`, an address in an entry's description - the frame's sandbox opens no windows, so the host does, http or https only and after asking |
+| `openMail` | open a draft with `subject` and `body` in the user's mail app, for "Email event" as text - the host writes the `mailto:` itself, with no recipient |
 | `saveShared` | write an entry someone shared back to *their* file, and re-snapshot what landed |
 | `deleteShared` | drop our snapshot of an entry someone shared; their file is untouched |
 | `saveLinked` | write the one file a secret link carries, when that link is writable |
@@ -458,10 +470,19 @@ Gotchas in this version, each of which the code comments point back here for:
   option names from older docs.
 - Clicking a custom `headerToolbar` button throws an uncaught internal
   `refineProps` error in the breezy theme, independent of this app's code.
-  Use a plain button outside FullCalendar's own toolbar.
+  Use a plain button of your own: outside the toolbar, or mounted in it
+  through `toolbarElements` and `domNodes`, as the view menu is.
 - Once you replace the children of `datesSet`'s title heading yourself,
   FullCalendar's vdom stops updating it. Read `arg.view.title`, never the
   heading's own `textContent`.
+- Class-name options (`eventClass`, `eventTimeClass`, `eventTitleClass`,
+  `columnMoreLinkClass`, `popoverClass`) are joined with the theme's own
+  rather than replacing them, so they are how
+  the app marks elements whose theme classes are hashed. The skeleton's flex
+  utilities carry `!important`, so undoing one (the time grid's "+N" badge)
+  needs `!important` too.
+- The default short times come out as "07" and "09" in a 24-hour locale;
+  `slotHeaderFormat` and `eventTimeFormat` are set in full there.
 
 ## Service worker
 

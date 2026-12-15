@@ -334,9 +334,11 @@ public class CalendarApp {
             throw new IllegalStateException("Could not write " + subPath + "/" + filename + ": " + error);
     }
 
-    /** Takes the grid to the month a date falls in, through the app's own "Go to date" dialog. */
+    /** Takes the grid to the month a date falls in, through the app's own "Go to date" dialog,
+     *  opened from the title, or on a phone from the title in its top bar. */
     public static void gotoMonth(WebDriver d, String isoDate) {
-        inFrame(d, "document.querySelector('.goto-date-trigger').click(); return 1;");
+        inFrame(d, "let title = document.querySelector('.goto-date-trigger');"
+                + "(title && title.offsetParent ? title : document.getElementById('phone-title')).click(); return 1;");
         waitInFrame(d, "the go-to-date dialog",
                 "document.getElementById('goto-date-backdrop').classList.contains('open')", 30_000);
         inFrame(d, "let parts = arguments[0].split('-');"

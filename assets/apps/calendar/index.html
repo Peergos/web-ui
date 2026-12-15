@@ -35,6 +35,12 @@
         <button type="button" id="sidebar-toggle-button" class="popover-icon-btn" aria-label="Toggle calendar list" title="Toggle calendar list">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></svg>
         </button>
+        <!-- On a phone the range title moves up here from FullCalendar's toolbar, and search
+             folds into a button: neither fits beside the arrows and the view in one row. -->
+        <button type="button" id="phone-title" aria-haspopup="dialog" aria-expanded="false"></button>
+        <button type="button" id="search-open-button" class="popover-icon-btn" aria-label="Search events" title="Search events">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"/><path d="M21 21l-6 -6"/></svg>
+        </button>
         <!-- Not FullCalendar's own headerToolbar "buttons" API - see
              README's Vendored dependencies notes. -->
         <div id="add-menu-wrap">
@@ -84,6 +90,17 @@
       <div id="load-progress" class="pg-bar" role="progressbar" aria-label="Loading events" hidden><span></span></div>
       <div id="pull-hint" hidden>Release to refresh</div>
       <div id="calendar"></div>
+    </div>
+
+    <div id="view-menu-wrap">
+      <button type="button" id="view-menu-button" aria-expanded="false"><span id="view-menu-label"></span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6l6 -6"/></svg></button>
+      <div id="view-menu" class="calendar-menu">
+        <button type="button" data-view="multiMonthYear">Year</button>
+        <button type="button" data-view="dayGridMonth">Month</button>
+        <button type="button" data-view="timeGrid3Day">3 days</button>
+        <button type="button" data-view="timeGridDay">Day</button>
+        <button type="button" data-view="listWeek">Agenda</button>
+      </div>
     </div>
 
     <div id="calendar-modal-backdrop" class="event-modal-backdrop">
@@ -222,7 +239,7 @@
     </div>
 
     <div id="event-modal-backdrop" class="event-modal-backdrop">
-      <div class="event-modal" role="dialog" aria-modal="true" aria-labelledby="event-modal-heading" tabindex="-1">
+      <div class="event-modal editor-modal" role="dialog" aria-modal="true" aria-labelledby="event-modal-heading" tabindex="-1">
         <div class="modal-head">
           <h2 id="event-modal-heading">New event</h2>
           <button type="button" class="modal-close" data-close-dialog aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
@@ -230,23 +247,23 @@
         <form id="event-form">
           <div class="modal-body">
             <label for="event-title">Title</label>
-            <input type="text" id="event-title" maxlength="1024" required/>
+            <textarea id="event-title" class="one-line" rows="1" maxlength="1024" required></textarea>
 
             <label for="event-calendar" class="field-label"><svg class="field-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/><path d="M11 15h1"/><path d="M12 15v3"/></svg>Calendar</label>
             <select id="event-calendar"></select>
 
             <label for="event-location" class="field-label"><svg class="field-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0"/></svg>Location</label>
-            <input type="text" id="event-location" maxlength="1024"/>
+            <textarea id="event-location" class="one-line" rows="1" maxlength="1024"></textarea>
 
             <label for="event-start-date" class="field-label"><svg class="field-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 7v5l3 3"/></svg>Start</label>
             <div class="date-time-row">
-              <input type="date" id="event-start-date" required/>
+              <span class="date-field"><input type="date" id="event-start-date" required/><span class="date-text" aria-hidden="true"></span></span>
               <input type="time" id="event-start-time" required/>
             </div>
 
             <label for="event-end-date">End</label>
             <div class="date-time-row">
-              <input type="date" id="event-end-date" required/>
+              <span class="date-field"><input type="date" id="event-end-date" required/><span class="date-text" aria-hidden="true"></span></span>
               <input type="time" id="event-end-time" required/>
             </div>
 
@@ -342,7 +359,7 @@
                   <option value="count">After a number of occurrences</option>
                 </select>
 
-                <input type="date" id="event-repeat-until"/>
+                <span class="date-field"><input type="date" id="event-repeat-until"/><span class="date-text" aria-hidden="true"></span></span>
 
                 <div id="event-repeat-count-row" class="repeat-count-row">
                   <input type="number" id="event-repeat-count" min="1" value="10"/>
@@ -372,7 +389,7 @@
     </div>
 
     <div id="task-modal-backdrop" class="event-modal-backdrop">
-      <div class="event-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-heading" tabindex="-1">
+      <div class="event-modal editor-modal" role="dialog" aria-modal="true" aria-labelledby="task-modal-heading" tabindex="-1">
         <div class="modal-head">
           <h2 id="task-modal-heading">New task</h2>
           <button type="button" class="modal-close" data-close-dialog aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
@@ -380,7 +397,7 @@
         <form id="task-form">
           <div class="modal-body">
             <label for="task-title">Title</label>
-            <input type="text" id="task-title" maxlength="1024" required/>
+            <textarea id="task-title" class="one-line" rows="1" maxlength="1024" required></textarea>
 
             <label for="task-calendar">Calendar</label>
             <select id="task-calendar"></select>
@@ -392,7 +409,7 @@
 
             <div id="task-due-fields">
               <div class="date-time-row">
-                <input type="date" id="task-due-date" aria-label="Due date"/>
+                <span class="date-field"><input type="date" id="task-due-date" aria-label="Due date"/><span class="date-text" aria-hidden="true"></span></span>
                 <input type="time" id="task-due-time" aria-label="Due time"/>
               </div>
               <div class="all-day-row">
@@ -517,7 +534,7 @@
       </div>
     </div>
 
-    <div id="event-popover" class="event-popover">
+    <div id="event-popover" class="event-popover" role="dialog" aria-labelledby="popover-title">
       <button type="button" id="popover-close" class="popover-icon-btn popover-close-btn" aria-label="Close" title="Close">
         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-12 12"/><path d="M6 6l12 12"/></svg>
       </button>
@@ -536,6 +553,17 @@
         <div class="popover-row" id="popover-location-row">
           <svg class="popover-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0"/></svg>
           <span id="popover-location"></span>
+          <button type="button" id="popover-copy-location" class="popover-icon-btn" aria-label="Copy address" title="Copy address">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg>
+          </button>
+        </div>
+        <div class="popover-row" id="popover-reminder-row">
+          <svg class="popover-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/></svg>
+          <span id="popover-reminder"></span>
+        </div>
+        <div class="popover-row" id="popover-calendar-row">
+          <span class="popover-swatch" id="popover-calendar-swatch"></span>
+          <span id="popover-calendar"></span>
         </div>
         <div class="popover-row" id="popover-description-row">
           <svg class="popover-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -14"/><path d="M9 7l6 0"/><path d="M9 11l6 0"/><path d="M9 15l4 0"/></svg>
@@ -557,12 +585,15 @@
           <button type="button" id="popover-duplicate" class="popover-icon-btn" aria-label="Duplicate" title="Duplicate">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666"/><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1"/></svg>
           </button>
-          <button type="button" id="popover-edit" class="popover-icon-btn" aria-label="Edit" title="Edit">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg>
+          <button type="button" id="popover-edit" class="popover-edit-btn">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"/><path d="M13.5 6.5l4 4"/></svg>
+            Edit
           </button>
         </div>
       </div>
     </div>
+
+    <div id="popover-scrim"></div>
 
     <div id="toast" role="status" aria-live="polite"></div>
 

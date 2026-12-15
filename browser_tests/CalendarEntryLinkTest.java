@@ -66,7 +66,9 @@ public class CalendarEntryLinkTest {
             follow(d, "entry-link-series", occurrence);
             awaitPopover(d, SERIES);
             String time = String.valueOf(CalendarApp.inFrame(d, "return document.getElementById('popover-time').textContent;"));
-            if (! time.contains(Integer.toString(occurrence.getDayOfMonth())))
+            // the day as a number of its own in the date, which also holds a year, and comes before the hours
+            String date = time.split("\\s\u00b7\\s")[0].replace(Integer.toString(occurrence.getYear()), "");
+            if (! date.matches(".*\\b" + occurrence.getDayOfMonth() + "\\b.*"))
                 throw new AssertionError("The occurrence on the " + occurrence.getDayOfMonth() + "th should open, not another: " + time);
             System.out.println("  ok   with the calendar open: the occurrence the link names opens");
 

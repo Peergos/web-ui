@@ -28,9 +28,13 @@ function applyTheme(theme) {
 }
 applyTheme(new URL(window.location.href).searchParams.get('theme'));
 
-let DAY_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-let DAY_YEAR_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-let TIME_FORMAT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+// In the browser's English, or British English for any other language, as
+// the calendar itself writes them (APP_LOCALE in calendar.js).
+let APP_LOCALE = /^en(-|$)/i.test(navigator.language) ? navigator.language : 'en-GB';
+
+let DAY_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric' });
+let DAY_YEAR_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+let TIME_FORMAT = new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit' });
 
 function formatDay(date) {
     return (date.getFullYear() === new Date().getFullYear() ? DAY_FORMAT : DAY_YEAR_FORMAT).format(date);
@@ -62,7 +66,7 @@ function zoneNote(lines, start, allDay) {
     let zone = dtstart && dtstart.params.TZID ? resolveTzidToIanaZone(dtstart.params.TZID) : null;
     if (!zone || zone === LOCAL_TZ) return null;
     if (tzOffsetMinutesAt(zone, start.getTime()) === tzOffsetMinutesAt(LOCAL_TZ, start.getTime())) return null;
-    return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone, timeZoneName: 'short' }).format(start);
+    return new Intl.DateTimeFormat(APP_LOCALE, { hour: 'numeric', minute: '2-digit', timeZone: zone, timeZoneName: 'short' }).format(start);
 }
 
 // RFC 7986 COLOR. The value is untrusted and goes into a style, so only a hex or named colour.

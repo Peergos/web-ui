@@ -167,6 +167,80 @@
   }
 }
 
+/* A block too short for two lines (eventClass in calendar.js) keeps its
+   title; the time is on the axis beside it. Day's one column has room for
+   both. */
+#calendar:not([data-view="timeGridDay"]) .pg-short .pg-event-time {
+  display: none;
+}
+
+/* Week and Day give a timed block room for its title: it wraps, where the
+   theme cuts it to one line, in as many whole lines as fit under the time.
+   The block is the size container, and 37px is what the theme takes above
+   and around the title: 4px of padding either end of the block, the 21px
+   time line, and 4px either side of the title. A browser without round()
+   keeps the clip at the block's edge. The skeleton sets every box's sizing
+   with !important, so this one's has to say so too. */
+#calendar[data-view^="timeGrid"] [data-event-all-day="0"]:not(.pg-short) {
+  container-type: size;
+}
+
+#calendar[data-view^="timeGrid"] [data-event-all-day="0"]:not(.pg-short) .pg-event-title {
+  box-sizing: content-box !important;
+  max-height: calc(100cqh - 37px);
+  max-height: round(down, 100cqh - 37px, 17px);
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 17px;
+}
+
+/* Week between a phone's width and about 900px has columns a little narrower
+   than "10:00 - 12:30"; there the time is set smaller rather than cut, and
+   with the calendar list open beside them, on two lines. */
+@container (max-width: 100px) {
+  #calendar[data-view="timeGridWeek"] .pg-event-time {
+    font-size: 11px;
+  }
+}
+
+@container (max-width: 86px) {
+  #calendar[data-view="timeGridWeek"] .pg-event-time {
+    font-size: 10px;
+  }
+}
+
+@container (max-width: 72px) {
+  #calendar[data-view="timeGridWeek"] .pg-event-time {
+    white-space: normal;
+  }
+}
+
+/* The "+N" for the entries hidden beside a block (eventMaxStack in Week and
+   3 days): a small badge across the column's edge at the top of the first
+   hidden one, where the theme stretches a grey bar down the side of the block
+   and over its title. The skeleton sets that stretch with !important. */
+#calendar .pg-more {
+  flex: 0 0 auto !important;
+  align-self: flex-end;
+  height: 24px;
+  min-width: 24px;
+  margin-block-start: 2px;
+  margin-inline-end: -11px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--fc-breezy-popover);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+  font-weight: 700;
+}
+
+/* The last column has the grid's edge beside it, which would cut the badge. */
+#calendar [role="gridcell"][data-date]:last-child .pg-more {
+  margin-inline-end: -2px;
+}
+
 /* "+N more" is an action, not another entry: a thin accent outline says so
    without giving it an entry's weight. */
 [data-date] [role="button"][aria-haspopup] {
@@ -209,6 +283,71 @@
    tasks alike - so they take the corners the week and day chips have. */
 #calendar[data-view="listWeek"] [data-search-event-id] {
   border-radius: var(--radius-control);
+}
+
+/* An Agenda row is a line of text, not a filled block: the time in a column
+   of its own, a bar in the calendar's colour, and a title that wraps to a
+   second line. As blocks, the time and the title cut each other off. */
+#calendar[data-view="listWeek"] [data-search-event-id] {
+  align-items: stretch;
+  background-color: transparent !important;
+  color: var(--fc-breezy-foreground) !important;
+}
+
+#calendar[data-view="listWeek"] [data-search-event-id] > div:first-child {
+  flex: 0 0 3px;
+  width: 3px;
+  height: auto;
+  border-radius: 2px;
+  background-color: var(--fc-event-color);
+}
+
+#calendar[data-view="listWeek"] .pg-event-time {
+  flex: 0 0 8em;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+  color: var(--pg-muted) !important;
+}
+
+#calendar[data-view="listWeek"] .pg-event-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone each day's name runs across the top of its entries, rather than
+   down a column beside them that the titles need. It stays in view while its
+   entries scroll, as it did in its column, so it is filled in: the entries
+   pass under it. */
+@media (max-width: 700px) {
+  #calendar[data-view="listWeek"] [role="listitem"] {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #calendar[data-view="listWeek"] [role="list"]:has(> [role="listitem"]) {
+    margin-block: 8px;
+  }
+
+  #calendar[data-view="listWeek"] [role="listitem"] > [data-date] {
+    flex-direction: row;
+    gap: 6px;
+    width: auto;
+    max-width: none;
+    padding-block: 10px 2px;
+    z-index: 1;
+    background-color: var(--fc-breezy-background);
+  }
+}
+
+@media (hover: hover) {
+  #calendar[data-view="listWeek"] [data-search-event-id]:hover {
+    background-color: var(--fc-breezy-muted) !important;
+    box-shadow: none;
+  }
 }
 
 [data-view="multiMonthYear"] [data-date] [role="button"][aria-haspopup] {
@@ -285,8 +424,10 @@
 }
 
 /* Timed events: the title is always the last direct child (time+title -
-   see fixDayGridEventLayout()). */
-[data-event-all-day="0"] > div:last-child {
+   see planDayGridEventLayout()). Month and Year only: a block in Week and Day
+   is tall enough to wrap its title. */
+[data-view="dayGridMonth"] [data-event-all-day="0"] > div:last-child,
+[data-view="multiMonthYear"] [data-event-all-day="0"] > div:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -944,9 +1085,107 @@ body {
      container without naming it; `#calendar > div` keeps this off the
      grid below, which has no [role="heading"] descendant. Button padding
      is left alone - already tight as a touch target. */
-  #calendar > div:has([role="heading"]) {
+  #calendar > div:has([role="heading"], #view-menu-wrap) {
     padding: 8px 16px;
     gap: 8px;
+  }
+
+  /* Month on a phone: a name each, in the smaller type a 50px day can hold,
+     cut at the edge rather than spending three of its letters on "...". */
+  #calendar[data-view="dayGridMonth"] [data-search-event-id] div,
+  #calendar[data-view="dayGridMonth"] [data-search-event-id] span {
+    font-size: 11px;
+    text-overflow: clip;
+  }
+}
+
+/* Only a phone has these: the range title moved up from FullCalendar's
+   toolbar, the button search folds into, and the view menu. */
+#phone-title,
+#search-open-button,
+body > #view-menu-wrap {
+  display: none;
+}
+
+#view-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--fc-breezy-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#view-menu [aria-current="true"] {
+  background: var(--pg-tint-ok);
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  /* By its parent, to outweigh the bar's own rule further down. */
+  #main-column > #utility-bar {
+    gap: 4px;
+  }
+
+  #phone-title {
+    display: block;
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 18px;
+    font-weight: 600;
+    text-align: start;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  #search-open-button {
+    display: inline-flex;
+    order: 2;
+  }
+
+  #add-menu-wrap {
+    order: 3;
+  }
+
+  /* The + is by the right edge here, so its menu hangs leftwards from it. */
+  #add-menu {
+    right: 0;
+    left: auto;
+  }
+
+  #overflow-menu-wrap {
+    order: 4;
+  }
+
+  /* folded until its button opens it over the title */
+  #utility-bar > #search-bar,
+  #utility-bar.searching #phone-title,
+  #utility-bar.searching #search-open-button,
+  #utility-bar.searching #add-menu-wrap {
+    display: none;
+  }
+
+  #utility-bar.searching > #search-bar {
+    display: flex;
+    order: 1;
+    margin: 0;
+    max-width: none;
   }
 }
 
@@ -1543,19 +1782,84 @@ body {
   gap: 8px;
 }
 
-.event-modal .date-time-row input[type="date"] {
-  flex: 3;
+/* Twice the time's share: on a phone that is what "Wed, 20 May 2026" needs,
+   and "10:30 PM" still fits beside it. */
+.event-modal .date-time-row .date-field {
+  flex: 2;
   min-width: 0;
 }
 
+/* The date written out over the browser's own field (showDateText in
+   calendar.js). The field keeps its box, its picker button and its
+   keyboard; only its digits are hidden while the written date shows. A
+   pointer can type into the field, so they come back while it has focus;
+   on a touch screen the field only opens the picker, so the date stays. */
+.date-field {
+  position: relative;
+  display: block;
+}
+
+.date-text {
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  right: 40px;
+  transform: translateY(-50%);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  pointer-events: none;
+}
+
+/* The glyphs only: Firefox draws its picker button in the text colour. */
+.date-field.has-date input {
+  -webkit-text-fill-color: transparent;
+}
+
+.date-field input:disabled ~ .date-text {
+  color: var(--fc-breezy-muted-foreground);
+}
+
+/* A touch screen's field ends in a small arrow, or nothing, where a
+   desktop's has its calendar button. */
+@media (hover: none) {
+  .date-text {
+    right: 24px;
+  }
+}
+
+@media (hover: hover) {
+  .date-field:focus-within .date-text {
+    display: none;
+  }
+
+  .date-field:focus-within input {
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
 .event-modal .date-time-row input[type="time"] {
-  flex: 2;
+  flex: 1;
   min-width: 0;
 }
 
 .event-modal textarea {
   resize: vertical;
   min-height: 60px;
+}
+
+/* A one-line value that wraps (fitOneLine in calendar.js sizes it). */
+.event-modal textarea.one-line {
+  resize: none;
+  min-height: 40px;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+#event-title,
+#task-title {
+  font-weight: 600;
 }
 
 .event-modal .all-day-row {
@@ -1636,7 +1940,7 @@ body {
 }
 
 .event-modal #event-repeat-monthly-mode,
-.event-modal #event-repeat-until {
+.event-modal .date-field:has(> #event-repeat-until) {
   margin-top: 8px;
 }
 
@@ -1823,11 +2127,69 @@ body {
 .calendar-list-item input[type="checkbox"]:focus-visible,
 .weekday-toggle:focus-visible,
 .popover-icon-btn:focus-visible,
+.popover-edit-btn:focus-visible,
+#phone-title:focus-visible,
+#view-menu-button:focus-visible,
 #search-button:focus-visible,
 #search-clear-button:focus-visible,
 #goto-date-year-stepper button:focus-visible {
   outline: 2px solid var(--pg-green);
   outline-offset: 2px;
+}
+
+/* The event and task editors take the whole screen on a phone, with Save at
+   the top, where the keyboard never covers it. The close control moves to
+   the start of the head and stands in for Cancel. */
+@media (max-width: 700px) {
+  .event-modal-backdrop:has(> .editor-modal) {
+    padding: 0;
+  }
+
+  .editor-modal {
+    position: relative;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .editor-modal .modal-head {
+    align-items: center;
+    padding: 10px 100px 10px 8px;
+    border-bottom: 1px solid var(--fc-breezy-border);
+  }
+
+  .editor-modal .modal-close {
+    order: -1;
+    margin-top: 0;
+  }
+
+  .editor-modal .modal-body {
+    padding-top: 4px;
+  }
+
+  .editor-modal .modal-foot button[type="submit"] {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+  }
+
+  #event-cancel,
+  #task-cancel {
+    display: none;
+  }
+
+  /* left with Delete alone, or nothing */
+  .editor-modal .modal-foot {
+    padding: 0 20px;
+  }
+
+  .editor-modal .modal-foot .danger {
+    margin: 10px auto 14px 0;
+  }
 }
 
 @media (max-width: 450px) {
@@ -1857,7 +2219,7 @@ body {
 .event-popover {
   display: none;
   position: fixed;
-  width: 300px;
+  width: 340px;
   max-width: calc(100vw - 16px);
   background: var(--fc-breezy-popover);
   border-radius: var(--radius-container);
@@ -1882,7 +2244,7 @@ body {
   padding: 16px;
   box-sizing: border-box;
   /* Scrolls instead of clamping, so long text always stays readable. */
-  max-height: min(420px, 70vh);
+  max-height: min(520px, 75vh);
   overflow-y: auto;
 }
 
@@ -1961,6 +2323,57 @@ body {
   word-break: break-word;
 }
 
+/* the description's own line breaks and paragraphs */
+#popover-description {
+  white-space: pre-wrap;
+}
+
+#popover-description a {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+#popover-location {
+  flex: 1 1 auto;
+}
+
+#popover-copy-location {
+  margin: -6px -4px -6px 0;
+}
+
+.popover-swatch {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin: 4px 3px 0;
+  border-radius: 4px;
+}
+
+.popover-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  margin-left: 4px;
+  padding: 0 14px;
+  border: 1px solid var(--pg-green);
+  border-radius: var(--radius-control);
+  background: var(--pg-green);
+  color: var(--fc-breezy-primary-foreground);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .popover-edit-btn:hover {
+    background: var(--pg-green-hover);
+    border-color: var(--pg-green-hover);
+  }
+}
+
 .popover-icon {
   opacity: .6;
   margin-top: 1px;
@@ -1983,12 +2396,52 @@ body {
   background: var(--fc-breezy-popover);
 }
 
-@media (max-width: 450px) {
+/* FullCalendar opens its "+N" list at the link and lets it run past the end
+   of the page. On a phone, where the grid behind takes the swipe that would
+   bring the rest into view, it lies along the bottom edge as the details do. */
+@media (max-width: 700px) {
+  .pg-more-list {
+    position: fixed !important;
+    top: auto !important;
+    bottom: 0;
+    left: 0 !important;
+    right: 0;
+    width: auto !important;
+    max-height: 75vh;
+    max-height: 75dvh;
+    overflow-y: auto !important;
+  }
+}
+
+/* On a phone the details are a sheet from the bottom edge, over a scrim that
+   takes the tap that closes it - so the tap does not also land on the grid
+   behind and start a new event there. */
+#popover-scrim {
+  display: none;
+}
+
+@media (max-width: 700px) {
   .event-popover {
-    left: 8px !important;
-    right: 8px;
+    top: auto !important;
+    bottom: 0;
+    left: 0 !important;
+    right: 0;
     width: auto;
     max-width: none;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .popover-scroll {
+    max-height: 75vh;
+    max-height: 75dvh;
+  }
+
+  .event-popover.open + #popover-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1049;
+    background: var(--pg-scrim);
   }
 }
 

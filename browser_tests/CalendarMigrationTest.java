@@ -323,7 +323,8 @@ public class CalendarMigrationTest {
             Files.deleteIfExists(stale);
         // Through the menu a person uses, not the function behind it.
         CalendarApp.inFrame(d,
-                "document.getElementById('sidebar-toggle-button').click();"
+                "if (document.getElementById('sidebar').classList.contains('collapsed'))"
+                        + "  document.getElementById('sidebar-toggle-button').click();"
                         + "document.querySelector('.calendar-menu-button').click();"
                         + "let out = Array.from(document.querySelectorAll('.calendar-menu button'))"
                         + "  .filter(b => b.textContent.trim().indexOf('Export') !== -1)[0];"
