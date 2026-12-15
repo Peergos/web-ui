@@ -529,6 +529,7 @@ module.exports = {
     "CALENDAR.DELETE.CONFIRM":"Sei sicuro di voler eliminare il calendario: $NAME ?",
     "CALENDAR.EMPTY.CONFIRM":"Svuotare il calendario $NAME?",
     "CALENDAR.EMPTY.BODY":"Tutti i suoi eventi e le sue attività verranno eliminati. Il calendario resta. Questa azione non è reversibile: esportalo prima se potrebbero servirti ancora.",
+    "CALENDAR.LINK.CONFIRM":"Aprire questo link?",
     "CALENDAR.ERROR.EMPTY":"Impossibile svuotare il calendario",
     "CALENDAR.ERROR.DELETE.EVENT":"Impossibile eliminare l'evento",
     "CALENDAR.ERROR.SAVE.EVENT":"Impossibile salvare l'evento",

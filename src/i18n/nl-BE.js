@@ -549,6 +549,7 @@ module.exports = {
     "CALENDAR.DELETE.CONFIRM":"Ben je zeker dat je de kalender $NAME wil verwijderen?",
     "CALENDAR.EMPTY.CONFIRM":"Kalender $NAME leegmaken?",
     "CALENDAR.EMPTY.BODY":"Alle gebeurtenissen en taken erin worden verwijderd. De kalender zelf blijft bestaan. Deze actie is onomkeerbaar, dus exporteer hem eerst als je ze misschien nog nodig hebt.",
+    "CALENDAR.LINK.CONFIRM":"Deze link openen?",
     "CALENDAR.ERROR.EMPTY":"Kon de kalender niet leegmaken",
     "CALENDAR.ERROR.DELETE.EVENT":"Kon gebeurtenis niet verwijderen",
     "CALENDAR.ERROR.SAVE.EVENT":"Kon gebeurtenis niet opslaan",

@@ -535,6 +535,7 @@ module.exports = {
     "CALENDAR.DELETE.CONFIRM": "Möchten Sie Kalender $NAME wirklich löschen?",
     "CALENDAR.EMPTY.CONFIRM": "Kalender $NAME leeren?",
     "CALENDAR.EMPTY.BODY": "Alle Ereignisse und Aufgaben darin werden gelöscht. Der Kalender selbst bleibt erhalten. Diese Aktion kann nicht rückgängig gemacht werden – exportieren Sie ihn vorher, falls Sie sie noch brauchen könnten.",
+    "CALENDAR.LINK.CONFIRM": "Diesen Link öffnen?",
     "CALENDAR.ERROR.EMPTY": "Kalender konnte nicht geleert werden",
     "CALENDAR.ERROR.DELETE.EVENT": "Ereignis konnte nicht gelöscht werden",
     "CALENDAR.ERROR.SAVE.EVENT": "Ereignis konnte nicht gespeichert werden",

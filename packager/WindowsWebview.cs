@@ -556,24 +556,18 @@ class PeergosWindow : Form
         }
     }
 
-    // target=_blank links: send them to the user's browser rather than a second,
-    // chromeless WebView2 window with no way back.
+    // target=_blank links: send them to the user's browser, and a mail address to the
+    // mail app, rather than a second, chromeless WebView2 window with no way back.
     private static void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
         Uri uri;
         if (! Uri.TryCreate(e.Uri, UriKind.Absolute, out uri))
             return;
-        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps
+            && uri.Scheme != Uri.UriSchemeMailto)
             return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine("Could not open " + uri + ": " + ex.Message);
-        }
+        Launch(uri);
     }
 
     // WebView2 defaults this to the directory holding the .exe, which under

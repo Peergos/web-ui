@@ -510,6 +510,7 @@ module.exports = {
     "CALENDAR.DELETE.CONFIRM":"您确定要删除日历：$NAME 吗？",
     "CALENDAR.EMPTY.CONFIRM":"清空日历 $NAME？",
     "CALENDAR.EMPTY.BODY":"其中的所有事件和任务都将被删除，日历本身会保留。此操作不可逆，如果以后可能还需要它们，请先导出日历。",
+    "CALENDAR.LINK.CONFIRM":"打开此链接？",
     "CALENDAR.ERROR.EMPTY":"无法清空日历",
     "CALENDAR.ERROR.DELETE.EVENT":"无法删除事件",
     "CALENDAR.ERROR.SAVE.EVENT":"无法保存事件",

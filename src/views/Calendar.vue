@@ -123,6 +123,8 @@ module.exports = {
             // An entry a link asked to open, such as a reminder tapped on the phone, held until
             // the frame has been sent the calendars it lives in.
             requestedEntry: null,
+            // When the frame was last given a mail draft: see openMailDraft.
+            lastMailDraft: 0,
             // Both undone in beforeUnmount: the window outlives this view.
             messageListener: null,
             shareRetry: null,
@@ -498,7 +500,9 @@ module.exports = {
             listCalendarIds: function(data) { that.listCalendarIds(calendar, data); },
             requestRenameCalendar: function(data) { that.renameCalendarRequest(calendar, data.calendar, data.newName); },
             requestCalendarColorChange: function(data) { that.calendarColorChangeRequest(calendar, data.calendarName, data.newColor); },
-            openShare: function(data) { that.openShareDialog(data); }
+            openShare: function(data) { that.openShareDialog(data); },
+            openLink: function(data) { that.openLinkRequest(data.url); },
+            openMail: function(data) { that.openMailDraft(data.subject, data.body); }
         });
         // The `e.source` identity check is what actually gates this: only the
         // calendar frame's own window can be the source, whatever origin it
@@ -1309,6 +1313,7 @@ module.exports = {
             this.showMessage(true, this.translate('CALENDAR.ERROR.DELETE'));
             return;
         }
+        if (this.showConfirm) return;
         let isSharedCalendar = entry.owner != null && entry.owner != this.context.username;
         let proceed = () => { that.showConfirm = false;
         	    that.displaySpinner();
@@ -1352,6 +1357,7 @@ module.exports = {
             this.showMessage(true, this.translate('CALENDAR.ERROR.EMPTY'));
             return;
         }
+        if (this.showConfirm) return;
         let now = new Date();
         let when = this.requestedMonth(data) || {year: now.getFullYear(), month: now.getMonth() + 1};
         let proceed = function() {
@@ -1439,6 +1445,63 @@ module.exports = {
             return null;
         });
         return future;
+    },
+    // The frame's sandbox opens no windows, so a link in an entry is opened from here: http or
+    // https only, and once the user has read where it goes. The address shown is the parsed one,
+    // which is what the browser will ask for; one with a name before the host reads as another
+    // site, and is not asked about. A question already on screen is the one being answered:
+    // nothing the frame sends, this or a delete or an empty, takes its place.
+    openLinkRequest: function(url) {
+        let that = this;
+        let target;
+        if (this.showConfirm) return;
+        try { target = new URL(String(url)); } catch (e) { return; }
+        if (target.protocol !== 'http:' && target.protocol !== 'https:') return;
+        if (target.username || target.password) return;
+        this.confirm_message = this.translate('CALENDAR.LINK.CONFIRM');
+        this.confirm_body = target.href;
+        this.confirm_consumer_cancel_func = function() { that.showConfirm = false; };
+        this.confirm_consumer_func = function() {
+            that.showConfirm = false;
+            window.open(target.href, '_blank', 'noopener,noreferrer');
+        };
+        this.showConfirm = true;
+    },
+    // "Email event" as text, for the same reason: a draft in the user's mail app. The address is
+    // written here, with nobody to send it to, so all the frame decides is what the draft says,
+    // and that is kept to what RFC 6068 gives a mailto address: a subject of one line, a body
+    // whose lines end in CRLF, and a length a mail app will take (the app has copied the whole
+    // text): under 2048 characters as the address carries them, encoded, where a Greek letter
+    // is six. One draft at a time: another asked for within two seconds is not opened.
+    // A browser with registerProtocolHandler lets a web page be its mail handler, and a link
+    // followed in place hands that page this tab. So there the link asks for a tab of its own:
+    // Chromium opens one, and closes it again if a mail app took the address. Firefox ignores
+    // what a mail link asks for, so in it a web handler still takes this tab: window.open would
+    // spare it, and leave an empty tab behind each time a mail app took the address instead.
+    openMailDraft: function(subject, body) {
+        let now = Date.now();
+        if (now - this.lastMailDraft < 2000) return;
+        this.lastMailDraft = now;
+        // Encoded a character at a time, up to `most` of the address: a cut never lands inside
+        // one. Half of a surrogate pair cannot be encoded, and is left out.
+        let fit = function(text, most) {
+            let out = '';
+            for (let ch of text) {
+                let encoded;
+                try { encoded = ch === '\n' ? '%0D%0A' : encodeURIComponent(ch); } catch (e) { continue; }
+                if (out.length + encoded.length > most) return out + '...';
+                out += encoded;
+            }
+            return out;
+        };
+        let link = document.createElement('a');
+        link.href = 'mailto:?subject=' + fit(String(subject || '').replace(/[\r\n]+/g, ' '), 300)
+            + '&body=' + fit(String(body || '').replace(/\r\n|\r/g, '\n'), 1700);
+        if (typeof navigator.registerProtocolHandler === 'function') {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+        }
+        link.click();
     },
     confirmDeleteCalendar: function(calendarName, deleteCalendarFunction, cancelFunction) {
 

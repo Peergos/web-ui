@@ -630,6 +630,7 @@ module.exports = {
     "CALENDAR.DELETE.CONFIRM":"Are you sure you want to delete calendar: $NAME ?",
     "CALENDAR.EMPTY.CONFIRM":"Empty calendar $NAME?",
     "CALENDAR.EMPTY.BODY":"All its events and tasks will be deleted. The calendar itself stays. This action is not reversible, so export it first if you might want them back.",
+    "CALENDAR.LINK.CONFIRM":"Open this link?",
     "CALENDAR.ERROR.EMPTY":"Unable to empty calendar",
     "CALENDAR.ERROR.DELETE.EVENT":"Unable to delete event",
     "CALENDAR.ERROR.SAVE.EVENT":"Unable to save event",

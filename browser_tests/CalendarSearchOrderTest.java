@@ -18,8 +18,6 @@ import java.util.*;
 public class CalendarSearchOrderTest {
 
     static final DateTimeFormatter ICS = DateTimeFormatter.BASIC_ISO_DATE;
-    static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US);
-    static final DateTimeFormatter LONG = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US);
 
     static String entry(String kind, String uid, String summary, String extra) {
         return String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//browser test//EN",
@@ -31,9 +29,14 @@ public class CalendarSearchOrderTest {
         return "DTSTART;VALUE=DATE:" + ICS.format(date) + "\r\nDTEND;VALUE=DATE:" + ICS.format(date.plusDays(1));
     }
 
-    /** A date as the list writes it: the year only when it isn't this one. */
-    static String shown(LocalDate date, LocalDate today) {
-        return (date.getYear() == today.getYear() ? SHORT : LONG).format(date);
+    /** A date as the list writes it: in the browser's own English, or British English for another
+     *  language, and with the year only when it isn't this one. */
+    static String shown(WebDriver d, LocalDate date, LocalDate today) {
+        return String.valueOf(CalendarApp.inFrame(d, "let parts = {weekday: 'short', month: 'short', day: 'numeric'};"
+                + "if (arguments[3]) parts.year = 'numeric';"
+                + "let locale = /^en(-|$)/i.test(navigator.language) ? navigator.language : 'en-GB';"
+                + "return new Intl.DateTimeFormat(locale, parts).format(new Date(arguments[0], arguments[1] - 1, arguments[2]));",
+                date.getYear(), date.getMonthValue(), date.getDayOfMonth(), date.getYear() != today.getYear()));
     }
 
     public static void main(String[] args) throws Exception {
@@ -66,13 +69,13 @@ public class CalendarSearchOrderTest {
                     threeYears = today.minusDays(1100);
             // titles in the order the list should give them, each with the date it should show
             List<String[]> expected = List.of(
-                    new String[] {"Dentist weekly", shown(weekly, today)},
-                    new String[] {"Dentist soon", shown(soon, today)},
-                    new String[] {"Dentist next year", shown(nextYear, today)},
-                    new String[] {"Dentist recent", shown(recent, today)},
-                    new String[] {"Dentist ended series", shown(ended, today)},
-                    new String[] {"Dentist two years ago", shown(twoYears, today)},
-                    new String[] {"Dentist three years ago", shown(threeYears, today)},
+                    new String[] {"Dentist weekly", shown(d, weekly, today)},
+                    new String[] {"Dentist soon", shown(d, soon, today)},
+                    new String[] {"Dentist next year", shown(d, nextYear, today)},
+                    new String[] {"Dentist recent", shown(d, recent, today)},
+                    new String[] {"Dentist ended series", shown(d, ended, today)},
+                    new String[] {"Dentist two years ago", shown(d, twoYears, today)},
+                    new String[] {"Dentist three years ago", shown(d, threeYears, today)},
                     new String[] {"Dentist forms", "Task"});
 
             // a series running for three years whose next occurrence is in two days, and one that

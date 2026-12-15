@@ -529,6 +529,7 @@ module.exports = {
     "CALENDAR.DELETE.CONFIRM":"Czy na pewno chcesz usunąć kalendarz: $NAME?",
     "CALENDAR.EMPTY.CONFIRM":"Opróżnić kalendarz $NAME?",
     "CALENDAR.EMPTY.BODY":"Wszystkie wydarzenia i zadania w nim zostaną usunięte. Sam kalendarz pozostanie. Ta czynność jest nieodwracalna, więc najpierw go wyeksportuj, jeśli możesz ich jeszcze potrzebować.",
+    "CALENDAR.LINK.CONFIRM":"Otworzyć ten link?",
     "CALENDAR.ERROR.EMPTY":"Nie można opróżnić kalendarza",
     "CALENDAR.ERROR.DELETE.EVENT":"Nie można usunąć wydarzenia",
     "CALENDAR.ERROR.SAVE.EVENT":"Nie można zapisać wydarzenia",
