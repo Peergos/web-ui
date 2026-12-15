@@ -218,6 +218,11 @@ module.exports = {
             let future = peergos.shared.util.Futures.incomplete();
             let reader = new browserio.JSFileReader(mediaFile);
             let java_reader = new peergos.shared.user.fs.BrowserFileReader(reader);
+            // a step that fails says so and gives the composer back
+            let failed = function(throwable) {
+                that.showMessage(throwable.getMessage());
+                future.complete(null);
+            };
             this.context.getSpaceUsage(false).thenApply(usageBytes => {
                 that.context.getQuota().thenApply(quotaBytes => {
                     let spaceAfterOperation = Number(quotaBytes.toString()) - (Number(usageBytes.toString()) + mediaFile.size);
@@ -231,10 +236,10 @@ module.exports = {
                             var thumbnailAllocation = Math.min(100000, mediaFile.size / 10);
                             updateProgressBar({ value_0: thumbnailAllocation});
                             future.complete({mediaItem: pair.right});
-                        });
+                        }).exceptionally(failed);
                     }
-                });
-            });
+                }).exceptionally(failed);
+            }).exceptionally(failed);
             return future;
         },
         clearProgressStore: function(progressStore) {
@@ -244,6 +249,7 @@ module.exports = {
                  if(idx >= 0) {
                      that.progressMonitors.splice(idx, 1);
                  }
+                 that.$toast.dismiss(progress.name);
              });
              document.getElementById('uploadInput').value = "";
              this.mediaFilenames = "";
@@ -361,20 +367,18 @@ module.exports = {
                         that.savePost(replyPost);
                     }
                 });
+            }).exceptionally(function(throwable) {
+                that.showMessage(throwable.getMessage());
+                that.showSpinner = false;
+                that.isPosting = false;
             });
         },
         generateContentHash: function() {
-            let future = peergos.shared.util.Futures.incomplete();
             if (this.currentSocialPostEntry.socialPost != null) {
-                this.currentSocialPostEntry.socialPost.contentHash(this.context.crypto.hasher).thenApply(function(hash) {
-                    future.complete(hash);
-                });
+                return this.currentSocialPostEntry.socialPost.contentHash(this.context.crypto.hasher);
             } else {
-                this.currentSocialPostEntry.file.getContentHash(this.context.network, this.context.crypto).thenApply(function(hash) {
-                    future.complete(hash);
-                });
+                return this.currentSocialPostEntry.file.getContentHash(this.context.network, this.context.crypto);
             }
-            return future;
         },
         updatePost: function(uuid, socialPost) {
            let that = this;
