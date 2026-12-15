@@ -31,7 +31,17 @@ struct PeergosWebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView  {
-        let webView = WKWebView()
+        let config = WKWebViewConfiguration()
+        // CSP does not cover WebRTC, so a sandboxed app could send what it can read
+        // to any host. WebKit has no public switch: this private preference takes
+        // RTCPeerConnection out of every frame, about:blank and srcdoc included.
+        // KVC finds the setter as _setPeerConnectionEnabled:, hence the check.
+        if config.preferences.responds(to: Selector(("_setPeerConnectionEnabled:"))) {
+            config.preferences.setValue(false, forKey: "peerConnectionEnabled")
+        } else {
+            print("Warning: could not disable WebRTC, sandboxed apps can reach the network through it")
+        }
+        let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         webView.load(URLRequest(url: URL(string: PeergosApp.url)!))
