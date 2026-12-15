@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 import WebKit
 
@@ -40,6 +41,19 @@ struct PeergosWebView: NSViewRepresentable {
             config.preferences.setValue(false, forKey: "peerConnectionEnabled")
         } else {
             print("Warning: could not disable WebRTC, sandboxed apps can reach the network through it")
+        }
+        // CSP does not cover DNS prefetch or preconnect either, and either can carry
+        // data out in a hostname. Everything but the local server goes to a proxy
+        // that does not exist, so no remote name is ever resolved here: the proxy
+        // would do that, and WebKit skips DNS prefetching when a proxy is set.
+        // Payment and links out open in the browser, so nothing here needs more.
+        if #available(macOS 14.0, *) {
+            var nowhere = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "nowhere.invalid", port: 9))
+            nowhere.allowFailover = false
+            nowhere.excludedDomains = ["localhost", "*.localhost"]
+            config.websiteDataStore.proxyConfigurations = [nowhere]
+        } else {
+            print("Warning: macOS 13 or older, sandboxed apps can leak data through DNS prefetch")
         }
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
