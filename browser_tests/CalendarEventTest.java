@@ -345,13 +345,13 @@ public class CalendarEventTest {
             // The host lays the frame out in its own time, and a frame that starts before it has has no
             // width, or less than it will: the app comes up as it would on a phone. Given its width, it is
             // this wide window's calendar after all: Month, every view in the toolbar, the calendar list
-            // where it fits.
+            // where it fits. Each time as the first time, with no view it was left on to open on.
             String frame = "document.querySelector('" + CalendarApp.FRAME + "')";
             for (int start : new int[] {0, 300}) {
                 // narrowed first: a frame loaded again starts at the width it had
                 d.script(frame + ".style.maxWidth = '" + start + "px'; return 1;");
                 CalendarApp.waitInFrame(d, "the frame to be " + start + "px wide", "window.innerWidth === " + start, 20_000);
-                CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
+                CalendarApp.inFrame(d, "window.pgBefore = true; localStorage.removeItem('calendar.view'); return 1;");
                 d.script("let f = " + frame + "; f.src = f.src; return 1;");
                 CalendarApp.waitInFrame(d, "the app to start again in a frame " + start + "px wide",
                         "!window.pgBefore && window.innerWidth === " + start
@@ -376,7 +376,7 @@ public class CalendarEventTest {
             for (String use : uses) {
                 d.script(frame + ".style.maxWidth = '300px'; return 1;");
                 CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
-                CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
+                CalendarApp.inFrame(d, "window.pgBefore = true; localStorage.removeItem('calendar.view'); return 1;");
                 d.script("let f = " + frame + "; f.src = f.src; return 1;");
                 CalendarApp.waitInFrame(d, "the app to start again in a frame 300px wide",
                         "!window.pgBefore && window.innerWidth === 300 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);
@@ -394,7 +394,7 @@ public class CalendarEventTest {
             // An entry the host shows by then, as it does for a reminder, is shown again once it has its width.
             d.script(frame + ".style.maxWidth = '300px'; return 1;");
             CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
-            CalendarApp.inFrame(d, "window.pgBefore = true; return 1;");
+            CalendarApp.inFrame(d, "window.pgBefore = true; localStorage.removeItem('calendar.view'); return 1;");
             d.script("let f = " + frame + "; f.src = f.src; return 1;");
             CalendarApp.waitInFrame(d, "the app to start again in a frame 300px wide",
                     "!window.pgBefore && window.innerWidth === 300 && document.getElementById('calendar').dataset.view === 'listWeek'", 60_000);

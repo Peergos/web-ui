@@ -3888,8 +3888,15 @@ let PHONE_QUERY = window.matchMedia('(max-width: ' + MOBILE_BREAKPOINT + 'px)');
 let PHONE_NOW = window.matchMedia(PHONE_QUERY.media);
 
 // The calendar list is open beside the grid wherever both fit - a month still
-// has 130px a day at 1200px with it open - and starts closed below that.
-if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
+// has 130px a day at 1200px with it open - and starts closed below that. Open at
+// once rather than by the toggle's slide, which narrows the grid after Year has
+// scrolled to this month and leaves it some months off.
+if (window.innerWidth >= 1200) {
+    sidebar.style.transition = 'none';
+    sidebar.classList.remove('collapsed');
+    sidebar.getBoundingClientRect();
+    sidebar.style.transition = '';
+}
 
 sidebarToggleButton.addEventListener('click', function () {
     if (window.innerWidth <= MOBILE_BREAKPOINT) {
@@ -4354,11 +4361,19 @@ function toolbarFor(phone) {
 let VIEW_NAMES = { multiMonthYear: 'Year', dayGridMonth: 'Month', timeGridWeek: 'Week',
     timeGrid3Day: '3 days', timeGridDay: 'Day', listWeek: 'Agenda' };
 
+// The calendar opens on the view it was last left on, on this device, as the
+// Address Book does with its book. A week is 3 days on a phone (see below).
+let rememberedView = null;
+try { rememberedView = localStorage.getItem('calendar.view'); } catch (e) {}
+if (!VIEW_NAMES.hasOwnProperty(rememberedView)) rememberedView = null;
+else if (rememberedView === 'timeGridWeek' && PHONE_QUERY.matches) rememberedView = 'timeGrid3Day';
+else if (rememberedView === 'timeGrid3Day' && !PHONE_QUERY.matches) rememberedView = 'timeGridWeek';
+
 let calendarEl = document.getElementById('calendar');
 let calendar = new FullCalendar.Calendar(calendarEl, {
     // A phone opens on the Agenda: a month of names at 50px a day is
     // unreadable there, and a list is not.
-    initialView: PHONE_QUERY.matches ? 'listWeek' : 'dayGridMonth',
+    initialView: rememberedView || (PHONE_QUERY.matches ? 'listWeek' : 'dayGridMonth'),
     locale: APP_LOCALE,
     headerToolbar: toolbarFor(PHONE_QUERY.matches),
     toolbarElements: { viewMenu: function () { return { domNodes: [viewMenuWrap] }; } },
@@ -4489,6 +4504,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // them - the week-number gutter is Month's alone, since Year draws
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
+        try { localStorage.setItem('calendar.view', arg.view.type); } catch (e) {}
         phoneTitle.textContent = phoneTitleText(arg.view);
         phoneTitle.setAttribute('aria-label', phoneTitle.textContent + ', go to date');
         viewMenuLabel.textContent = VIEW_NAMES[arg.view.type] || '';
@@ -4499,11 +4515,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         });
         // Non-recurring events are stored per month, so any month scrolled
         // into view has to be fetched before its events can appear.
-        let cursor = new Date(Date.UTC(arg.start.getUTCFullYear(), arg.start.getUTCMonth(), 1));
-        while (cursor < arg.end) {
-            requestMonthIfMissing(cursor);
-            cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
-        }
+        requestMonthsIfMissing(arg.start, arg.end);
         makeTitleGotoDate(arg.view.title);
     }
 });
@@ -4555,6 +4567,17 @@ if (!TIME_FORMAT.resolvedOptions().hour12) {
 }
 
 calendar.render();
+// Year scrolls to this month as it mounts, but as the first view it can do so before it
+// knows its width, and the months then move: so once the grid has a width, it goes to
+// the date again, as Today does.
+if (calendar.view.type === 'multiMonthYear') {
+    let yearWidth = new ResizeObserver(function () {
+        if (calendarEl.clientWidth === 0) return;
+        yearWidth.disconnect();
+        if (calendar.view.type === 'multiMonthYear') calendar.gotoDate(calendar.getDate());
+    });
+    yearWidth.observe(calendarEl);
+}
 // childList/characterData only, never attributes: the pass writes styles of
 // its own, and observing those would loop.
 new MutationObserver(scheduleDayGridLayout)
@@ -4724,7 +4747,9 @@ if (PHONE_QUERY.matches) {
         used();
         if (orientation() !== startedAs) return;
         if (window.innerWidth >= 1200) sidebar.classList.remove('collapsed');
-        if (calendar.view.type === 'listWeek') calendar.changeView('dayGridMonth');
+        if (!rememberedView && calendar.view.type === 'listWeek') calendar.changeView('dayGridMonth');
+        // Year's months have moved under it since it scrolled (see calendar.render())
+        if (calendar.view.type === 'multiMonthYear') calendar.gotoDate(calendar.getDate());
         // an entry the host showed by then, from a link or a reminder, is shown again
         if (shownAtCrossing) showRequestedEntry(shownAtCrossing.id, shownAtCrossing.start || new Date());
     };
@@ -5708,6 +5733,9 @@ function handleHostLoad(data) {
         loadedYearMonths[data.yearMonth] = true;
         loadedYearMonths[data.yearMonth + 1] = true;
     }
+    // Year shows more than those three, and the view on screen asked for its
+    // months before the host was there to hear, or before this load forgot them.
+    requestMonthsIfMissing(calendar.view.activeStart, calendar.view.activeEnd);
     syncAllTaskEvents();
     renderTaskList();
     applyCalendarVisibility();
@@ -5849,6 +5877,14 @@ function requestRefresh() {
     // Greenwich is still the previous month, and the host would load around that.
     let date = calendar.getDate();
     hostSend({ type: 'refresh', year: date.getFullYear(), month: date.getMonth() + 1 });
+}
+
+function requestMonthsIfMissing(start, end) {
+    let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
+    while (cursor < end) {
+        requestMonthIfMissing(cursor);
+        cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
+    }
 }
 
 function requestMonthIfMissing(date) {
