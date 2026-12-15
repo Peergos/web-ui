@@ -48,6 +48,7 @@ public class Suite {
             t("html viewer links and images", () -> HtmlViewerTest.run(args1));
             t("paging through a big file in the hex viewer", () -> HexViewerTest.run(args1));
             t("cancel an upload", () -> CancelUploadTest.run(args1));
+            t("an upload cut off part way resumes with room for the rest of its file", () -> UploadResumeSpaceTest.run(args1));
             t("cancel an upload while its file is still being read", () -> CancelWhileReadingTest.run(args1));
             t("a file read from past 2 GiB and past 4 GiB", () -> FileReaderSeekTest.run(args1));
             // The one thing a phone does differently: its panel must not decide how the next
