@@ -19,6 +19,7 @@ import java.util.*;
  *  here of an account made outside the web ui, or with an empty one. The apps have to load all
  *  the same: the launcher stops waiting, the default app is installed and registered as read
  *  from its manifest, and apps install from the drive, a single-instance template app among them.
+ *  When the default app can't be written, the apps load without it, and the next sign-in writes it.
  *
  *  Usage: java -cp ../server/Peergos.jar NoAppsYetTest.java [engine] [peergos url]
  */
@@ -28,6 +29,21 @@ public class NoAppsYetTest {
     /** The installation dialog in whichever design it has, found by its title. */
     static final String DIALOG = "[...document.querySelectorAll('.app-install-container, .pg-dialog')]"
             + ".find(x => x.textContent.includes('App Installation'))";
+    /** Once signed in, making the default app's folder fails, as any write can: FileWrapper's prototype is
+     *  reached through the context's first file. */
+    static final String REFUSE_DEFAULT_APP = "const vm = " + Page.VUE + ".root();"
+            + "vm.$store.subscribe(m => {"
+            + "  if (m.type !== 'SET_CONTEXT' || m.payload == null) return;"
+            + "  const ctx = m.payload, get = ctx.getByPath;"
+            + "  ctx.getByPath = function() { return get.apply(this, arguments).thenApply(opt => {"
+            + "    const P = opt.ref == null ? null : Object.getPrototypeOf(opt.ref);"
+            + "    if (P != null && ! P.__refusing) { P.__refusing = true; const mk = P.getOrMkdirs;"
+            + "      P.getOrMkdirs = function(path) {"
+            + "        if (! String(path).includes('htmlviewer')) return mk.apply(this, arguments);"
+            + "        window.__refusedDefaultApp = (window.__refusedDefaultApp || 0) + 1;"
+            + "        return peergos.shared.util.Futures.of(1).thenApply(x => { throw new Error('refused for the test'); }); }; }"
+            + "    return opt; }); }; });"
+            + "return 1;";
 
     public static void main(String[] args) throws Exception {
         try {
@@ -106,6 +122,38 @@ public class NoAppsYetTest {
                 d.waitForScript("the template app in the launcher", "document.body.innerText.includes('Chat Board')", 60_000);
                 System.out.println("  ok   the launcher lists it");
             }
+
+            // the default app can't be written: the launcher and the installer don't wait for it for good,
+            // and the next sign-in writes it
+            String third = "lena" + s;
+            signUp(url, third, crypto);
+            putApp(jar, url, third, "stickynotes", manifest("Sticky Notes", "stickynotes", "STORE_APP_DATA", ""), Map.of("index.html", index));
+            System.out.println("signed up " + third + " over the api, with no .apps");
+            try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-noapps-"), headless)) {
+                d.setWindowRect(1280, 900);
+                d.navigate(url + "/");
+                d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);
+                d.script(REFUSE_DEFAULT_APP);
+                Page.login(d, third, PASSWORD);
+                Page.gotoView(d, "Launcher", "launchAppFromUI", "__launcher");
+                d.waitForScript("the launcher to finish loading the apps", "!window.__launcher.showSpinner", 60_000);
+                String refused = String.valueOf(d.script("return String(window.__refusedDefaultApp)"));
+                if (! "1".equals(refused))
+                    throw new IllegalStateException("The default app was refused " + refused + " times, not once, so this tests nothing");
+                if (! "false".equals(String.valueOf(d.script("return window.__launcher.sandboxedApps.appsInstalled.some(a => a.name === 'htmlviewer')"))))
+                    throw new AssertionError("The default app was loaded although it could not be written");
+                System.out.println("  ok   the launcher loads the apps without the default app");
+                installFromDrive(d, third, "stickynotes", "Sticky Notes");
+                Page.gotoView(d, "Launcher", "launchAppFromUI", "__launcher");
+                d.waitForScript("the app in the launcher", "window.__launcher.appsList.some(a => a.name === 'stickynotes')", 60_000);
+                System.out.println("  ok   an app installs from the drive and the launcher lists it");
+            }
+            UserContext api3 = NewsFeedViewTest.signInApi(url, third, crypto);
+            if (api3.getByPath(third + "/.apps/htmlviewer").join().isPresent())
+                throw new IllegalStateException("The default app's folder was made, so this tests nothing");
+            try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-noapps-"), headless)) {
+                signInAndCheckApps(d, url, third, api3);
+            }
             System.out.println("PASS");
         } finally {
             if (own != null)
@@ -131,7 +179,7 @@ public class NoAppsYetTest {
         if (! viewer.contains("\"name\": \"htmlviewer\""))
             throw new AssertionError("The default app was not installed: " + viewer);
         Object registered = d.script("return " + Page.VUE + ".root().$store.state.sandboxedApps.appsInstalled"
-                + ".map(a => [a.name, typeof a.template, Array.isArray(a.newFileExtensions), typeof a.appIcon].join(' ')).join(', ')");
+                + ".filter(a => a.name === 'htmlviewer').map(a => [a.name, typeof a.template, Array.isArray(a.newFileExtensions), typeof a.appIcon].join(' ')).join(', ')");
         if (! "htmlviewer string true string".equals(registered))
             throw new AssertionError("The default app is not registered with every field: " + registered);
         System.out.println("  ok   the default app is installed and registered with every field");

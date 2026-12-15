@@ -406,14 +406,19 @@ module.exports = {
           let accumulator = [];
           let future = peergos.shared.util.Futures.incomplete();
           let appCount = appDirectories.length;
-          if (appCount == 0) {
-            // read the default app back once written, so it has the defaults every other app gets
-            // from readJSONFile: installing a template app looks at every installed app's template
-            that.installDefaultApp().thenApply(written =>
+          // the default app, if it isn't there: on a first sign-in, or after one that couldn't write
+          // it. Read back once written, so it has the defaults every other app gets from readJSONFile:
+          // installing a template app looks at every installed app's template
+          let done = () => accumulator.some(p => p.name == "htmlviewer") ? future.complete(accumulator) :
+            that.installDefaultApp().thenApply(written => written == null ?
+                future.complete(accumulator) :
                 that.readAppProperties(written.name).thenApply(props => {
-                    accumulator.push(props);
+                    if (props != null)
+                        accumulator.push(props);
                     future.complete(accumulator);
                 }));
+          if (appCount == 0) {
+            done();
           } else {
               appDirectories.forEach(currentApp => {
                   currentApp.getChild("peergos-app.json", this.context.crypto.hasher, this.context.network).thenApply(function(propFileOpt) {
@@ -424,7 +429,7 @@ module.exports = {
                             accumulator.push(res);
                           }
                           if (accumulator.length == appCount) {
-                              future.complete(accumulator);
+                              done();
                           }
                       });
                   });
@@ -433,12 +438,12 @@ module.exports = {
           return future;
       },
       installDefaultApp: function() {
-          let future = peergos.shared.util.Futures.incomplete();
           let that = this;
           let path = ".apps/htmlviewer";
           let appDir = peergos.client.PathUtils.directoryToPath(path.split('/'));
-          this.context.getByPath("/" + this.context.username).thenApply(rootOpt => {
-              rootOpt.get().getOrMkdirs(appDir, that.context.network, true, that.mirrorBatId, that.context.crypto).thenApply(dir => {
+          // composed, so that a failure anywhere reaches the handler at the end
+          return this.context.getByPath("/" + this.context.username).thenCompose(rootOpt =>
+              rootOpt.get().getOrMkdirs(appDir, that.context.network, true, that.mirrorBatId, that.context.crypto)).thenCompose(dir => {
                 let encoder = new TextEncoder();
                 let props = {"schemaVersion": "1", "displayName": "HTML Viewer", "name": "htmlviewer",
                     "version": "1.0.0-initial", "author": "peergos", "folderAction": false,
@@ -449,16 +454,16 @@ module.exports = {
                 let uint8Array = encoder.encode(JSON.stringify(props, null, 2));
                 let bytes = convertToByteArray(uint8Array);
                 let reader = new peergos.shared.user.fs.AsyncReader.ArrayBacked(bytes);
-                dir.uploadFileJS("peergos-app.json", reader, 0, bytes.byteLength,
+                return dir.uploadFileJS("peergos-app.json", reader, 0, bytes.byteLength,
                     true, that.mirrorBatId, that.context.network, that.context.crypto, function (len) { },
                     that.context.getTransactionService(), f => peergos.shared.util.Futures.of(true),
                     transfers.never
-                ).thenApply(function (res) {
-                    future.complete(props);
-                })
-              });
+                ).thenApply(res => props);
+          }).exceptionally(t => {
+              // the apps load without it, rather than wait for it for the rest of the session
+              console.log(t);
+              return null;
           });
-          return future;
       },
       loadAllAppProperties: function(appDirectoryNames) {
           var appDirectories = appDirectoryNames.filter(n => n.getName() != "calendar" &&
