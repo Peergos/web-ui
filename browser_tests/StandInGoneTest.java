@@ -1,5 +1,13 @@
+import peergos.server.Builder;
+import peergos.shared.storage.PointerCasException;
+import peergos.shared.user.UserContext;
+import peergos.shared.user.fs.FileWrapper;
+import peergos.shared.util.Exceptions;
+import peergos.shared.util.PathUtil;
+
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CompletionException;
 
 /** A folder's rows are stand-ins until its listing fills them in, and acting on one first looks
  *  its file up, by the path it was listed at. When that finds nothing - the file was deleted or
@@ -8,7 +16,8 @@ import java.util.*;
  *  an error with nothing in it.
  *
  *  The rows are kept as stand-ins by holding back the step that fills them in, and the files
- *  are deleted from another session, with the command line client.
+ *  are deleted from another session, over the api. The command line's rm and mv fail on
+ *  Windows, where they turn the path into a local one with a drive letter.
  *
  *  Also: a folder opened with a trailing slash, as the browser tests' Page.openPath does, gave
  *  the path an empty last name, so its stand-ins looked their files up under a path with an
@@ -79,12 +88,29 @@ public class StandInGoneTest {
                         + " return vm.currentDir && vm.currentDir.getName() === '" + ROWS + "' && vm.files.length == 11"
                         + " && vm.files.every(f => f.isWrapper); })()", 60_000);
                 d.script("window.__rows = {}; window.__drive.files.forEach(f => window.__rows[f.getName()] = f); return 1;");
-                List<String> rm = new ArrayList<>(List.of("cd " + ROWS));
-                for (int i = 1; i <= 9; i++)
-                    rm.add("rm g" + i + ".txt");
-                // the command line asks before deleting a folder, so this one is renamed away
-                rm.add("mv gdir gdir-renamed");
-                Fixtures.commands(jar, url, me.name(), me.password(), rm.toArray(new String[0]));
+                String dir = "/" + me.name() + "/" + ROWS;
+                // on its first sign-in the page sets up .apps, a few commits in a row; a write from here
+                // that loses the race twice is refused, so it is taken again from a fresh sign-in, past
+                // what is done
+                for (int attempt = 1; ; attempt++) {
+                    UserContext api = MediaMarkTest.signIn(url, me, Builder.initCrypto());
+                    try {
+                        for (int i = 1; i <= 9; i++) {
+                            Optional<FileWrapper> f = api.getByPath(dir + "/g" + i + ".txt").join();
+                            if (f.isPresent())
+                                f.get().remove(api.getByPath(dir).join().get(), PathUtil.get(dir, "g" + i + ".txt"), api).join();
+                        }
+                        // and a folder renamed, which leaves its row looking under the old name
+                        Optional<FileWrapper> g = api.getByPath(dir + "/gdir").join();
+                        if (g.isPresent())
+                            g.get().rename("gdir-renamed", api.getByPath(dir).join().get(), PathUtil.get(dir, "gdir"), api).join();
+                        break;
+                    } catch (CompletionException e) {
+                        if (attempt == 3 || ! (Exceptions.getRootCause(e) instanceof PointerCasException))
+                            throw e;
+                        System.out.println("  a write lost a race with the page's, taking it again");
+                    }
+                }
                 // the page reads the folder through what it has cached, so it sees the change a little later
                 d.script("window.__gone = {}; return 1;");
                 long seen = System.currentTimeMillis() + 180_000;
