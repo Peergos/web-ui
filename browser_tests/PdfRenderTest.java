@@ -10,6 +10,8 @@ import java.util.*;
  *  the frame-src in its CSP, and the app's postMessage handshake for getting the file's bytes in.
  *  A viewer that loads its chrome but never receives the file looks fine to the eye and renders
  *  nothing, so the assertion is on a canvas with real dimensions, not on the app appearing.
+ *  It also checks that the viewer takes the window, as the gallery does, rather than sitting
+ *  inset from its edges.
  *
  *  Usage: java -cp ../server/Peergos.jar PdfRenderTest.java [engine] [url]
  */
@@ -92,6 +94,15 @@ public class PdfRenderTest {
         if (! frameSrc.contains("//pdf."))
             throw new AssertionError("The pdf app should be framed from its own subdomain,"
                     + " got " + frameSrc);
+        // the room between the viewer and each edge of the window, and its corners' rounding
+        String edges = String.valueOf(d.script("const v = document.getElementById('pdf').closest('.pg-viewer');"
+                + "const r = v.getBoundingClientRect(), w = document.documentElement;"
+                + "return [r.left, r.top, w.clientWidth - r.right, w.clientHeight - r.bottom].map(Math.round).join(' ')"
+                + " + ' / ' + getComputedStyle(v).borderTopLeftRadius;"));
+        if (! "0 0 0 0 / 0px".equals(edges))
+            throw new AssertionError("The viewer should take the window with square corners,"
+                    + " got (left top right bottom / radius) " + edges);
+        System.out.println("  ok   the viewer takes the window");
 
         d.switchToFrame("#pdf");
         try {

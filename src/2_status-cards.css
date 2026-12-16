@@ -1591,16 +1591,14 @@ input.pg-input:-webkit-autofill:focus {
 
 /* ---------- viewers ---------- */
 
-/* A file open in a viewer: a sheet over the drive, held in from the window's edges as a
-   dialog is, so it reads as something over the drive that closing returns to. On a phone
-   those edges are room the file needs, and it takes the screen. Below the dialogs (2600)
-   that a viewer opens over itself. */
+/* A file open in a viewer: it takes the window, as the gallery does, since the edges a
+   dialog is held in by are room the file needs. Below the dialogs (2600) that a viewer
+   opens over itself. */
 .pg-viewer__mask {
 	position: fixed;
 	inset: 0;
 	z-index: 2500;
 	display: flex;
-	padding: 16px;
 	background-color: var(--pg-scrim);
 	overscroll-behavior: contain;
 }
@@ -1614,20 +1612,9 @@ input.pg-input:-webkit-autofill:focus {
 	overflow: hidden;
 	background-color: var(--bg);
 	color: var(--color);
-	border: 1px solid var(--border-color);
-	border-radius: var(--radius-container);
-	box-shadow: var(--pg-shadow-dialog);
 }
 .pg-viewer:focus {
 	outline: none;
-}
-/* an app gone full screen takes the whole of it */
-.pg-viewer__mask--full {
-	padding: 0;
-}
-.pg-viewer__mask--full .pg-viewer {
-	border: 0;
-	border-radius: 0;
 }
 .pg-viewer__bar {
 	display: flex;
@@ -1787,13 +1774,6 @@ input.pg-input:-webkit-autofill:focus {
 	}
 }
 @media (max-width: 600px) {
-	.pg-viewer__mask {
-		padding: 0;
-	}
-	.pg-viewer {
-		border: 0;
-		border-radius: 0;
-	}
 	.pg-viewer__bar {
 		gap: 8px;
 		min-height: 60px;
