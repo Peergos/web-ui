@@ -2,6 +2,8 @@
 // next sign in is fast and works offline.
 const loopback = require("../loopback/index.js");
 const localServer = require("../localserver/index.js");
+// what waits for those reads to be kept, so that its own reads are not kept with them
+let afterFinish = [];
 
 module.exports = {
     start() {
@@ -9,6 +11,7 @@ module.exports = {
             peergos.shared.user.fs.OfflineCaps.startRecording();
     },
     cancel() {
+        afterFinish = [];
         peergos.shared.user.fs.OfflineCaps.cancelRecording();
     },
     finish(context) {
@@ -20,5 +23,13 @@ module.exports = {
         let body = {owner: read.owner, groups: groups, fragments: Array.from(read.fragments)};
         localServer.methods.localPost("/peergos/v0/offline/login", JSON.stringify(body))
             .catch(e => console.log("Couldn't keep what signing in read offline: " + e));
+        afterFinish.splice(0).forEach(f => f());
+    },
+    // runs f once what signing in reads has been kept, or now if nothing is being kept
+    whenFinished(f) {
+        if (peergos.shared.user.fs.OfflineCaps.isRecording())
+            afterFinish.push(f);
+        else
+            f();
     }
 }

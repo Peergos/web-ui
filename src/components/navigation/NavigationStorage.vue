@@ -3,6 +3,7 @@
 		<p class="storage">{{ usage }} / {{ quota }}</p>
 		<div class="navigation-storage__bar">
 			<meter min="0" low="0" high="90" max="100" v-bind:value="percentage"></meter>
+			<p class="trash-size" v-if="trashBytes > 0">{{ translate("APPNAV.TRASH.SIZE").replace("$SIZE", convertBytesToHumanReadable(trashBytes)) }}</p>
 		</div>
 
 		<AppButton class="upgrade" size="small" v-if="!isPro" @click="showRequestStorage()">
@@ -14,11 +15,12 @@
 <script>
 const AppButton = require("../AppButton.vue");
 const i18n = require("../../i18n/index.js");
+const mixins = require("../../mixins/mixins.js");
 module.exports = {
 	components: {
 	    AppButton,
 	},
-        mixins:[i18n],
+        mixins:[i18n, mixins],
 	props: {
 		isPro: {
 			type: Boolean,
@@ -29,6 +31,7 @@ module.exports = {
         ...Vuex.mapState([
             'quotaBytes',
             'usageBytes',
+            'trashBytes',
         ]),
 		...Vuex.mapGetters([
 			'quota',
@@ -104,6 +107,21 @@ module.exports = {
 	color: var(--pg-on-ok);
 }
 
+/* how much of that the trash holds, on a line of its own under the bar. It takes the
+   bar's width rather than adding its own, or the panel, as wide as its content up to
+   1024px, would widen as soon as the trash held anything */
+.app-navigation .navigation-storage .trash-size {
+	width: 0;
+	min-width: 100%;
+	margin: 10px 0 0;
+	font-size: 13px;
+	line-height: 1.2;
+	color: var(--pg-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 /* the bar takes the row under the other two */
 .app-navigation .navigation-storage__bar {
 	order: 3;
@@ -171,6 +189,10 @@ module.exports = {
 
 	.app-navigation:not(.expanded) .navigation-storage .storage {
 		flex-grow: 0;
+	}
+
+	.app-navigation:not(.expanded) .navigation-storage .trash-size {
+		display: none;
 	}
 
 	/* "Upgrade" fits the rail and a longer label ("Αναβάθμιση", "Mettre à niveau", "Zmień

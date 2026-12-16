@@ -20,6 +20,8 @@ module.exports = Vuex.createStore({
 
 		quotaBytes: 0,
 		usageBytes: 0,
+		// what the files in the trash add up to, as far as they have been counted
+		trashBytes: 0,
 		isSecretLink: false,
 
 		crypto: null,
@@ -201,6 +203,9 @@ module.exports = Vuex.createStore({
 		},
 		USER_ADMIN(state, payload) {
 			state.isAdmin = payload;
+		},
+        SET_TRASH_BYTES(state, payload) {
+			state.trashBytes = payload;
 		},
         SET_MIRROR_BAT_ID(state, payload) {
 			state.mirrorBatId = payload;

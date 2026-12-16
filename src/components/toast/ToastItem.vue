@@ -5,6 +5,8 @@
 		@click="onClick"
 		@mouseenter="hovered = true"
 		@mouseleave="hovered = false"
+		@focusin="focusWithin = true"
+		@focusout="focusWithin = false"
 		@pointerdown="dragStart"
 		@pointermove="dragMove"
 		@pointerup="dragEnd"
@@ -48,6 +50,8 @@ module.exports = {
 	data() {
 		return {
 			hovered: false,
+			// the keyboard's focus is on one of its controls
+			focusWithin: false,
 			focused: document.hasFocus(),
 			timer: null,
 			remaining: 0,
@@ -67,7 +71,7 @@ module.exports = {
 			return res.concat(this.toast.toastClassName || []);
 		},
 		paused() {
-			return (this.toast.pauseOnHover && this.hovered) || (this.toast.pauseOnFocusLoss && ! this.focused);
+			return (this.toast.pauseOnHover && (this.hovered || this.focusWithin)) || (this.toast.pauseOnFocusLoss && ! this.focused);
 		},
 		dragStyle() {
 			if (this.dragging)

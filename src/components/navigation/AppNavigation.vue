@@ -23,6 +23,8 @@
 			<MenuItem :label="translate('APPNAV.SOCIAL')" icon="social" view="Social" />
 			<MenuItem :label="translate('APPNAV.CAL')" icon="calendar" view="Calendar" />
 			<MenuItem :label="translate('APPNAV.ADDRESSBOOK')" icon="address-book" view="AddressBook" />
+			<!-- last, above the storage line that says how much it holds -->
+			<MenuItem :label="translate('APPNAV.TRASH')" icon="trash" view="Trash" />
 		</ul>
 
 
@@ -137,7 +139,7 @@ module.exports = {
 	flex-shrink: 0;
 }
 
-/* Nine rows of 64px with the storage under them are taller than a laptop's window once the
+/* Ten rows of 64px with the storage under them are taller than a laptop's window once the
    browser's own bars are off it, and the rail can't scroll without cutting off the labels shown
    beside it: on a short window the rows give up height instead, down to the menu item's
    minimum */
@@ -179,6 +181,11 @@ module.exports = {
 
 	.app-navigation.expanded .toggle-theme {
 		display: block;
+	}
+
+	/* open, there are no tooltips beside the rows to cut off, so rows at their minimum scroll */
+	.app-navigation.expanded .nav-list {
+		overflow-y: auto;
 	}
 }
 
