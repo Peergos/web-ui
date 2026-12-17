@@ -3,6 +3,7 @@ import peergos.shared.Crypto;
 import peergos.shared.NetworkAccess;
 import peergos.shared.social.FollowRequestWithCipherText;
 import peergos.shared.user.UserContext;
+import peergos.shared.user.fs.AsyncReader;
 import peergos.shared.util.PathUtil;
 
 import java.net.URI;
@@ -45,19 +46,39 @@ public class NewsFeedViewTest {
             Page.logout(d);
             signIn(d, url, me);
             openFeed(d);
-            d.waitUntil("the friend's post and share", () -> {
-                if (feedText(d).contains(theirs) && feedText(d).contains(folder))
+            d.waitUntil("the friend's post and shares", () -> {
+                if (feedText(d).contains(theirs) && Boolean.TRUE.equals(d.script("const names = [...document.querySelectorAll('#feed a')].map(a => a.textContent.trim());"
+                        + " return names.includes(arguments[0]) && names.includes(arguments[1]);", folder, folder + ".bin")))
                     return true;
                 d.script("const b = document.querySelector('[aria-label=Refresh]'); if (b && !b.disabled) b.click(); return 1;");
                 WebDriver.sleep(3000);
                 return null;
             }, 120_000);
-            System.out.println("  ok   a friend's post and the folder they shared both reach the feed");
+            System.out.println("  ok   a friend's post and the folder and file they shared all reach the feed");
 
             clickNear(d, theirs, "Reply");
             composer(d, reply, false);
             d.waitForScript("the reply", "document.querySelector('#feed').textContent.includes(" + js(reply) + ")", 60_000);
             System.out.println("  ok   a reply to a friend's post appears under it");
+
+            // Sent while the server cannot be reached, a post with a file, and a comment on a shared
+            // file, which hashes the file it reads from the server, say so and give the composer back.
+            d.script("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'New Post').click(); return 1;");
+            d.waitForScript("the composer", "!!document.querySelector('#social-post-text')", 30_000);
+            // made in the page, as safaridriver cannot give a file input one from disk
+            d.script("const made = new DataTransfer(); made.items.add(new File([new Uint8Array(100000)], 'feed-offline.bin'));"
+                    + " const input = document.querySelector('#uploadInput'); input.files = made.files;"
+                    + " input.dispatchEvent(new Event('change')); return 1;");
+            d.waitForScript("the file attached", "!!document.querySelector('.social-post__files')"
+                    + " && document.querySelector('.social-post__files').textContent.includes('feed-offline.bin')", 10_000);
+            failsOffline(d, "A post with a file");
+            d.script("let n = [...document.querySelectorAll('#feed a')].find(a => a.textContent.trim() === arguments[0]);"
+                    + " const hit = el => [...el.querySelectorAll('button')].find(b => b.textContent.trim() === 'Comment');"
+                    + " while (n && ! hit(n)) n = n.parentElement;"
+                    + " hit(n).click(); return 1;", folder + ".bin");
+            d.waitForScript("the composer", "!!document.querySelector('#social-post-text')", 30_000);
+            failsOffline(d, "A comment on a shared file");
+            System.out.println("  ok   a post with a file and a comment on a shared file, sent while the server cannot be reached, say so and give the composer back");
 
             post(d, mine, true);
             openPostMenu(d, mine);
@@ -101,7 +122,7 @@ public class NewsFeedViewTest {
         return "'" + s.replace("'", "\\'") + "'";
     }
 
-    /** Two friends, and a folder one of them shares with the other. */
+    /** Two friends, and a folder and a file one of them shares with the other. */
     static void seed(String url, String me, String friend, String folder) throws Exception {
         Crypto crypto = Builder.initCrypto();
         NetworkAccess network = Builder.buildJavaNetworkAccess(URI.create(url).toURL(), false, Optional.empty(), Optional.empty()).join();
@@ -114,6 +135,10 @@ public class NewsFeedViewTest {
         a.processFollowRequests().join();
         b.getUserRoot().join().mkdir(folder, b.network, false, Optional.empty(), crypto).join();
         b.shareReadAccessWith(PathUtil.get(friend, folder), Set.of(me)).join();
+        byte[] data = new byte[200_000];
+        new Random(1).nextBytes(data);
+        b.getUserRoot().join().uploadOrReplaceFile(folder + ".bin", new AsyncReader.ArrayBacked(data), 0, data.length, b.network, crypto, x -> {}).join();
+        b.shareReadAccessWith(PathUtil.get(friend, folder + ".bin"), Set.of(me)).join();
     }
 
     static UserContext signInApi(String url, String name, Crypto crypto) throws Exception {
@@ -182,6 +207,31 @@ public class NewsFeedViewTest {
             sayWhereThePostIs(d);
             throw neverClosed;
         }
+    }
+
+    /** Sends what the open composer holds with every request the page makes going to a port
+     *  nothing listens on, which fails the way an unreachable server does, then closes it. */
+    static void failsOffline(WebDriver d, String what) {
+        d.script("document.querySelectorAll('.Vue-Toastification__close-button').forEach(b => b.click()); return 1;");
+        d.waitForScript("no toasts left", "!document.querySelector('.Vue-Toastification__toast')", 10_000);
+        d.script("const t = document.querySelector('#social-post-text'); t.value = 'Sent offline';"
+                + " t.dispatchEvent(new Event('input', {bubbles: true})); return 1;");
+        d.waitForScript("posting allowed", "!document.querySelector('.social-post #prompt-button-id').disabled", 30_000);
+        d.script("if (! window.__online) { const open = window.__online = XMLHttpRequest.prototype.open;"
+                + "   XMLHttpRequest.prototype.open = function(method, u, ...rest) {"
+                + "     if (window.__offline) u = 'http://127.0.0.1:1/' + String(u).replace(/^https?:\\/\\/[^/]+\\//, '').replace(/^\\//, '');"
+                + "     return open.call(this, method, u, ...rest); }; }"
+                + " window.__offline = true; document.querySelector('.social-post #prompt-button-id').click(); return 1;");
+        try {
+            d.waitForScript(what + ", sent offline, to say so and give the composer back",
+                    "!!document.querySelector('.Vue-Toastification__toast--error')"
+                            + " && !document.querySelector('.social-post #prompt-button-id').disabled"
+                            + " && ![...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('feed-offline.bin'))", 60_000);
+        } finally {
+            d.script("window.__offline = false; return 1;");
+        }
+        d.script("[...document.querySelectorAll('.social-post button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
+        d.waitForScript("the composer closed", "!document.querySelector('#social-post-text')", 10_000);
     }
 
     /** A post is the write, then the share with the chosen group, then the composer closing,
