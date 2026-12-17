@@ -362,6 +362,8 @@ module.exports = {
 	window.removeEventListener("resize", this.onWindowResize);
 	if (this.coarsePointerQuery)
 	    offQueryChange(this.coarsePointerQuery, this.onCoarsePointerChange);
+	if (this.darkModeQuery)
+	    offQueryChange(this.darkModeQuery, this.onDarkModeChange);
     },
 
     mounted() {
@@ -378,12 +380,24 @@ module.exports = {
         this.coarsePointerQuery = window.matchMedia && window.matchMedia("(hover: none)");
         if (this.coarsePointerQuery)
             onQueryChange(this.coarsePointerQuery, this.onCoarsePointerChange);
+        // the Android app keeps the page when the system switches between light and dark
+        this.darkModeQuery = darkModeMql;
+        if (darkModeMql)
+            onQueryChange(darkModeMql, this.onDarkModeChange);
         this.loadDesktopServerSettings();
     },
 
 	methods: {
         onCoarsePointerChange(e) {
             this.$store.commit("SET_COARSE_POINTER", e.matches);
+        },
+
+        /* with no theme chosen in the app, the page follows the system's as it changes */
+        onDarkModeChange(e) {
+            if (localStorage.getItem("theme") != null)
+                return;
+            document.documentElement.setAttribute("data-theme", e.matches ? "dark-mode" : null);
+            this.$store.commit("SET_THEME", e.matches);
         },
 
         /* the sidebar is a panel below this width and a rail above it, and the views that
