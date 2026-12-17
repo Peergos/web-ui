@@ -372,6 +372,19 @@
   justify-content: center;
 }
 
+/* A first day under 126px wide - in a window under about 1100px with the
+   calendar list open, or 900px with it closed - would centre its date under
+   the badge. The padding, what the day lacks of 126px, keeps the date's centre
+   63px in, so a date up to 32px wide starts past the badge: 6px in, 37px of
+   "W53" and a 4px gap. Not a container query: before Chrome 129, Firefox 133
+   and Safari 18.4 a container was also the containing block of FullCalendar's
+   entries, which are placed across the row. A phone shows no badge (below). */
+@media (min-width: 701px) {
+  [data-view="dayGridMonth"] [role="gridcell"]:nth-child(1 of [role="gridcell"]) > div:has(> [data-day-number]) {
+    padding-inline-start: max(0px, 126px - 100%);
+  }
+}
+
 /* On a phone a badge would sit on top of the date it shares a corner with. */
 @media (max-width: 700px) {
   [data-view="dayGridMonth"] [role="row"] > [aria-hidden="true"][aria-label] {
@@ -2427,6 +2440,13 @@ body > #view-menu-wrap {
   background: var(--fc-breezy-popover);
 }
 
+/* FullCalendar sizes the "+N" list to its longest title, which can run it and
+   its close button past the right edge. At most as wide as the details, a
+   long title ends in an ellipsis, as it does in the grid. */
+.pg-more-list {
+  max-width: 340px;
+}
+
 /* FullCalendar opens its "+N" list at the link and lets it run past the end
    of the page. On a phone, where the grid behind takes the swipe that would
    bring the rest into view, it lies along the bottom edge as the details do. */
@@ -2438,6 +2458,7 @@ body > #view-menu-wrap {
     left: 0 !important;
     right: 0;
     width: auto !important;
+    max-width: none;
     max-height: 75vh;
     max-height: 75dvh;
     overflow-y: auto !important;
