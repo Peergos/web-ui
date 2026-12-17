@@ -504,12 +504,13 @@ module.exports = {
             this.showSpinner = true;
             let that = this;
             let future = peergos.shared.util.Futures.incomplete();
-            this.context.getByPath(folder).thenApply(function (optDir) {
+            this.context.getByPath(folder).thenCompose(function (optDir) {
                 let dir = optDir.get();
-                dir.hasChild(filename, that.context.crypto.hasher, that.context.network).thenApply(function (alreadyExists) {
+                return dir.hasChild(filename, that.context.crypto.hasher, that.context.network).thenApply(function (alreadyExists) {
                     if (alreadyExists) {
                         that.confirmReplaceFile(filename,
                             () => {
+                                that.showSpinner = false;
                                 future.complete(null);
                             },
                             () => {
@@ -520,6 +521,10 @@ module.exports = {
                         that.uploadEmptyFile(appName, dir, filename, future);
                     }
                 });
+            }).exceptionally(function (throwable) {
+                that.showSpinner = false;
+                that.showMessage(true, that.translate("LAUNCHER.CREATED.ERROR"));
+                future.complete(false);
             });
             return future;
         },
@@ -538,7 +543,7 @@ module.exports = {
                             return reader.readIntoArray(data, 0, data.length).thenApply(function(read){
                                 future.complete(data);
                             });
-                    });
+                    }).exceptionally(t => future.completeExceptionally(t));
                 }
             });
             return future;
@@ -564,6 +569,10 @@ module.exports = {
                     that.showMessage(true, that.translate("LAUNCHER.CREATED.ERROR"));
                     future.complete(false);
                 });
+            }).exceptionally(function (throwable) {
+                that.showSpinner = false;
+                that.showMessage(true, that.translate("LAUNCHER.CREATED.ERROR"));
+                future.complete(false);
             });
             return future;
         },
@@ -777,7 +786,7 @@ module.exports = {
                        });
                     });
                 }
-            });
+            }).exceptionally(t => that.showErrorMessage(t.getMessage ? t.getMessage() : "" + t));
         },
         closeTemplateAppGroupMembership() {
             let that = this;
@@ -874,17 +883,14 @@ module.exports = {
                 let that = this;
                 let app = appsInstalledWithSource[index];
                 let pathStr = app.source.endsWith('/') ? app.source + 'peergos-app.json' : app.source + '/peergos-app.json';
-                this.context.getByPath(pathStr).thenApply(propsFileOpt => {
-                    if (propsFileOpt.ref != null) {
-                        that.readJSONFile(propsFileOpt.ref).thenApply(props => {
-                            if (that.isAppVersionNewer(app.version, props.version)) {
-                                accumulator.push(app);
-                            }
-                            that.gatherAppsWithUpdates(appsInstalledWithSource, index + 1, accumulator, future);
-                        });
-                    } else {
-                        that.gatherAppsWithUpdates(appsInstalledWithSource, index + 1, accumulator, future);
+                // an app whose source can't be read has no update to offer
+                this.context.getByPath(pathStr).thenCompose(propsFileOpt =>
+                    propsFileOpt.ref != null ? that.readJSONFile(propsFileOpt.ref) : peergos.shared.util.Futures.of(null)
+                ).exceptionally(t => null).thenApply(props => {
+                    if (props != null && that.isAppVersionNewer(app.version, props.version)) {
+                        accumulator.push(app);
                     }
+                    that.gatherAppsWithUpdates(appsInstalledWithSource, index + 1, accumulator, future);
                 });
             }
         },
@@ -1134,18 +1140,19 @@ module.exports = {
         refreshAndDeleteShortcutLink(link) {
             let that = this;
             this.showSpinner = true;
-            this.loadShortcutsFile(this.launcherApp).thenApply(shortcutsMap => {
+            this.loadShortcutsFile(this.launcherApp).thenCompose(shortcutsMap => {
                 if (shortcutsMap.get(link) != null) {
                     shortcutsMap.delete(link)
-                    that.updateShortcutsFile(that.launcherApp, shortcutsMap).thenApply(res => {
+                    return that.updateShortcutsFile(that.launcherApp, shortcutsMap).thenApply(res => {
                         that.showSpinner = false;
                         that.$store.commit("SET_SHORTCUTS", shortcutsMap);
                         that.setShortcutList(new Map(shortcutsMap));
                     });
                 } else {
                     that.showSpinner = false;
+                    return peergos.shared.util.Futures.of(null);
                 }
-            })
+            }).exceptionally(t => that.showErrorMessage(t.getMessage ? t.getMessage() : "" + t))
         },
         populateShortcut(entry) {
             let fullPath = entry.path + (entry.isDirectory ? "" : '/' + entry.name);

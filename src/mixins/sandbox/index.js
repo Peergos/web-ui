@@ -393,12 +393,12 @@ module.exports = {
                                 }
                             });
                         }
-                    });
+                    }).exceptionally(t => future.completeExceptionally(t));
                 } else {
                     console.log('App directory not found! App: ' + appName);
                     future.complete(null);
                 }
-            });
+            }).exceptionally(t => future.completeExceptionally(t));
             return future;
         },
       readAllAppProperties: function(appDirectories) {

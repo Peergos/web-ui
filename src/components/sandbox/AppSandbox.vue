@@ -655,35 +655,37 @@ module.exports = {
         refreshAndAddBookmark(link, created) {
             let that = this;
             this.showSpinner = true;
-            this.loadShortcutsFile(this.launcherApp).thenApply(shortcutsMap => {
+            this.loadShortcutsFile(this.launcherApp).thenCompose(shortcutsMap => {
                 if (shortcutsMap.get(link) == null) {
                     let entry = {added: new Date(), created: created};
                     shortcutsMap.set(link, entry)
-                    that.updateShortcutsFile(that.launcherApp, shortcutsMap).thenApply(res => {
+                    return that.updateShortcutsFile(that.launcherApp, shortcutsMap).thenApply(res => {
                         that.showSpinner = false;
                         that.displayToBookmark = false;
                         that.$store.commit("SET_SHORTCUTS", shortcutsMap);
                     });
                 } else {
                     that.showSpinner = false;
+                    return peergos.shared.util.Futures.of(null);
                 }
-            })
+            }).exceptionally(t => that.showToastError(t.getMessage ? t.getMessage() : "" + t))
         },
         refreshAndDeleteBookmark(link) {
             let that = this;
             this.showSpinner = true;
-            this.loadShortcutsFile(this.launcherApp).thenApply(shortcutsMap => {
+            this.loadShortcutsFile(this.launcherApp).thenCompose(shortcutsMap => {
                 if (shortcutsMap.get(link) != null) {
                     shortcutsMap.delete(link)
-                    that.updateShortcutsFile(that.launcherApp, shortcutsMap).thenApply(res => {
+                    return that.updateShortcutsFile(that.launcherApp, shortcutsMap).thenApply(res => {
                         that.showSpinner = false;
                         that.displayToBookmark = true;
                         that.$store.commit("SET_SHORTCUTS", shortcutsMap);
                     });
                 } else {
                     that.showSpinner = false;
+                    return peergos.shared.util.Futures.of(null);
                 }
-            })
+            }).exceptionally(t => that.showToastError(t.getMessage ? t.getMessage() : "" + t))
         },
         validatePermissions: function(props) {
             let allPermissions = new Map();

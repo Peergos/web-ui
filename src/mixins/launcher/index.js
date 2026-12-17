@@ -29,7 +29,7 @@ module.exports = {
                         }
                     });
                 }
-            });
+            }).exceptionally(t => future.completeExceptionally(t));
             return future;
         },
         updateJsonMapFile: function(launcherApp, filename, map) {

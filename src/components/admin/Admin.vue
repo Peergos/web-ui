@@ -119,6 +119,9 @@ module.exports = {
 		    that.showSpinner = false;
                     that.showMessage(that.translate("ADMIN.APPROVED").replace("$USER", req.getUsername()));
                     that.$emit("recalc-admin");
+                }).exceptionally(function(t) {
+                    that.showSpinner = false;
+                    that.$toast.error(t.getMessage ? t.getMessage() : "" + t, {timeout:false});
                 });
         },
 
@@ -130,6 +133,9 @@ module.exports = {
                     that.showMessage(that.translate("ADMIN.DENIED").replace("$USER", req.getUsername()));
                     that.showSpinner = false;
                     that.$emit("recalc-admin");
+                }).exceptionally(function(t) {
+                    that.showSpinner = false;
+                    that.$toast.error(t.getMessage ? t.getMessage() : "" + t, {timeout:false});
                 });
         },
 

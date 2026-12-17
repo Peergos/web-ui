@@ -385,6 +385,10 @@ module.exports = {
                 let fileSharingState = sharedWithState.get(props.name);
                 that.secretLinksList = fileSharingState.links.toArray([]);
                 that.showSpinner = false;
+            }).exceptionally(t => {
+                that.showSpinner = false;
+                that.$toast.error(t.getMessage ? t.getMessage() : "" + t, {timeout:false, id: 'share'});
+                return null;
             });
         },
         /** Links this file is not already in, so it can be added to one of them. */

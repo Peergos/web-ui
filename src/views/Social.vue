@@ -402,6 +402,9 @@ module.exports = {
                 };
                 that.showSpinner = false;
                 that.showProfileViewForm = true;
+            }).exceptionally(function(throwable) {
+                that.showSpinner = false;
+                that.$toast.error(`${throwable.getMessage()}`, {timeout:false, id: 'social'})
             });
         },
     // resetTypeahead() {
