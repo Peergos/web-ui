@@ -4,7 +4,7 @@
 			class="drive-menu pg-menu"
 			:class="{'mobile' : isMobile}"
 			tabindex="-1"
-			@focus="focusItem(0)"
+			@focus="arrive"
 			@focusout="leave"
 			@keydown="keydown"
 			@keyup.capture="keyup"
@@ -33,12 +33,15 @@ module.exports = {
 	updated() {
 		this.measure()
 		this.markItems()
+		// entries that arrive late (offline access) can come before the one focused
+		if (! this.pressed && this.$el.contains(document.activeElement))
+			this.focusItem(0)
 	},
 	beforeUnmount() {
-		// focus goes back to the button that opened the menu, rather than to the page
+		// used from the keyboard, focus goes back to the button that opened the menu
 		const opener = this.driveMenuTarget
-		if (this.$el.contains(document.activeElement) && opener != null && opener.isConnected)
-			opener.focus()
+		if (this.pressed && this.$el.contains(document.activeElement) && opener != null && opener.isConnected)
+			opener.focus({preventScroll: true})
 	},
 	methods: {
 		// the WAI-ARIA menu pattern: the entries are reached with the arrow keys, not Tab
@@ -56,8 +59,15 @@ module.exports = {
 			if (items.length > 0)
 				items[(index + items.length) % items.length].focus()
 		},
+		// focus put on the menu as it opens goes on to its first entry
+		arrive(e) {
+			if (! this.$el.contains(e.relatedTarget))
+				this.focusItem(0)
+		},
 		keydown(e) {
-			this.pressed = true
+			// a held Enter on the menu button repeats into the menu
+			if (! e.repeat)
+				this.pressed = true
 			const at = this.items().indexOf(document.activeElement)
 			if (e.key == 'ArrowDown') this.focusItem(at + 1)
 			else if (e.key == 'ArrowUp') this.focusItem(at < 0 ? -1 : at - 1)

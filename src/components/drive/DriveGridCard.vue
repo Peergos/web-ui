@@ -19,6 +19,7 @@
 			icon="dot-menu"
 			aria-label="menu"
 			aria-haspopup="menu"
+			:aria-expanded="menuOpen ? 'true' : 'false'"
 			@click.stop="showMenu($event)"
 		/>
 
