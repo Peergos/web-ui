@@ -3,12 +3,14 @@
 		<nav
 			class="drive-menu pg-menu"
 			:class="{'mobile' : isMobile}"
-			tabindex="0"
-			@focusout="$emit('closeMenu')"
-			@keydown.esc="$emit('closeMenu')"
+			tabindex="-1"
+			@focus="focusItem(0)"
+			@focusout="leave"
+			@keydown="keydown"
+			@keyup.capture="keyup"
 			:style="menuPosition"
 		>
-			<ul>
+			<ul role="menu">
 				<slot />
 			</ul>
 		</nav>
@@ -20,15 +22,65 @@ module.exports = {
 	data() {
 		return {
 			menuHeight: 0,
+			// a key pressed down in here: the Enter that opened the menu comes up in it
+			pressed: false,
 		}
 	},
 	mounted() {
 		this.measure()
+		this.markItems()
 	},
 	updated() {
 		this.measure()
+		this.markItems()
+	},
+	beforeUnmount() {
+		// focus goes back to the button that opened the menu, rather than to the page
+		const opener = this.driveMenuTarget
+		if (this.$el.contains(document.activeElement) && opener != null && opener.isConnected)
+			opener.focus()
 	},
 	methods: {
+		// the WAI-ARIA menu pattern: the entries are reached with the arrow keys, not Tab
+		items() {
+			return Array.from(this.$el.querySelectorAll('li:not(.divider)'))
+		},
+		markItems() {
+			for (const li of this.items()) {
+				li.setAttribute('role', 'menuitem')
+				li.tabIndex = -1
+			}
+		},
+		focusItem(index) {
+			const items = this.items()
+			if (items.length > 0)
+				items[(index + items.length) % items.length].focus()
+		},
+		keydown(e) {
+			this.pressed = true
+			const at = this.items().indexOf(document.activeElement)
+			if (e.key == 'ArrowDown') this.focusItem(at + 1)
+			else if (e.key == 'ArrowUp') this.focusItem(at < 0 ? -1 : at - 1)
+			else if (e.key == 'Home') this.focusItem(0)
+			else if (e.key == 'End') this.focusItem(-1)
+			// both close the menu, and focus goes back to its button
+			else if (e.key == 'Escape' || e.key == 'Tab') this.$emit('closeMenu')
+			else if (e.key != ' ') return
+			e.preventDefault()
+		},
+		keyup(e) {
+			if (! this.pressed) {
+				e.stopPropagation()
+				return
+			}
+			// the entries answer Enter themselves
+			if (e.key == ' ' && this.items().includes(e.target))
+				e.target.click()
+		},
+		leave(e) {
+			if (! this.$el.contains(e.relatedTarget))
+				this.$emit('closeMenu')
+		},
 		// the height is only known once rendered, and items come and go with the selection
 		measure() {
 			const height = this.$el.offsetHeight
@@ -82,9 +134,10 @@ module.exports = {
 	overflow-y: auto;
 }
 
-.drive-menu:focus-visible {
+.drive-menu li:focus-visible {
 	outline: 2px solid var(--green-500);
-	outline-offset: 2px;
+	outline-offset: -2px;
+	background-color: var(--pg-surface-2);
 }
 
 .drive-menu.mobile {

@@ -18,6 +18,7 @@
 			class="card__menu"
 			icon="dot-menu"
 			aria-label="menu"
+			aria-haspopup="menu"
 			@click.stop="showMenu($event)"
 		/>
 
