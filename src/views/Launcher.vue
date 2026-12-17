@@ -510,7 +510,6 @@ module.exports = {
                     if (alreadyExists) {
                         that.confirmReplaceFile(filename,
                             () => {
-                                that.showSpinner = false;
                                 future.complete(null);
                             },
                             () => {

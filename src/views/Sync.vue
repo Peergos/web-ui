@@ -948,6 +948,12 @@ module.exports = {
 			let that = this;
 			this.showSpinner = true;
 			this.getHostDirTree().thenApply(hostFolders => {
+				// none could be read, as the error already said
+				if (hostFolders.length == 0) {
+					that.showSpinner = false;
+					future.complete(null);
+					return;
+				}
 				let sortedHostFolders = hostFolders.sort((a, b) => a.localeCompare(b, 'en', { 'sensitivity': 'base' }));
 				let final = { result: [] };
 				for (const path of sortedHostFolders) {
