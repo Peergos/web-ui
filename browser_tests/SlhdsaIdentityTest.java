@@ -2,6 +2,7 @@ import peergos.server.Builder;
 import peergos.shared.Crypto;
 import peergos.shared.NetworkAccess;
 import peergos.shared.corenode.UserPublicKeyLink;
+import peergos.shared.crypto.SigningKeyPair;
 import peergos.shared.crypto.asymmetric.PublicSigningKey;
 import peergos.shared.crypto.hash.PublicKeyHash;
 import peergos.shared.user.UserContext;
@@ -64,15 +65,25 @@ public class SlhdsaIdentityTest {
             System.out.println("  ok   it signs in again: " + slhLogin);
             Page.logout(d);
 
-            // made by an older client, as every account so far was
             String old = "old" + suffix;
-            UserContext made = UserContext.signUp(old, PASSWORD, "", network.clear(), crypto).join();
             byte[] data = new byte[5000];
             new Random(7).nextBytes(data);
-            made.getByPath(PathUtil.get(old)).join().get()
-                    .uploadOrReplaceFile("a.bin", AsyncReader.build(data), data.length, made.network, crypto, () -> false, x -> {}).join();
-            PublicKeyHash before = expectIdentity(network, old, PublicSigningKey.Type.Ed25519, 1);
-            expectHomeWriter(old, crypto, network, PublicSigningKey.Type.Ed25519);
+            PublicKeyHash before;
+            // made by an older client, so without SLH-DSA identities and hybrid writers, which are on by default. They
+            // are set for the whole jvm, so are put back at once for the tests running alongside
+            boolean slhdsaIdentities = SigningKeyPair.SLHDSA_IDENTITIES, hybridWriters = SigningKeyPair.HYBRID_WRITERS;
+            SigningKeyPair.SLHDSA_IDENTITIES = false;
+            SigningKeyPair.HYBRID_WRITERS = false;
+            try {
+                UserContext made = UserContext.signUp(old, PASSWORD, "", network.clear(), crypto).join();
+                made.getByPath(PathUtil.get(old)).join().get()
+                        .uploadOrReplaceFile("a.bin", AsyncReader.build(data), data.length, made.network, crypto, () -> false, x -> {}).join();
+                before = expectIdentity(network, old, PublicSigningKey.Type.Ed25519, 1);
+                expectHomeWriter(old, crypto, network, PublicSigningKey.Type.Ed25519);
+            } finally {
+                SigningKeyPair.SLHDSA_IDENTITIES = slhdsaIdentities;
+                SigningKeyPair.HYBRID_WRITERS = hybridWriters;
+            }
             Stalls migration = signIn(d, url, old, true, true);
             PublicKeyHash after = expectIdentity(network, old, PublicSigningKey.Type.SlhdsaSha2_128f, 2);
             if (after.equals(before))
