@@ -88,9 +88,10 @@ public class CalendarAgendaTest {
             if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, LIST + "return !!list;")))
                 throw new AssertionError("The week's list fits the screen, so where it opens shows nothing");
 
-            // Today at the top of the list, or the list at its end where today can go no higher.
+            // Today at the top of the list: its very top when today is its first day, its end where today can go no higher.
             String atToday = LIST + "const off = day.parentElement.getBoundingClientRect().top - list.getBoundingClientRect().top;"
-                    + "return Math.abs(off) <= 1 || list.scrollTop >= list.scrollHeight - list.clientHeight - 1;";
+                    + "return Math.abs(off) <= 1 || list.scrollTop >= list.scrollHeight - list.clientHeight - 1"
+                    + "  || list.scrollTop === 0 && !day.parentElement.previousElementSibling;";
             waitOrSay(d, "the Agenda to open at today", atToday);
             System.out.println("the Agenda opens at today");
 
@@ -108,6 +109,12 @@ public class CalendarAgendaTest {
             waitOrSay(d, "Today to go back to today", "if (!document.querySelector('#calendar [aria-current=\"date\"]')) return false;"
                     + atToday);
             System.out.println("Today goes back to today");
+
+            // Entries come after their week, so a reload places the list again when they are in.
+            CalendarApp.inFrame(d, LIST + "list.scrollTop = 0; document.getElementById('overflow-refresh-button').click(); return 1;");
+            waitOrSay(d, "a reload to leave the Agenda at today", "if (!document.querySelector('#calendar [aria-current=\"date\"]')) return false;"
+                    + atToday);
+            System.out.println("a reload leaves the Agenda at today");
 
             // Today's pill, on one line with its date on a phone, keeps clear of it and in line with the entries.
             List<?> pill = (List<?>) CalendarApp.inFrame(d, "const t = document.querySelector('#calendar [aria-current=\"date\"]');"

@@ -2245,19 +2245,21 @@ function jumpToSearchResult(ev, jumpDate) {
 
 // On a short screen most of Month is below the column's fold, and details the app opens itself -
 // from a search, a link or a reminder - are placed by their entry, so it is brought into view.
-// The other views scroll inside themselves, the Agenda anywhere in its week and the Week and Day
-// views from the morning, so there it is brought into view in its own scroller, and the Agenda is
-// not placed again under the details. A day's "+N" list closes first, as a tap beside it would:
-// a scroll of the column closes it, and the click that does would close the details too.
+// The other views scroll inside themselves as well, the Agenda anywhere in its week and the Week
+// and Day views from the morning, so it is brought into view there first, and the Agenda is not
+// placed again under the details. A day's "+N" list closes first, as a tap beside it would: a
+// scroll of the column closes it, and the click that does would close the details too.
 function bringIntoColumn(el) {
     let list = document.querySelector('.pg-more-list:not([hidden])');
     if (list && !list.contains(el)) closeMoreList();
     agendaPlace = null;
-    let column = calendar.view.type === 'dayGridMonth' ? document.getElementById('main-column') : scrollerOf(el);
-    if (!column) return;
-    let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
-    if (box.top < view.top || box.bottom > view.bottom)
-        column.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+    [calendar.view.type === 'dayGridMonth' ? null : scrollerOf(el), document.getElementById('main-column')]
+        .forEach(function (column) {
+            if (!column) return;
+            let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
+            if (box.top < view.top || box.bottom > view.bottom)
+                column.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+        });
 }
 
 // Opens the occurrence nearest the date asked for, on the chip the grid drew for it. Says
@@ -4531,10 +4533,12 @@ function placeAgenda() {
     if (!list) return;
     let today = toDateInputValue(new Date());
     // a day with nothing on it has no heading, so the next one that has stands in for it, and
-    // with none after today the list ends at the day nearest it
+    // with none after today the list ends at the day nearest it; the first day stays at the very
+    // top, above its margin, where a pull to refresh starts
     let day = agendaPlace === 'today' && Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'))
         .find(function (el) { return el.dataset.date >= today; });
-    list.scrollTop = agendaPlace === 'start' ? 0 : !day ? list.scrollHeight
+    list.scrollTop = agendaPlace === 'start' || (day && !day.parentElement.previousElementSibling) ? 0
+        : !day ? list.scrollHeight
         : list.scrollTop + day.parentElement.getBoundingClientRect().top - list.getBoundingClientRect().top;
 }
 
@@ -5773,6 +5777,7 @@ function handleHostLoadAdditional(data) {
     applyCalendarVisibility();
     resolvePendingSearchJump();
     noteLoadBucket(data);
+    requestAnimationFrame(placeAgenda);
     // No removeSpinner: the host raises none for a month fetch, and these
     // replies arrive in any order (a year view asks for twelve at once), so
     // clearing here would lift a spinner raised by a save or a share.
