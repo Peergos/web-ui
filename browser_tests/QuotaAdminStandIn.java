@@ -56,7 +56,7 @@ public class QuotaAdminStandIn implements AutoCloseable {
             Cborable reply = switch (call) {
                 case "signups" -> new AllowedSignups(false, true);
                 case "allowed", "quota-by-name-time", "remove-desired-quota" -> new CborObject.CborBoolean(true);
-                case "create-paid", "payment-properties", "request" -> {
+                case "create-paid", "payment-properties", "payment-properties-by-name", "request" -> {
                     if (q.containsKey("username"))
                         quotas.putIfAbsent(q.get("username"), FREE);
                     yield new PaymentProperties("http://localhost:7000", Optional.empty(), FREE, 0, false, Optional.empty(), 0);
