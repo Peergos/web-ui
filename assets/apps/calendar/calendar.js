@@ -2245,16 +2245,15 @@ function jumpToSearchResult(ev, jumpDate) {
 
 // On a short screen most of Month is below the column's fold, and details the app opens itself -
 // from a search, a link or a reminder - are placed by their entry, so it is brought into view.
-// The Agenda's list can be scrolled anywhere in its week, so its entry is brought into view too,
-// and the list is not placed again under the details. The time grids scroll inside themselves.
-// A day's "+N" list closes first, as a tap beside it would: a scroll of the column closes it, and
-// the click that does would close the details too.
+// The other views scroll inside themselves, the Agenda anywhere in its week and the Week and Day
+// views from the morning, so there it is brought into view in its own scroller, and the Agenda is
+// not placed again under the details. A day's "+N" list closes first, as a tap beside it would:
+// a scroll of the column closes it, and the click that does would close the details too.
 function bringIntoColumn(el) {
     let list = document.querySelector('.pg-more-list:not([hidden])');
     if (list && !list.contains(el)) closeMoreList();
     agendaPlace = null;
-    let column = calendar.view.type === 'dayGridMonth' ? document.getElementById('main-column')
-        : (calendar.view.type === 'listWeek' ? agendaScroller() : null);
+    let column = calendar.view.type === 'dayGridMonth' ? document.getElementById('main-column') : scrollerOf(el);
     if (!column) return;
     let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
     if (box.top < view.top || box.bottom > view.bottom)
@@ -4527,7 +4526,8 @@ let agendaPlace = null;
 });
 
 function placeAgenda() {
-    let list = calendar.view.type === 'listWeek' && agendaPlace && agendaScroller();
+    let list = calendar.view.type === 'listWeek' && agendaPlace
+        && scrollerOf(calendarEl.querySelector('[role="listitem"]'));
     if (!list) return;
     let today = toDateInputValue(new Date());
     // a day with nothing on it has no heading, so the next one that has stands in for it, and
@@ -4538,10 +4538,9 @@ function placeAgenda() {
         : list.scrollTop + day.parentElement.getBoundingClientRect().top - list.getBoundingClientRect().top;
 }
 
-// The Agenda's list, when it runs past what it is given and so scrolls.
-function agendaScroller() {
-    let day = calendarEl.querySelector('[role="listitem"]');
-    for (let el = day && day.parentElement; el && el !== calendarEl; el = el.parentElement) {
+// What an element of the view scrolls in, if anything does.
+function scrollerOf(el) {
+    for (el = el && el.parentElement; el && el !== calendarEl; el = el.parentElement) {
         if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
     }
     return null;

@@ -9,7 +9,7 @@ import java.util.*;
  *  the last one was scrolled. On a phone today's name, a filled pill, keeps clear of the date
  *  beside it and in line with the entries, and a task's tick sits in front of its title in the
  *  title's colour, with its bar in line with every other row's. An entry the app opens itself, as
- *  a search does, is scrolled into view.
+ *  a search does, is scrolled into view, there and in a day's hours.
  *
  *  Usage: java -cp ../server/Peergos.jar CalendarAgendaTest.java [engine] [url]
  */
@@ -67,14 +67,14 @@ public class CalendarAgendaTest {
                     + CalendarApp.setField("task-due-date", today.toString())
                     + "return 1;");
             CalendarApp.save(d, "task-save", "task-modal-backdrop");
-            // And one on the week's Monday, the top of its list.
+            // And one late on the week's Monday, the top of its list and the bottom of its day.
             CalendarApp.newEntry(d, "add-menu-event", "event-modal-backdrop");
             String monday = today.minusDays(today.getDayOfWeek().getValue() - 1).toString();
             CalendarApp.inFrame(d, CalendarApp.setField("event-title", FIRST)
-                    + "document.getElementById('event-all-day').checked = true;"
-                    + "document.getElementById('event-all-day').dispatchEvent(new Event('change', {bubbles: true}));"
                     + CalendarApp.setField("event-start-date", monday)
+                    + CalendarApp.setField("event-start-time", "22:00")
                     + CalendarApp.setField("event-end-date", monday)
+                    + CalendarApp.setField("event-end-time", "23:00")
                     + "return 1;");
             CalendarApp.save(d, "event-save", "event-modal-backdrop");
 
@@ -136,23 +136,45 @@ public class CalendarAgendaTest {
 
             // A search's entry, at the top of the list, opens in view with the list at its end.
             CalendarApp.inFrame(d, toEnd);
-            CalendarApp.inFrame(d, "const i = document.getElementById('search-input'); i.value = arguments[0];"
-                    + " i.dispatchEvent(new Event('input', {bubbles: true})); return 1;", FIRST);
-            CalendarApp.waitInFrame(d, "the search to find " + FIRST, "Array.from(document.querySelectorAll('#search-results .search-result-item'))"
-                    + ".some(i => i.textContent.includes(" + CalendarApp.quote(FIRST) + "))", 30_000);
-            CalendarApp.inFrame(d, "Array.from(document.querySelectorAll('#search-results .search-result-item'))"
-                    + ".find(i => i.textContent.includes(arguments[0])).click(); return 1;", FIRST);
-            waitOrSay(d, "the search's entry to open in view", LIST
-                    + "const row = Array.from(document.querySelectorAll('#calendar [data-search-event-id]'))"
-                    + "  .find(r => r.textContent.includes(" + CalendarApp.quote(FIRST) + "));"
-                    + "const r = row.getBoundingClientRect(), v = list.getBoundingClientRect();"
-                    + "return document.getElementById('event-popover').classList.contains('open') && r.top >= v.top - 1 && r.bottom <= v.bottom + 1;");
-            CalendarApp.inFrame(d, "document.getElementById('popover-close').click(); return 1;");
+            openFromSearch(d);
             System.out.println("a search's entry opens in view");
+
+            // And at 22:00 in the Day view, which opens on the morning.
+            CalendarApp.inFrame(d, "document.querySelector('#view-menu [data-view=\"timeGridDay\"]').click(); return 1;");
+            CalendarApp.waitInFrame(d, "the Day view", "!!document.querySelector('#calendar[data-view=\"timeGridDay\"]')", 20_000);
+            openFromSearch(d);
+            System.out.println("a search's entry opens in view in the Day view");
         } finally {
             if (own != null)
                 own.close();
         }
+    }
+
+    /** Opens the entry from a search, and waits for its details with it in view in what it scrolls in. */
+    static void openFromSearch(WebDriver d) {
+        CalendarApp.inFrame(d, "const i = document.getElementById('search-input'); i.value = arguments[0];"
+                + " i.dispatchEvent(new Event('input', {bubbles: true})); return 1;", FIRST);
+        CalendarApp.waitInFrame(d, "the search to find " + FIRST, "Array.from(document.querySelectorAll('#search-results .search-result-item'))"
+                + ".some(i => i.textContent.includes(" + CalendarApp.quote(FIRST) + "))", 30_000);
+        CalendarApp.inFrame(d, "Array.from(document.querySelectorAll('#search-results .search-result-item'))"
+                + ".find(i => i.textContent.includes(arguments[0])).click(); return 1;", FIRST);
+        String inView = "const row = Array.from(document.querySelectorAll('#calendar [data-search-event-id]'))"
+                + "  .find(r => r.textContent.includes(" + CalendarApp.quote(FIRST) + "));"
+                + "let box = row && row.parentElement;"
+                + "while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)))"
+                + "  box = box.parentElement;";
+        try {
+            CalendarApp.waitInFrame(d, "the search's entry to open in view", "(() => { " + inView
+                    + "if (!box) return false;"
+                    + "const r = row.getBoundingClientRect(), v = box.getBoundingClientRect();"
+                    + "return document.getElementById('event-popover').classList.contains('open') && r.top >= v.top - 1 && r.bottom <= v.bottom + 1;"
+                    + " })()", 10_000);
+        } catch (RuntimeException e) {
+            throw new AssertionError("Waited for the search's entry to open in view: " + CalendarApp.inFrame(d, inView
+                    + "return !row ? 'no entry' : !box ? 'nothing scrolls' : 'it is ' + Math.round(row.getBoundingClientRect().top"
+                    + "  - box.getBoundingClientRect().top) + 'px down a box ' + box.clientHeight + 'px tall';"), e);
+        }
+        CalendarApp.inFrame(d, "document.getElementById('popover-close').click(); return 1;");
     }
 
     static double num(List<?> values, int i) {
