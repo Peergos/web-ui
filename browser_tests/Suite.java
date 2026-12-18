@@ -108,6 +108,7 @@ public class Suite {
             t("calendar repeat and reminder", () -> CalendarRepeatTest.run(args1));
             t("a series cut short keeps the parts of its rule the form can't show", () -> CalendarShortenedRuleTest.run(args1));
             t("calendar task", () -> CalendarTaskTest.run(args1));
+            t("the Agenda opens at today, with today's pill clear of its date and a task's tick readable", () -> CalendarAgendaTest.run(args1));
             t("calendar search lists what is to come first, with the year where it isn't this one", () -> CalendarSearchOrderTest.run(args1));
             t("the calendar on a screen as short as a phone on its side", () -> CalendarShortScreenTest.run(args1));
             t("a link to a calendar entry opens it", () -> CalendarEntryLinkTest.run(args1));
