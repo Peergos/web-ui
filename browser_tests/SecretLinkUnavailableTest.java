@@ -8,6 +8,7 @@ import peergos.shared.util.PathUtil;
 import java.net.URI;
 import java.nio.file.*;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 /** Opening a secret link the server will not serve - used up, expired or deleted - or one with a
@@ -40,7 +41,7 @@ public class SecretLinkUnavailableTest {
             String path = me.name() + "/" + folder;
 
             LinkProperties once = owner.createSecretLink(path, false, Optional.empty(), Optional.of(1), "", false).join();
-            LinkProperties expired = owner.createSecretLink(path, false, Optional.of(LocalDateTime.now().minusMinutes(1)), Optional.empty(), "", false).join();
+            LinkProperties expired = owner.createSecretLink(path, false, Optional.of(LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1)), Optional.empty(), "", false).join();
             LinkProperties deleted = owner.createSecretLink(path, false, Optional.empty(), Optional.empty(), "", false).join();
             owner.deleteSecretLink(deleted.label, PathUtil.get(path), false).join();
 
