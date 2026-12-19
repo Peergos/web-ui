@@ -282,13 +282,40 @@ function displayName(card) {
 	return '(No name)';
 }
 
+// The list is sorted by last name, as it always has been, or by first name, as the user picks
+// and as phones' own contacts offer; this device remembers which.
+let sortBy = 'last';
+try { if (localStorage.getItem('addressbook.sort') == 'first') sortBy = 'first'; } catch (e) {}
+
+function setSort(by) {
+	sortBy = by;
+	try { localStorage.setItem('addressbook.sort', by); } catch (e) {}
+	renderContacts();
+}
+
+// a contact without the name it is sorted by, last or first, is sorted by the other, and one
+// with neither by the name it is shown by
 function sortKey(card) {
 	let n = prop(card, 'N');
 	if (n) {
 		let c = splitStructured(n.value);
-		if (c[0] && c[0].trim()) return (c[0] + ' ' + (c[1] || '')).trim().toLowerCase();
+		let family = (c[0] || '').trim(), given = (c[1] || '').trim();
+		let key = sortBy == 'first' ? given + ' ' + family : family + ' ' + given;
+		if (key.trim()) return key.trim().toLowerCase();
 	}
 	return displayName(card).toLowerCase();
+}
+
+// The letter a contact is listed under, as phones' own contacts group them: an accented letter
+// under its plain one where the device's language has them as one letter (É under E, but
+// Swedish Ö on its own, after Z), and a name that doesn't start with a letter under #.
+const sameLetter = new Intl.Collator(undefined, {sensitivity: 'base'});
+function letterOf(key) {
+	let first = key ? String.fromCodePoint(key.codePointAt(0)).toLocaleUpperCase() : '';
+	if (! /\p{L}/u.test(first))
+		return '#';
+	let plain = first.normalize('NFD')[0];
+	return sameLetter.compare(plain, first) == 0 ? plain : first;
 }
 
 function photoUrl(card) {
@@ -1009,6 +1036,7 @@ const ICONS = {
 	upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19h14"/>',
 	book: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 7.5h6"/>',
 	edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+	check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
 	trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9L17.5 7M10 11v5M14 11v5"/>'
 };
 
@@ -1018,7 +1046,7 @@ function icon(name) {
 	svg.setAttribute('aria-hidden', 'true');
 	svg.setAttribute('class', 'icon');
 	// the markup is this file's own, above
-	svg.innerHTML = ICONS[name];
+	svg.innerHTML = ICONS[name] || '';
 	return svg;
 }
 
@@ -1107,7 +1135,7 @@ function renderBooks() {
 					el('span', {class: 'name', text: b.name}),
 					open && ! loadFailed && ! loading ? el('span', {class: 'count', text: String(cards.length)}) : null
 				]),
-				open ? iconButton('more', 'Rename, export or delete ' + b.name, e => bookMenu(e.currentTarget, false), 'row-menu') : null
+				open ? iconButton('more', 'Sort, export, rename or delete ' + b.name, e => bookMenu(e.currentTarget, false), 'row-menu') : null
 			]));
 		});
 	});
@@ -1161,17 +1189,24 @@ function drawContacts(list) {
 			return;
 		}
 		let query = document.getElementById('search').value.trim();
-		let shown = cards.filter(c => inView(c) && entryMatches(c, query))
-			.sort((a, b) => sortKey(a.card).localeCompare(sortKey(b.card)));
+		// a file of several contacts by its first; those under # after every letter
+		let order = new Map(cards.map(c => {
+			let key = sortKey(c.several ? c.cards[0] : c.card);
+			return [c, {key: key, letter: letterOf(key)}];
+		}));
+		let shown = cards.filter(c => inView(c) && entryMatches(c, query)).sort((a, b) => {
+			let x = order.get(a), y = order.get(b);
+			return (x.letter == '#') - (y.letter == '#') || x.key.localeCompare(y.key);
+		});
 		if (shown.length == 0) {
 			list.appendChild(el('li', {class: 'empty', text: cards.length == 0 ? 'No contacts yet' : 'No matches'}));
 			return;
 		}
 		let letter = null;
 		shown.forEach(c => {
-			let first = (sortKey(c.card)[0] || '#').toUpperCase();
-			if (!/\p{L}/u.test(first)) first = '#';
-			if (first != letter) {
+			let first = order.get(c).letter;
+			// one heading for the letters the sort has as one, such as a hiragana and its katakana
+			if (letter == null || sameLetter.compare(first, letter) != 0) {
 				letter = first;
 				letters.push({letter: letter, heading: list.appendChild(el('li', {class: 'letter', text: letter}))});
 			}
@@ -1471,22 +1506,27 @@ function phoneWidth() {
 	return window.matchMedia('(max-width: 760px)').matches;
 }
 
-// items: {icon, label, action, note, current, danger}, '-' between groups, {heading} over one
+// items: {icon, label, action, note, current, checked, danger}, '-' between groups, {heading}
+// over one; an item with checked is one of a choice, its group named by the heading over it
 function openMenu(anchor, title, items, alignLeft) {
 	closeMenu(false);
 	let sheet = phoneWidth();
 	let list = el('div', {class: 'menu', role: 'menu', 'aria-label': title});
+	let group = list;
 	items.filter(i => i).forEach(i => {
 		if (i == '-') {
+			group = list;
 			list.appendChild(el('div', {class: 'separator', role: 'separator'}));
 		} else if (i.heading) {
 			list.appendChild(el('div', {class: 'menu-heading', role: 'presentation', text: i.heading}));
+			group = list.appendChild(el('div', {class: 'menu', role: 'group', 'aria-label': i.heading}));
 		} else {
-			let b = el('button', {type: 'button', role: 'menuitem', class: 'menu-item' + (i.danger ? ' danger' : ''),
-				'aria-current': i.current ? 'true' : 'false', onclick: () => { closeMenu(false); i.action(); }},
+			let choice = i.checked != null;
+			let b = el('button', {type: 'button', role: choice ? 'menuitemradio' : 'menuitem', class: 'menu-item' + (i.danger ? ' danger' : ''),
+				[choice ? 'aria-checked' : 'aria-current']: String(choice ? i.checked : !! i.current), onclick: () => { closeMenu(false); i.action(); }},
 				[icon(i.icon), el('span', {class: 'name', text: i.label}), i.note ? el('span', {class: 'note', text: i.note}) : null]);
 			b.disabled = ! i.action;
-			list.appendChild(b);
+			group.appendChild(b);
 		}
 	});
 	let panel = el('div', {class: sheet ? 'sheet' : 'popover'}, [sheet ? el('h2', {text: title}) : null, list]);
@@ -1552,6 +1592,10 @@ function bookMenu(anchor, withImport) {
 		withImport ? {icon: 'upload', label: 'Import .vcf', action: chooseImport} : null,
 		{icon: 'download', label: 'Export as .vcf', action: ready && cards.some(c => ! c.unreadable) ? exportBook : null},
 		{icon: 'edit', label: 'Rename', action: renameBook},
+		'-',
+		{heading: 'Sort by'},
+		{icon: sortBy == 'first' ? 'check' : '', label: 'First name', checked: sortBy == 'first', action: () => setSort('first')},
+		{icon: sortBy == 'last' ? 'check' : '', label: 'Last name', checked: sortBy == 'last', action: () => setSort('last')},
 		'-',
 		{icon: 'trash', label: 'Delete address book', danger: true, action: currentBook == DEFAULT_BOOK ? null : deleteBook}
 	]);

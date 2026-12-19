@@ -378,6 +378,7 @@ legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
 .menu-item:disabled .icon, .menu-item.danger:disabled { color: var(--pg-disabled); }
 .menu-item[aria-current="true"] { color: var(--pg-on-ok); background: var(--pg-tint-ok); font-weight: 600; }
 .menu-item[aria-current="true"] .icon, .menu-item[aria-current="true"] .note { color: inherit; }
+.menu-item[aria-checked="true"] .icon { color: var(--pg-on-ok); }
 .separator { height: 1px; margin: 6px 4px; background: var(--border-color); }
 .menu-heading { padding: 8px 12px 4px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--pg-muted); }
 

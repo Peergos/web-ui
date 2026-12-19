@@ -368,6 +368,32 @@ public class AddressBookCardTest {
                 d.setWindowRect(390, 900);
                 waitInFrame(d, "the letters back", "return document.getElementById('azIndex').offsetHeight > 0 ? true : null");
                 System.out.println("  ok   on a phone the letters are those the list has (" + index + "), one takes the list to its contacts, and they are left out where they don't fit");
+
+                // sorted as phones' own contacts are: by last name, or by first name as picked in the
+                // book's menu; a file of several by its first contact, an accented letter under its
+                // plain one, and a name that doesn't start with a letter last, under #
+                AddressBookSafetyTest.elsewhere(d, "window.__addressBook.writeContactCard('default', 'sort-1.vcf', 'BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:sort-1\\r\\nFN:Bob \\u00C9gal\\r\\nN:\\u00C9gal;Bob;;;\\r\\nEND:VCARD\\r\\n').then(() => window.__addressBook.writeContactCard('default', 'sort-2.vcf', 'BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:sort-2\\r\\nFN:Cy Earl\\r\\nN:Earl;Cy;;;\\r\\nEND:VCARD\\r\\n')).then(() => window.__addressBook.writeContactCard('default', 'sort-3.vcf', 'BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:sort-3\\r\\nFN:42 Club\\r\\nORG:42 Club\\r\\nEND:VCARD\\r\\n')).then(() => window.__addressBook.writeContactCard('default', 'sort-4.vcf', 'BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:sort-4\\r\\nFN:Al Zane\\r\\nN:Zane;Al;;;\\r\\nEND:VCARD\\r\\nBEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:sort-5\\r\\nFN:Kai Berg\\r\\nN:Berg;Kai;;;\\r\\nEND:VCARD\\r\\n'))");
+                inFrame(d, "openBook('default'); return 1;");
+                waitInFrame(d, "the added contacts", "return document.querySelectorAll('#contacts li.card').length == arguments[0] ? true : null", total + 4);
+                String grouped = "const g = l => { const h = [...document.querySelectorAll('#contacts li.letter')].find(x => x.textContent == l), out = [];"
+                        + " for (let n = h && h.nextElementSibling; n && n.classList.contains('card'); n = n.nextElementSibling) out.push(n.querySelector('.names div').textContent);"
+                        + " return out.join(','); };"
+                        + " const got = [...document.getElementById('azIndex').children].map(s => s.textContent).join('') + ' ' + arguments[0].map(g).join(' ');"
+                        + " return got == arguments[1] ? 'same' : got";
+                Object byLast = inFrame(d, grouped, List.of("E", "Z", "#"), "BCEGHJKLMNOPQRSTUVWYZ# Cy Earl,Bob \u00C9gal,Dana Example Al Zane and 1 more,Zina Zoss 42 Club");
+                if (! "same".equals(byLast))
+                    throw new AssertionError("By last name, with # last and an accented letter under its plain one: " + byLast);
+                Object choice = inFrame(d, "document.getElementById('bookMenuButton').click();"
+                        + " const g = document.querySelector('.menu [role=group][aria-label=\"Sort by\"]');"
+                        + " return g ? [...g.querySelectorAll('[role=menuitemradio]')].map(b => b.textContent.trim() + ' ' + b.getAttribute('aria-checked')).join('|') : null");
+                if (! "First name false|Last name true".equals(choice))
+                    throw new AssertionError("The book's menu should offer the sort as a choice, last name picked: " + choice);
+                inFrame(d, AddressBookTest.item("First name") + " return 1;");
+                Object byFirst = inFrame(d, grouped, List.of("A", "B", "C", "#"), "ABCDEFGHJKLMNOQRTUVWYZ# Al Zane and 1 more Bina Boss,Bob \u00C9gal Cina Coss,Cy Earl 42 Club");
+                Object kept = inFrame(d, "return localStorage.getItem('addressbook.sort')");
+                if (! "same".equals(byFirst) || ! "first".equals(kept))
+                    throw new AssertionError("By first name, and remembered: " + byFirst + ", " + kept);
+                System.out.println("  ok   sorted by last name or, as picked, by first, with # last and an accented letter under its plain one");
             }
         } finally {
             if (own != null)
