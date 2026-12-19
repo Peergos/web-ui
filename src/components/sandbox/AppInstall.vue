@@ -256,6 +256,9 @@ module.exports = {
                                 }
                             );
                         }
+                    }).exceptionally(t => {
+                        that.showSpinner = false;
+                        that.showError(t.getMessage ? t.getMessage() : "" + t);
                     });
                 } else {
                     if (this.isTemplateApp) {
@@ -264,6 +267,9 @@ module.exports = {
                         that.installApp();
                     }
                 }
+            }).exceptionally(t => {
+                that.showSpinner = false;
+                that.showError(t.getMessage ? t.getMessage() : "" + t);
             });
         },
         uuid() {
@@ -303,25 +309,28 @@ module.exports = {
                 let iconFile = this.archiveReader == null ?
                     this.context.getByPath(this.installAppFromFolder + '/assets/' + this.appProperties.appIcon).thenApply(iconFileOpt => iconFileOpt.ref) :
                     peergos.shared.util.Futures.of(this.archiveFile('assets/' + this.appProperties.appIcon));
-                iconFile.thenApply(file => {
+                iconFile.thenCompose(file => {
                     if (file != null) {
                         let fileProps = file.getFileProperties();
                         var low = fileProps.sizeLow();
                         if (low < 0) low = low + Math.pow(2, 32);
                         let size = low + (fileProps.sizeHigh() * Math.pow(2, 32));
-                        file.getInputStream(that.context.network, that.context.crypto, fileProps.sizeHigh(), fileProps.sizeLow(), (progress) => {}).thenApply(reader => {
+                        return file.getInputStream(that.context.network, that.context.crypto, fileProps.sizeHigh(), fileProps.sizeLow(), (progress) => {}).thenCompose(reader => {
                             let data = convertToByteArray(new Int8Array(size));
-                            reader.readIntoArray(data, 0, data.length).thenApply(read => {
+                            return reader.readIntoArray(data, 0, data.length).thenApply(read => {
                                 var str = "";
                                 for (let i = 0; i < data.length; i++) {
                                     str = str + String.fromCharCode(data[i] & 0xff);
                                 }
                                 that.appIconBase64Image = "data:image/png;base64," + window.btoa(str);
-                                that.showSpinner = false;
-                                that.showPrompt = true;
                             });
                         });
                     }
+                    return peergos.shared.util.Futures.of(null);
+                }).exceptionally(t => console.log(t)).thenApply(done => {
+                    // the name is asked for even when there is no icon to show
+                    that.showSpinner = false;
+                    that.showPrompt = true;
                 });
             }
         },

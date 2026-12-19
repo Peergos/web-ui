@@ -712,8 +712,13 @@ module.exports = {
 		getHostDirTree(prefix) {
 			let future = peergos.shared.util.Futures.incomplete();
 			prefix = prefix != null ? encodeURIComponent(prefix) : "%2F";
+			let that = this;
 			this.localPost("/peergos/v0/sync/get-host-paths?prefix=" + prefix).then(function(result, err) {
 				future.complete(result);
+			}, function(err) {
+				// no folders, so the picker and its spinner don't wait for ever
+				that.$toast.error(that.errText(err), {});
+				future.complete([]);
 			});
 			return future;
 		},
@@ -943,6 +948,12 @@ module.exports = {
 			let that = this;
 			this.showSpinner = true;
 			this.getHostDirTree().thenApply(hostFolders => {
+				// none could be read, as the error already said
+				if (hostFolders.length == 0) {
+					that.showSpinner = false;
+					future.complete(null);
+					return;
+				}
 				let sortedHostFolders = hostFolders.sort((a, b) => a.localeCompare(b, 'en', { 'sensitivity': 'base' }));
 				let final = { result: [] };
 				for (const path of sortedHostFolders) {

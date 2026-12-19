@@ -53,6 +53,8 @@
 						class="table__menu"
 						icon="dot-menu"
 						aria-label="menu"
+						aria-haspopup="menu"
+						:aria-expanded="file === menuTarget ? 'true' : 'false'"
 						@click.stop="showMenu($event, file)"
 					/>
 				</td>

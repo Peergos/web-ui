@@ -68,6 +68,7 @@ public class Suite {
             // table's headings set it, and both views must follow whichever did.
             t("sorting a listing from either view", () -> GridSortTest.run(args1));
             t("a file's menu in the last row opens without moving the page", () -> DriveMenuScrollTest.run(args1));
+            t("a file's menu from the keyboard", () -> DriveMenuKeyboardTest.run(args1));
             t("Properties counts with its dialog open, and a folder that can't be read ends a count", () -> FolderSizeTest.run(args1));
             t("video and music thumbnails wear a mark, in the drive and the feed", () -> MediaMarkTest.run(args1));
             t("a long path trail opens out", () -> PathExpandTest.run(args1));
@@ -109,6 +110,7 @@ public class Suite {
             t("calendar repeat and reminder", () -> CalendarRepeatTest.run(args1));
             t("a series cut short keeps the parts of its rule the form can't show", () -> CalendarShortenedRuleTest.run(args1));
             t("calendar task", () -> CalendarTaskTest.run(args1));
+            t("the Agenda opens at today, with today's pill clear of its date and a task's tick readable", () -> CalendarAgendaTest.run(args1));
             t("calendar search lists what is to come first, with the year where it isn't this one", () -> CalendarSearchOrderTest.run(args1));
             t("the calendar on a screen as short as a phone on its side", () -> CalendarShortScreenTest.run(args1));
             t("the calendar opens on the view it was last left on", () -> CalendarRememberViewTest.run(args1));

@@ -12,8 +12,8 @@
 			</MultiFactorAuth>
 			<FormPassword v-model="existing" :placeholder="translate('PASSWORD.EXISTING')"/>
 			<button type="button" class="pg-btn pg-btn--primary generate-password" @click="generatePassword()">{{ translate("PASSWORD.GENERATE") }}</button>
-			<FormPassword v-model="password" :placeholder="translate('PASSWORD.NEW')" :passwordIsVisible="showPasswords" firstOfTwo />
-			<FormPassword v-model="password2" :placeholder="translate('PASSWORD.REENTER')" :passwordIsVisible="showPasswords"/>
+			<FormPassword v-model="password" :placeholder="translate('PASSWORD.NEW')" :passwordIsVisible="showPasswords" autocomplete="new-password" firstOfTwo />
+			<FormPassword v-model="password2" :placeholder="translate('PASSWORD.REENTER')" :passwordIsVisible="showPasswords" autocomplete="new-password"/>
 		</template>
 		<template #footer>
 			<button type="button" class="pg-btn pg-btn--primary" @click="updatePassword()">{{ translate("PASSWORD.CHANGE") }}</button>

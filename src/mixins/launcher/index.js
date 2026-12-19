@@ -21,7 +21,7 @@ module.exports = {
                         future.complete(map);
                     }).exceptionally(function(throwable) {//File not found
                         that.showSpinner = false;
-                        if (throwable.detailMessage.startsWith("File not found")) {
+                        if (String(throwable.detailMessage).startsWith("File not found")) {
                             future.complete(new Map());
                         } else {
                             console.log('Unable to load file: ' + filename);
@@ -29,7 +29,7 @@ module.exports = {
                         }
                     });
                 }
-            });
+            }).exceptionally(t => future.completeExceptionally(t));
             return future;
         },
         updateJsonMapFile: function(launcherApp, filename, map) {

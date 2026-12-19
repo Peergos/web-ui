@@ -285,6 +285,9 @@ module.exports = {
                 };
                 that.showSpinner = false;
                 that.processProfileUpdate();
+            }).exceptionally(function(throwable) {
+                that.showMessage(true, that.translate("PROFILE.ERROR.UNEXPECTED"), throwable.getMessage());
+                that.showSpinner = false;
             });
         },
         share: function(field, fieldName) {

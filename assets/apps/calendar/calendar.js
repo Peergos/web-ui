@@ -2245,16 +2245,21 @@ function jumpToSearchResult(ev, jumpDate) {
 
 // On a short screen most of Month is below the column's fold, and details the app opens itself -
 // from a search, a link or a reminder - are placed by their entry, so it is brought into view.
-// The other views scroll inside themselves. A day's "+N" list closes first, as a tap beside it
-// would: a scroll of the column closes it, and the click that does would close the details too.
+// The other views scroll inside themselves as well, the Agenda anywhere in its week and the Week
+// and Day views from the morning, so it is brought into view there first, and the Agenda is not
+// placed again under the details. A day's "+N" list closes first, as a tap beside it would: a
+// scroll of the column closes it, and the click that does would close the details too.
 function bringIntoColumn(el) {
     let list = document.querySelector('.pg-more-list:not([hidden])');
     if (list && !list.contains(el)) closeMoreList();
-    if (calendar.view.type !== 'dayGridMonth') return;
-    let column = document.getElementById('main-column');
-    let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
-    if (box.top < view.top || box.bottom > view.bottom)
-        column.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+    agendaPlace = null;
+    [calendar.view.type === 'dayGridMonth' ? null : scrollerOf(el), document.getElementById('main-column')]
+        .forEach(function (column) {
+            if (!column) return;
+            let box = el.getBoundingClientRect(), view = column.getBoundingClientRect();
+            if (box.top < view.top || box.bottom > view.bottom)
+                column.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+        });
 }
 
 // Opens the occurrence nearest the date asked for, on the chip the grid drew for it. Says
@@ -4517,8 +4522,45 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // into view has to be fetched before its events can appear.
         requestMonthsIfMissing(arg.start, arg.end);
         makeTitleGotoDate(arg.view.title);
+        let now = new Date();
+        agendaPlace = arg.view.type !== 'listWeek' ? null
+            : (arg.start <= now && now < arg.end ? 'today' : 'start');
+        requestAnimationFrame(placeAgenda);
     }
 });
+
+// The Agenda opens at today, as a phone's calendar does, rather than at the
+// start of its week, where today can be days of entries down; another week
+// opens at its start, not as far down as the last one was scrolled. Entries
+// come after their range, so the list is placed again when a load finishes,
+// until it is touched or the app opens an entry's details on it.
+let agendaPlace = null;
+['pointerdown', 'wheel', 'keydown'].forEach(function (type) {
+    calendarEl.addEventListener(type, function () { agendaPlace = null; }, { passive: true });
+});
+
+function placeAgenda() {
+    let list = calendar.view.type === 'listWeek' && agendaPlace
+        && scrollerOf(calendarEl.querySelector('[role="listitem"]'));
+    if (!list) return;
+    let today = toDateInputValue(new Date());
+    // a day with nothing on it has no heading, so the next one that has stands in for it, and
+    // with none after today the list ends at the day nearest it; the first day stays at the very
+    // top, above its margin, where a pull to refresh starts
+    let day = agendaPlace === 'today' && Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'))
+        .find(function (el) { return el.dataset.date >= today; });
+    list.scrollTop = agendaPlace === 'start' || (day && !day.parentElement.previousElementSibling) ? 0
+        : !day ? list.scrollHeight
+        : list.scrollTop + day.parentElement.getBoundingClientRect().top - list.getBoundingClientRect().top;
+}
+
+// What an element of the view scrolls in, if anything does.
+function scrollerOf(el) {
+    for (el = el && el.parentElement; el && el !== calendarEl; el = el.parentElement) {
+        if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+    }
+    return null;
+}
 
 // The phone's bar holds about half of the toolbar's title, so a range of days
 // is written short there, as the lists write a date: short months, and the
@@ -5697,6 +5739,7 @@ function setPendingLoadBuckets(count) {
     loadProgressEl.dataset.pending = pendingLoadBuckets;
     showLoadProgress(pendingLoadBuckets > 0);
     if (pendingLoadBuckets > 0) return;
+    requestAnimationFrame(placeAgenda);
     let opened = pendingLoadImport;
     pendingLoadImport = null;
     if (opened) importFiles([{ name: opened.name, read: function () { return Promise.resolve(opened.text); } }]);
@@ -5762,6 +5805,7 @@ function handleHostLoadAdditional(data) {
     applyCalendarVisibility();
     resolvePendingSearchJump();
     noteLoadBucket(data);
+    requestAnimationFrame(placeAgenda);
     // No removeSpinner: the host raises none for a month fetch, and these
     // replies arrive in any order (a year view asks for twelve at once), so
     // clearing here would lift a spinner raised by a save or a share.
