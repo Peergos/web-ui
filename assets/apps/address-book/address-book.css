@@ -233,7 +233,8 @@ aside, #list { display: flex; flex-direction: column; min-height: 0; border-righ
 }
 .avatar.big { width: 72px; height: 72px; font-size: 27px; }
 
-#detail { position: relative; min-height: 0; overflow-y: auto; }
+/* a field reached with Tab scrolls clear of the sticky bar, not under it */
+#detail { position: relative; min-height: 0; overflow-y: auto; scroll-padding-top: 72px; }
 .detail-bar, .edit-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; background: var(--bg); }
 .detail-bar { padding: 10px 16px 6px; }
 .spacer { flex: 1; }
@@ -337,7 +338,7 @@ legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
 .chips-box:focus-within { border-color: var(--green-500); box-shadow: 0 0 0 3px var(--pg-tint-ok); }
 .chips-box .chips { flex: 1; min-width: 0; align-items: center; }
 .chips-box .chip { background: var(--bg); }
-.chip .icon-button { width: 20px; height: 20px; min-height: 20px; margin-right: -5px; border-radius: 50%; }
+.chip .icon-button { width: 24px; height: 24px; min-height: 24px; margin: -1px -8px -1px 0; border-radius: 50%; }
 .chip .icon-button .icon { width: 12px; height: 12px; }
 .chip-input { flex: 1 1 120px; width: 120px; min-width: 0; min-height: 26px; padding: 0 4px; background: none; border: none; }
 .chip-input:focus { box-shadow: none; }
@@ -485,6 +486,9 @@ legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
 	.edit-bar h1 { padding-left: 4px; font-size: 18px; }
 	.edit-bar .cancel, .unsaved { display: none; }
 	.edit-body { padding: 16px 16px 40px; }
+	/* a label's remove button big enough for a finger, on a chip as tall as Android's own */
+	.chips-box .chip { min-height: 32px; border-radius: 16px; }
+	.chip .icon-button { width: 32px; height: 32px; min-height: 32px; margin-right: -9px; }
 	.pair { grid-template-columns: minmax(0, 1fr); }
 	/* the value keeps the width, and its kind goes under it, as Google's Contacts form has it */
 	.item { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "value remove" "kind ."; gap: 6px 4px; }

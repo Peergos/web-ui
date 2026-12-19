@@ -190,6 +190,26 @@ public class AddressBookCardTest {
                     throw new AssertionError("The website should be named, then opened in a tab of its own, and nothing else opened while asking: " + site);
                 System.out.println("  ok   Call, Email and Website are opened by Peergos (" + called.toString().trim() + ", " + mailed.toString().trim() + ", the website once asked)");
 
+                // a number goes as a dialler takes it, made in the frame as Call makes it: an extension after a
+                // pause, a (0) after the country code and a note after the number left out; Peergos escapes its #,
+                // as it would otherwise end the address, and so does the frame's link
+                WebDriver.sleep(2100);
+                inFrame(d, "openOutside('tel', dialString('*31# 0123')); return 1;");
+                d.waitForScript("the code to be dialled", "window.__links.length > 3", 10_000);
+                WebDriver.sleep(2100);
+                inFrame(d, "openOutside('tel', dialString('+1 555 0100 ext. 12')); return 1;");
+                d.waitForScript("the extension to be dialled", "window.__links.length > 4", 10_000);
+                WebDriver.sleep(2100);
+                inFrame(d, "openOutside('tel', dialString('+44 (0)20 7946 0958 (office)')); return 1;");
+                d.waitForScript("the number from abroad to be dialled", "window.__links.length > 5", 10_000);
+                Object dialled = d.script("return window.__links.slice(3).join('|')") + " " + inFrame(d, "return [outsideLink('tel', '*31# 0123').getAttribute('href'),"
+                        + " dialString('+1 555 0100 x12'), dialString('Fax 555 0123'), dialString('555-1234 or 555-9999'), dialString('555-1234 (ext 12)'),"
+                        + " dialString('555 0100, ext 12'), dialString('+1-555-555-5555;ext=5555'), dialString('+49-(0)30-123456')].join(' ')");
+                if (! ("tel:*31%230123" + tab + "|tel:+15550100,12" + tab + "|tel:+442079460958" + tab
+                        + " tel:*31%230123 +15550100,12 5550123 5551234 5551234,12 5550100,12 +15555555555,5555 +4930123456").equals(dialled))
+                    throw new AssertionError("A # should be escaped, an extension follow a pause, and a (0) or a note be left out: '" + dialled + "'");
+                System.out.println("  ok   a number's # is escaped, an extension follows a pause, and a (0) after the country code or a note after the number is left out");
+
                 // the card and the book exported as stored, under their names
                 inFrame(d, AddressBookTest.CONTACT_MENU + AddressBookTest.item("Export as .vcf") + " return 1;");
                 d.waitForScript("the card to be saved", "window.__saved.length > 0", 10_000);
@@ -407,6 +427,22 @@ public class AddressBookCardTest {
                     throw new AssertionError("Search should look in every field, accents and a number's spacing aside: " + found);
                 System.out.println("  ok   search looks in every field, with or without accents, and a number however it is spaced");
 
+                // a contact made while a label is picked has it, so it is listed there
+                inFrame(d, "pickLabel('Work'); newContact(); return 1;");
+                waitInFrame(d, "the new contact's form", "return document.querySelector('#detail [name=given]') ? true : null");
+                Object newLabels = inFrame(d, "return [...document.querySelectorAll('#detail .chips .chip')].map(c => c.textContent.trim()).join(',')");
+                // an Enter or a comma that ends composing a character, in Japanese say, saves nothing and adds no label;
+                // Safari sends that Enter with isComposing false and keyCode 229
+                Object composed = inFrame(d, "const key = (k, composing) => { const e = new KeyboardEvent('keydown', {key: k, isComposing: composing, bubbles: true, cancelable: true});"
+                        + " if (! composing) Object.defineProperty(e, 'keyCode', {get: () => 229}); return e; };"
+                        + " const n = document.querySelector('#detail [name=given]'), l = document.querySelector('#detail .chip-input'); l.value = 'Fam';"
+                        + " const events = [[n, key('Enter', true)], [n, key('Enter', false)], [l, key('Enter', false)], [l, key(',', true)]];"
+                        + " events.forEach(([t, e]) => t.dispatchEvent(e)); l.value = '';"
+                        + " return events.map(([t, e]) => e.defaultPrevented).join(',') + ' ' + document.querySelectorAll('#detail .chips .chip').length");
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Cancel').click(); pickLabel(null); return 1;");
+                if (! "Work".equals(newLabels) || ! "false,false,false,false 1".equals(composed))
+                    throw new AssertionError("A new contact should have the label picked, and a key that ends composing a character should do nothing: " + newLabels + " / " + composed);
+                System.out.println("  ok   a new contact made under a label has it, and a key that ends composing a character saves nothing");
             }
         } finally {
             if (own != null)

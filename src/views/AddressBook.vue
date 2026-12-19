@@ -280,19 +280,26 @@ module.exports = {
 		},
 		// The frame's sandbox opens neither another app nor a window, so a contact's number, email
 		// address or website is opened from here, built here from the value: a number as only the
-		// characters a dialler takes (RFC 3966), an address with nothing after it, and a website,
-		// http or https, once the user has read where it goes, as Calendar's links are. A mail or
-		// phone link asks for a tab of its own where a web page can be the handler, for the reason
-		// Calendar's mail drafts do. A question on screen is the one being answered, and a second
-		// tap within two seconds is not a second call or draft.
+		// characters a dialler takes, RFC 3966's and the pause and wait of Android's and Apple's
+		// diallers, its # escaped, an address with nothing after it, and a website, http or https,
+		// once the user has read where it goes, as Calendar's links are. A mail or phone link asks
+		// for a tab of its own where a web page can be the handler, for the reason Calendar's mail
+		// drafts do. A question on screen is the one being answered, and a second tap within two
+		// seconds is not a second call or draft.
 		async openLink(kind, value) {
 			if (typeof value != 'string' || this.showConfirm || Date.now() - this.lastOpened < 2000)
 				return;
-			let link = document.createElement('a');
 			if (kind == 'tel' || kind == 'mailto') {
-				let target = kind == 'tel' ? value.replace(/[^0-9+*#,;]/g, '') : encodeURIComponent(value.trim()).replace(/%40/g, '@');
+				let target;
+				try {
+					target = kind == 'tel' ? value.replace(/[^0-9+*#,;]/g, '').replace(/#/g, '%23')
+						: encodeURIComponent(value.trim()).replace(/%40/g, '@');
+				} catch (e) {
+					return;
+				}
 				if (target == '')
 					return;
+				let link = document.createElement('a');
 				link.href = kind + ':' + target;
 				if (typeof navigator.registerProtocolHandler === 'function') {
 					link.target = '_blank';

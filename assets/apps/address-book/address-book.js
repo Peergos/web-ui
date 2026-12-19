@@ -647,6 +647,7 @@ function sameCard(a, b) {
 async function openBook(id) {
 	if (unsavedForm() && ! await discard())
 		return;
+	closeMenu(false);
 	let token = ++loadToken;
 	paneVersion++;
 	currentBook = id;
@@ -1098,6 +1099,13 @@ function iconButton(iconName, label, onclick, cls) {
 	return el('button', {type: 'button', class: 'icon-button' + (cls ? ' ' + cls : ''), 'aria-label': label, title: label, onclick: onclick}, [icon(iconName)]);
 }
 
+function menuButton(label, onclick, cls) {
+	let b = iconButton('more', label, onclick, cls);
+	b.setAttribute('aria-haspopup', 'menu');
+	b.setAttribute('aria-expanded', 'false');
+	return b;
+}
+
 function avatar(card, big) {
 	let url = photoUrl(card);
 	if (url)
@@ -1162,7 +1170,7 @@ function renderBooks() {
 					el('span', {class: 'name', text: b.name}),
 					open && ! loadFailed && ! loading ? el('span', {class: 'count', text: String(cards.length)}) : null
 				]),
-				open ? iconButton('more', 'Sort, export, rename or delete ' + b.name, e => bookMenu(e.currentTarget, false), 'row-menu') : null
+				open ? menuButton('Sort, export, rename or delete ' + b.name, e => bookMenu(e.currentTarget, false), 'row-menu') : null
 			]));
 		});
 	});
@@ -1364,7 +1372,7 @@ function renderDetail() {
 	let sub = [form.title, form.org != name ? form.org : ''].filter(x => x.trim()).join(' · ');
 	pane.appendChild(detailBar([
 		button('Edit', 'edit', {class: 'primary', onclick: () => { paneVersion++; renderForm(entry); }}),
-		iconButton('more', 'Export, move or delete', e => contactMenu(e.currentTarget, entry))
+		menuButton('Export, move or delete', e => contactMenu(e.currentTarget, entry))
 	]));
 	pane.appendChild(el('div', {class: 'detail'}, [
 		el('div', {class: 'detail-head'}, [
@@ -1388,9 +1396,9 @@ function quickActions(form, entry) {
 		return b;
 	};
 	return el('div', {class: 'quick-actions'}, [
-		quick('phone', 'Call', tel, () => openOutside('tel', tel.value)),
+		quick('phone', 'Call', tel, () => openOutside('tel', dialString(tel.value))),
 		quick('mail', 'Email', mail, () => openOutside('mailto', mail.value)),
-		site ? quick('globe', 'Website', true, () => openOutside('web', site.value)) : null,
+		site ? quick('globe', 'Website', true, () => openOutside('web', webAddress(site.value))) : null,
 		quick('copy', 'Copy', true, () => copyContact(entry), 'Copy contact as text')
 	]);
 }
@@ -1449,10 +1457,10 @@ function fieldRows(form) {
 	return rows;
 }
 
-// an address on the web, which is all a website is opened as
+// an address on the web, which is all a website is opened as; Apple's contacts write its : as \:
 function webAddress(value) {
 	try {
-		let url = new URL(value.trim());
+		let url = new URL(value.trim().replace(/\\:/g, ':'));
 		return url.protocol == 'http:' || url.protocol == 'https:' ? url.href : null;
 	} catch (e) {
 		return null;
@@ -1463,8 +1471,20 @@ function webAddress(value) {
 // nor a window, so Peergos opens it, from the value itself: the link's address is there for
 // what a browser shows of a link, and is never followed from here.
 function outsideLink(kind, value) {
-	let href = kind == 'tel' ? 'tel:' + value.replace(/[^0-9+*#,;]/g, '') : kind == 'mailto' ? 'mailto:' + value.trim() : webAddress(value);
-	return el('a', {class: 'value-link', href: href, text: value, onclick: e => { e.preventDefault(); openOutside(kind, value); }});
+	let target = kind == 'web' ? webAddress(value) : kind == 'tel' ? dialString(value) : value;
+	// a # escaped, as it would otherwise start the link's fragment; Peergos escapes it as well
+	let href = kind == 'tel' ? 'tel:' + target.replace(/#/g, '%23') : kind == 'mailto' ? 'mailto:' + value.trim() : target;
+	return el('a', {class: 'value-link', href: href, text: value, onclick: e => { e.preventDefault(); openOutside(kind, target); }});
+}
+
+// A number as a dialler takes it: the digits, +, * and # of a tel: link (RFC 3966), and the pause
+// (,) and wait (;) of Android's and Apple's diallers, which RFC 3966 doesn't have. A trunk prefix
+// written (0) after the country code is left out, as it isn't dialled from abroad (ITU-T E.123); an
+// extension, "ext. 12", "(ext 12)", "x12" or RFC 3966's ";ext=12", follows a pause; and a note
+// after the number, "or 555 0199", is left out.
+function dialString(value) {
+	return value.replace(/^\s*\(?(\+\d{1,3})\)?[\s./\u2010-\u2015-]*\(0\)/, '$1').replace(/(\d)[\s(,;]*(?:extension|ext\.?|x)[\s.:=]*(?=\d)/gi, '$1,')
+		.replace(/^(\D*\d[^\p{L}]*)\p{L}.*/su, '$1').replace(/[^0-9+*#,;]/g, '').replace(/[,;]+$/, '');
 }
 
 function openOutside(kind, value) {
@@ -1474,6 +1494,7 @@ function openOutside(kind, value) {
 // execCommand on a textarea of its own first: the asynchronous clipboard needs Peergos to let
 // this frame write to it, which a server from before it did is without
 function copyText(value) {
+	let focused = document.activeElement;
 	let area = el('textarea', {readonly: '', class: 'offscreen'});
 	area.value = value;
 	document.body.appendChild(area);
@@ -1481,6 +1502,8 @@ function copyText(value) {
 	let copied = false;
 	try { copied = document.execCommand('copy'); } catch (e) {}
 	area.remove();
+	if (focused && focused.isConnected)
+		focused.focus();
 	if (copied || ! navigator.clipboard)
 		return Promise.resolve(copied);
 	return navigator.clipboard.writeText(value).then(() => true, () => false);
@@ -1528,7 +1551,7 @@ function exportText(name, vcard) {
 
 function exportBook() {
 	let book = books.find(b => b.id == currentBook);
-	let texts = cards.filter(c => ! c.unreadable).map(c => c.text.replace(/\s*$/, '\r\n'));
+	let texts = cards.filter(c => ! c.unreadable).map(c => c.text.replace(/^\uFEFF/, '').replace(/\s*$/, '\r\n'));
 	exportText(book ? book.name : currentBook, texts.join(''));
 }
 
@@ -1560,7 +1583,7 @@ function openMenu(anchor, title, items, alignLeft) {
 		} else {
 			let choice = i.checked != null;
 			let b = el('button', {type: 'button', role: choice ? 'menuitemradio' : 'menuitem', class: 'menu-item' + (i.danger ? ' danger' : ''),
-				[choice ? 'aria-checked' : 'aria-current']: String(choice ? i.checked : !! i.current), onclick: () => { closeMenu(false); i.action(); }},
+				[choice ? 'aria-checked' : 'aria-current']: String(choice ? i.checked : !! i.current), onclick: () => { closeMenu(true); i.action(); }},
 				[icon(i.icon), el('span', {class: 'name', text: i.label}), i.note ? el('span', {class: 'note', text: i.note}) : null]);
 			b.disabled = ! i.action;
 			group.appendChild(b);
@@ -1574,7 +1597,7 @@ function openMenu(anchor, title, items, alignLeft) {
 	};
 	panel.onkeydown = e => menuKey(e, list);
 	document.body.appendChild(layer);
-	menu = {layer: layer, anchor: anchor};
+	menu = {layer: layer, anchor: anchor, sheet: sheet};
 	anchor.setAttribute('aria-expanded', 'true');
 	if (! sheet) {
 		// below the button, and above it where there is no room below; inside the window
@@ -1711,7 +1734,7 @@ function renderForm(entry) {
 	let pane = document.getElementById('detail');
 	pane.innerHTML = '';
 	let form = entry ? cardToForm(entry.card) : {family: '', given: '', prefix: '', suffix: '', nick: '', org: '', title: '', bday: '', bdayRaw: '', note: '',
-		tels: [{kind: 'cell', value: ''}], emails: [{kind: 'home', value: ''}], adrs: [], urls: [], cats: []};
+		tels: [{kind: 'cell', value: ''}], emails: [{kind: 'home', value: ''}], adrs: [], urls: [], cats: currentLabel != null ? [currentLabel] : []};
 	// what the form holds, less rows left blank: adding one and typing nothing in it changes nothing
 	let snapshot = () => JSON.stringify(form, (k, v) => k == 'orig' ? undefined : Array.isArray(v)
 		? v.filter(x => typeof x != 'object' || Object.keys(x).some(f => f != 'kind' && f != 'orig' && String(x[f]).trim())) : v);
@@ -1875,7 +1898,7 @@ function renderForm(entry) {
 		};
 		// a label picked from the suggestions is added as it is picked
 		labelInput.oninput = e => {
-			if (e.inputType == 'insertReplacementText' || e.inputType == null) {
+			if ((e.inputType == 'insertReplacementText' || e.inputType == null) && Array.from(suggestions.options).some(o => o.value == labelInput.value)) {
 				commit();
 				labelInput.focus();
 			}
@@ -1902,10 +1925,8 @@ function renderForm(entry) {
 		e.preventDefault();
 		if (save.disabled)
 			return;
-		if (labelInput) {
-			labelInput.onblur = null;
+		if (labelInput)
 			commitLabel();
-		}
 		let empty = !form.given.trim() && !form.family.trim() && !form.org.trim()
 			&& !form.tels.some(t => t.value.trim()) && !form.emails.some(m => m.value.trim());
 		if (empty) {
@@ -1937,6 +1958,8 @@ function renderForm(entry) {
 window.addEventListener('resize', () => {
 	document.querySelectorAll('#detail textarea.wrapping').forEach(fitHeight);
 	fitIndex();
+	if (menu != null && menu.sheet != phoneWidth())
+		closeMenu(false);
 });
 
 let statusTimer = null;
