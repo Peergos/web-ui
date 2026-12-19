@@ -269,17 +269,32 @@ public class AddressBookTest {
                     throw new AssertionError("Clearing the search should show everyone: " + everyone);
                 System.out.println("  ok   search narrows the list by name or phone, and clearing it shows everyone");
 
-                // Cancel leaves a contact as it was
+                // Cancel asks before it drops what was typed; No keeps the form, Yes leaves the contact as it was
                 String carol = stored(api, data + "default").stream().filter(c -> c.contains("UID:carol-1")).findFirst().orElseThrow();
                 inFrame(d, "selectContact('carol-1.vcf'); [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
                 waitInFrame(d, "the edit form", "return document.querySelector('#detail [name=given]') ? true : null");
-                inFrame(d, "const i = document.querySelector('#detail [name=given]'); i.value = 'Changed'; i.dispatchEvent(new Event('input'));"
-                        + " [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
+                String cancelForm = "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;";
+                inFrame(d, "const i = document.querySelector('#detail [name=given]'); i.value = 'Changed'; i.dispatchEvent(new Event('input')); " + cancelForm);
+                AddressBookSafetyTest.answer(d, "Discard your changes?", "No");
+                WebDriver.sleep(500);
+                if (! Boolean.TRUE.equals(inFrame(d, "const i = document.querySelector('#detail [name=given]'); return !! i && i.value === 'Changed'")))
+                    throw new AssertionError("No should keep the form with what was typed in it");
+                inFrame(d, cancelForm);
+                AddressBookSafetyTest.answer(d, "Discard your changes?", "Yes");
                 waitInFrame(d, "the contact's page again", "const h = document.querySelector('#detail h1'); return h && h.textContent === 'Carol Current' ? true : null");
                 WebDriver.sleep(1500);
                 if (! stored(api, data + "default").contains(carol))
                     throw new AssertionError("Cancel should leave the contact as it was: " + stored(api, data + "default"));
-                System.out.println("  ok   Cancel leaves a contact as it was");
+                // a form nothing was typed in, or only a row added and left blank, closes without asking
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
+                waitInFrame(d, "the edit form", "return document.querySelector('#detail [name=given]') ? true : null");
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Add phone').click(); return 1;");
+                Object unsaved = inFrame(d, "return document.querySelector('#detail .unsaved').hidden");
+                inFrame(d, cancelForm);
+                waitInFrame(d, "the contact's page, with no question", "const h = document.querySelector('#detail h1'); return h && h.textContent === 'Carol Current' ? true : null");
+                if (! Boolean.TRUE.equals(unsaved) || Boolean.TRUE.equals(d.script("return !! document.querySelector('.pg-dialog')")))
+                    throw new AssertionError("A blank row added should not count as a change");
+                System.out.println("  ok   Cancel asks before dropping what was typed, and leaves the contact as it was");
 
                 // on a phone, as narrow as many Android ones: a contact on its own page with Back, and the
                 // address books in a menu

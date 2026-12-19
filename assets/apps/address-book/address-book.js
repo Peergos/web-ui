@@ -645,6 +645,8 @@ function sameCard(a, b) {
 // ------------------------------------------------------------------ actions
 
 async function openBook(id) {
+	if (unsavedForm() && ! await discard())
+		return;
 	let token = ++loadToken;
 	paneVersion++;
 	currentBook = id;
@@ -711,6 +713,8 @@ async function newBook() {
 		let answer = await host('newBook');
 		if (answer.cancelled) return;
 		await loadBooks();
+		// listed even when a form with changes in it keeps it from opening
+		renderBooks();
 		openBook(answer.book);
 	} catch (e) {
 		status('Could not create the address book');
@@ -736,20 +740,43 @@ async function deleteBook() {
 		let answer = await host('deleteBook', {book: currentBook, name: book ? book.name : currentBook});
 		if (answer.cancelled) return;
 		await loadBooks();
+		// a form open in it went with it: there is nothing left to ask about
+		editing = null;
 		openBook(DEFAULT_BOOK);
 	} catch (e) {
 		status('Could not delete the address book');
 	}
 }
 
-function newContact() {
+// The form on screen, while it is: leaving it with changes in it asks first, as phones' own
+// contacts do. A form being saved, or one nothing was changed in, is left straight away.
+let editing = null;
+
+function unsavedForm() {
+	return editing != null && editing.changed();
+}
+
+async function discard() {
+	let asked = editing;
+	try {
+		return (await host('discardChanges')).discard === true && editing === asked;
+	} catch (e) {
+		return false;
+	}
+}
+
+async function newContact() {
+	if (unsavedForm() && ! await discard())
+		return;
 	paneVersion++;
 	selectedFile = null;
 	renderContacts();
 	renderForm(null);
 }
 
-function selectContact(file) {
+async function selectContact(file) {
+	if (unsavedForm() && ! await discard())
+		return;
 	paneVersion++;
 	selectedFile = file;
 	renderContacts();
@@ -1286,6 +1313,7 @@ function detailBar(actions) {
 }
 
 function renderDetail() {
+	editing = null;
 	// a menu of what is about to be drawn again would act on what it no longer shows
 	if (menu != null && document.getElementById('detail').contains(menu.anchor))
 		closeMenu(false);
@@ -1675,7 +1703,10 @@ function renderForm(entry) {
 	pane.innerHTML = '';
 	let form = entry ? cardToForm(entry.card) : {family: '', given: '', prefix: '', suffix: '', nick: '', org: '', title: '', bday: '', bdayRaw: '', note: '',
 		tels: [{kind: 'cell', value: ''}], emails: [{kind: 'home', value: ''}], adrs: [], urls: [], cats: []};
-	let unedited = JSON.stringify(form, (k, v) => k == 'orig' ? undefined : v);
+	// what the form holds, less rows left blank: adding one and typing nothing in it changes nothing
+	let snapshot = () => JSON.stringify(form, (k, v) => k == 'orig' ? undefined : Array.isArray(v)
+		? v.filter(x => typeof x != 'object' || Object.keys(x).some(f => f != 'kind' && f != 'orig' && String(x[f]).trim())) : v);
+	let unedited = snapshot();
 	// what else a contact can have, shown once it has it or it is added
 	let extra = new Set(['nick', 'prefix', 'bday', 'url', 'cats', 'note'].filter(k =>
 		k == 'prefix' ? form.prefix || form.suffix : k == 'bday' ? form.bdayRaw : k == 'url' ? form.urls.length : k == 'cats' ? form.cats.length : form[k]));
@@ -1683,7 +1714,8 @@ function renderForm(entry) {
 	let save = el('button', {class: 'primary', type: 'submit', text: 'Save'});
 	let unsaved = el('span', {class: 'unsaved', text: 'Unsaved changes'});
 	unsaved.hidden = true;
-	let changed = () => unsaved.hidden = JSON.stringify(form, (k, v) => k == 'orig' ? undefined : v) == unedited;
+	let changed = () => unsaved.hidden = snapshot() == unedited;
+	editing = {changed: () => ! save.disabled && snapshot() != unedited};
 
 	let input = (obj, key, attrs) => {
 		let i = el('input', Object.assign({type: 'text', autocomplete: 'off', oninput: e => { obj[key] = e.target.value; changed(); }}, attrs));
@@ -1847,7 +1879,9 @@ function renderForm(entry) {
 	};
 	draw();
 
-	let cancel = () => {
+	let cancel = async () => {
+		if (unsavedForm() && ! await discard())
+			return;
 		paneVersion++;
 		if (! entry)
 			selectedFile = null;

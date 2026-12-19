@@ -146,6 +146,7 @@ module.exports = {
 				newBook: data => that.answer(data, () => that.newBook()),
 				renameBook: data => that.answer(data, () => that.renameBook(data)),
 				deleteBook: data => that.answer(data, () => that.deleteBook(data)),
+				discardChanges: data => that.answer(data, async () => ({discard: await that.confirm(that.translate('ADDRESSBOOK.DISCARD'), that.translate('ADDRESSBOOK.DISCARD.BODY'))})),
 				openLink: data => that.openLink(data.kind, data.value),
 				downloadVcf: data => that.downloadVcf(data.filename, data.vcard),
 			});

@@ -119,6 +119,7 @@ public class AddressBookSafetyTest {
             throw new AssertionError("A save finishing after a new contact was begun should leave that as it is: " + pane);
         AddressBookTest.waitFor("the save", () -> card(api, data, "imp-2.vcf").contains("TITLE:Conductor"));
         AddressBookTest.inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
+        answer(d, "Discard your changes?", "Yes");
         System.out.println("  ok   a save finishing after a new contact was begun leaves that as it is, typing and all");
     }
 
@@ -540,7 +541,9 @@ public class AddressBookSafetyTest {
                 + " const i = document.querySelector('#detail [name=given]'); i.value = 'Ghost'; i.dispatchEvent(new Event('input'));"
                 + " document.querySelector('#detail button[type=submit]').click(); return 1;");
         AddressBookTest.waitInFrame(d, "the save to be refused", "return document.getElementById('status').textContent === 'Could not save the contact' ? true : null");
+        // what was typed and couldn't be saved is asked about before it is left
         AddressBookTest.inFrame(d, "openBook('gone'); return 1;");
+        answer(d, "Discard your changes?", "Yes");
         AddressBookTest.waitInFrame(d, "the book to say it can't be loaded", "return document.getElementById('contacts').textContent.includes(\"Couldn't load\") ? true : null");
         AddressBookTest.waitFor("the book to stay gone", () -> api.getByPath(data + "gone").join().isEmpty());
         AddressBookTest.inFrame(d, "loadBooks().then(() => openBook('default')); return 1;");
