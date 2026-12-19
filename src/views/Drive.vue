@@ -2528,7 +2528,7 @@ module.exports = {
             (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
           );
         },
-	processFileUpload(files, retrying) {
+	processFileUpload(files, retrying, stored) {
             let that = this;
             if (this.isSecretLink && !this.currentDir.isWritable()) {
                 return;
@@ -2557,7 +2557,20 @@ module.exports = {
                     let errMsg = "File upload operation exceeds total space\n" + "Please upgrade to get more space";
                     that.$toast.error(errMsg, {timeout:false, id: 'upload'})
                 } else {
-                    let spaceAfterOperation = that.checkAvailableSpace(totalSize);
+                    let spaceAfterOperation = that.checkAvailableSpace(totalSize) + (stored || 0);
+                    if (!isWritableSecretLink && spaceAfterOperation < 0 && stored == null
+                            && this.currentDir.getOwnerName() == this.context.username) {
+                        // an upload of the same file to the same place that was interrupted resumes,
+                        // and what it stored is in the usage already
+                        let dir = this.getPath;
+                        let paths = files.map(f => (dir + f.directory + '/' + f.name).split('/').filter(n => n.length > 0).join('/'));
+                        this.context.getStoredOfInterruptedUploads(paths, files.map(f => f.size))
+                            .thenApply(s => Number(s.toString()))
+                            .exceptionally(t => { console.log(t); return 0; })
+                            // the usage shown may predate those bytes, and a folder left meanwhile holds none of them
+                            .thenApply(s => that.updateUsage(() => that.processFileUpload(files, retrying, that.getPath == dir ? s : 0)));
+                        return;
+                    }
                     if (!isWritableSecretLink && spaceAfterOperation < 0) {
                         let errMsg = this.sharedFolderFree != null ?
                             this.translate("DRIVE.UPLOAD.SHARED.SPACE.ERROR").replace("$SPACE", this.sharedFolderFreeText) :
