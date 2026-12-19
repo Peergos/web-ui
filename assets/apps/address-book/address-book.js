@@ -1187,12 +1187,21 @@ function entryMatches(entry, query) {
 	return entry.several ? entry.cards.some(card => matches(card, query)) : matches(entry.card, query);
 }
 
+// Searched as phones' own contacts are: every part of a contact a person reads, not its photo or
+// the ids apps keep; a letter with or without its accent; a number with or without its spaces.
+const UNSEARCHED = ['VERSION', 'UID', 'REV', 'PRODID', 'KIND', 'PHOTO', 'LOGO', 'SOUND', 'KEY'];
+
+function searchable(s) {
+	return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 function matches(card, query) {
 	if (!query) return true;
-	let haystack = [displayName(card), text(card, 'ORG'), text(card, 'NICKNAME')]
-		.concat(props(card, 'EMAIL').map(p => p.value), props(card, 'TEL').map(p => p.value))
-		.join(' ').toLowerCase();
-	return query.toLowerCase().split(/\s+/).every(q => haystack.includes(q));
+	let digits = query.replace(/\D/g, '');
+	if (digits.length >= 3 && /^[\d\s()+.\/-]+$/.test(query) && props(card, 'TEL').some(p => p.value.replace(/\D/g, '').includes(digits)))
+		return true;
+	let haystack = searchable([displayName(card)].concat(card.props.filter(p => ! UNSEARCHED.includes(p.name)).map(p => unescapeText(p.value))).join(' '));
+	return searchable(query).split(/[\s,]+/).every(q => haystack.includes(q));
 }
 
 function renderContacts() {

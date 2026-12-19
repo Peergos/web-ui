@@ -394,6 +394,19 @@ public class AddressBookCardTest {
                 if (! "same".equals(byFirst) || ! "first".equals(kept))
                     throw new AssertionError("By first name, and remembered: " + byFirst + ", " + kept);
                 System.out.println("  ok   sorted by last name or, as picked, by first, with # last and an accented letter under its plain one");
+
+                // searched as phones' own contacts are: any field a person reads, a letter with or without
+                // its accent, a number with or without its spaces
+                String search = "const s = document.getElementById('search'); s.value = arguments[0]; s.dispatchEvent(new Event('input'));"
+                        + " return [...document.querySelectorAll('#contacts li.card .names > div:first-child')].map(n => n.textContent).join(',')";
+                List<String> found = new ArrayList<>();
+                for (String query : List.of("egal", "egal, bob", "2079460002", "+44 (20) 7946-0002", "engineer", "book club", "no phone"))
+                    found.add(query + "=" + inFrame(d, search, query));
+                inFrame(d, search, "");
+                if (! String.join("|", found).equals("egal=Bob \u00C9gal|egal, bob=Bob \u00C9gal|2079460002=Dana Example|+44 (20) 7946-0002=Dana Example|engineer=Dana Example|book club=Dana Example|no phone=Dr. Frank Plain Jr."))
+                    throw new AssertionError("Search should look in every field, accents and a number's spacing aside: " + found);
+                System.out.println("  ok   search looks in every field, with or without accents, and a number however it is spaced");
+
             }
         } finally {
             if (own != null)
