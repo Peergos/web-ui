@@ -549,9 +549,9 @@ class PeergosWindow : Form
     // target=_blank - so without this an address elsewhere on the web replaces the
     // app, in a window with no back button to return by.
     //
-    // Only the web and mail reach the shell. A viewer app frame is rendering someone
-    // else's document, and handing whatever scheme it names to ShellExecute is how a
-    // file you were sent gets to run something. The rest are simply refused.
+    // Only the web, mail and numbers reach the shell. A viewer app frame is rendering
+    // someone else's document, and handing whatever scheme it names to ShellExecute is
+    // how a file you were sent gets to run something. The rest are simply refused.
     private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if (IsOurs(e.Uri))
@@ -561,7 +561,7 @@ class PeergosWindow : Form
         if (! Uri.TryCreate(e.Uri, UriKind.Absolute, out uri))
             return;
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps
-            && uri.Scheme != Uri.UriSchemeMailto)
+            && uri.Scheme != Uri.UriSchemeMailto && uri.Scheme != "tel")
             return;
         Launch(uri);
     }
@@ -578,8 +578,9 @@ class PeergosWindow : Form
         }
     }
 
-    // target=_blank links: send them to the user's browser, and a mail address to the
-    // mail app, rather than a second, chromeless WebView2 window with no way back.
+    // target=_blank links: send them to the user's browser, a mail address to the mail
+    // app and a number to the phone app, rather than a second, chromeless WebView2
+    // window with no way back.
     private static void OnNewWindowRequested(object sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
@@ -587,7 +588,7 @@ class PeergosWindow : Form
         if (! Uri.TryCreate(e.Uri, UriKind.Absolute, out uri))
             return;
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps
-            && uri.Scheme != Uri.UriSchemeMailto)
+            && uri.Scheme != Uri.UriSchemeMailto && uri.Scheme != "tel")
             return;
         Launch(uri);
     }
