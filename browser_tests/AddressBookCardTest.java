@@ -470,6 +470,40 @@ public class AddressBookCardTest {
                 if (! "Bob \u00C9gal".equals(stillOpen))
                     throw new AssertionError("Undo should leave the contact opened since on screen: " + stillOpen);
                 System.out.println("  ok   a delete is undone from its message, the file back as it was stored, and what was opened since stays open");
+
+                // a photo picked is stored in the card as a JPEG, the square in its middle at 512 pixels; the card's other
+                // lines stay as they were, and taking the photo off leaves the card as it was before
+                String bobBefore = AddressBookTest.stored(api, book).stream().filter(x -> x.contains("UID:sort-1")).findFirst().orElseThrow();
+                String editBob = "selectContact('sort-1.vcf'); [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;";
+                inFrame(d, editBob);
+                waitInFrame(d, "Bob's form", "return document.querySelector('#detail .photo-field') ? true : null");
+                Object photoButtons = inFrame(d, "return [...document.querySelectorAll('#detail .photo-field button')].map(b => b.textContent.trim()).join('|')");
+                // a picture in a colour, picked, and saved straight away where asked
+                String pick = "const c = document.createElement('canvas'); c.width = 900; c.height = 600; const g = c.getContext('2d'); g.fillStyle = arguments[0]; g.fillRect(0, 0, 900, 600);"
+                        + " c.toBlob(b => { const t = new DataTransfer(); t.items.add(new File([b], 'photo.png', {type: 'image/png'}));"
+                        + " const i = document.querySelector('#detail input[type=file]'); i.files = t.files; i.dispatchEvent(new Event('change'));"
+                        + " if (arguments[1]) document.querySelector('#detail button[type=submit]').click(); }, 'image/png'); return 1;";
+                inFrame(d, pick, "#c0392b", false);
+                waitInFrame(d, "the picture in the form", "const i = document.querySelector('#detail .photo-field img'); return i && i.src.startsWith('data:image/jpeg') ? true : null");
+                Object unsavedPhoto = inFrame(d, "return ! document.querySelector('#detail .unsaved').hidden && [...document.querySelectorAll('#detail .photo-field button')].map(b => b.textContent.trim()).join('|')");
+                // another, saved before it is read: the save waits for it
+                inFrame(d, pick, "#2350c0", true);
+                String withPhoto = waitForCard(api, book, "sort-1", "PHOTO;ENCODING=b;TYPE=JPEG:");
+                Object pictured = waitInFrame(d, "the photo on the card", "const i = document.querySelector('#detail .detail-head img.avatar'); if (! (i && i.complete && i.naturalWidth)) return null;"
+                        + " const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(i, 256, 256, 1, 1, 0, 0, 1, 1);"
+                        + " const p = g.getImageData(0, 0, 1, 1).data; return i.naturalWidth + 'x' + i.naturalHeight + (p[2] > p[0] ? ' blue' : ' red')");
+                Set<String> otherLines = lines(withPhoto);
+                otherLines.removeIf(l -> l.startsWith(" ") || l.startsWith("PHOTO"));
+                if (! "Add photo".equals(photoButtons) || ! "Change photo|Remove photo".equals(unsavedPhoto) || ! "512x512 blue".equals(pictured) || ! otherLines.equals(lines(bobBefore)))
+                    throw new AssertionError("A photo should be offered, picked, and stored at 512 pixels with the other lines kept: "
+                            + photoButtons + " / " + unsavedPhoto + " / " + pictured + " / " + otherLines + " vs " + lines(bobBefore));
+                inFrame(d, editBob);
+                waitInFrame(d, "Bob's form", "return document.querySelector('#detail .photo-field img') ? true : null");
+                inFrame(d, "[...document.querySelectorAll('#detail .photo-field button')].find(b => b.textContent.trim() === 'Remove photo').click();"
+                        + " document.querySelector('#detail button[type=submit]').click(); return 1;");
+                AddressBookTest.waitFor("the photo taken off", () -> AddressBookTest.stored(api, book).stream()
+                        .anyMatch(x -> x.contains("UID:sort-1") && ! x.contains("PHOTO") && lines(x).equals(lines(bobBefore))));
+                System.out.println("  ok   a photo is picked, stored as a 512-pixel JPEG with the card's other lines kept, waited for by a save, and taken off again");
             }
         } finally {
             if (own != null)

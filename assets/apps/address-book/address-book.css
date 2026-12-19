@@ -232,6 +232,10 @@ aside, #list { display: flex; flex-direction: column; min-height: 0; border-righ
 	color: #ffffff;
 }
 .avatar.big { width: 72px; height: 72px; font-size: 27px; }
+.avatar.no-photo { color: var(--pg-muted); background: var(--pg-surface-2); border: 1px dashed var(--pg-track); }
+.avatar.no-photo .icon { width: 28px; height: 28px; }
+.photo-field { display: flex; align-items: center; gap: 12px; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 
 /* a field reached with Tab scrolls clear of the sticky bar, not under it */
 #detail { position: relative; min-height: 0; overflow-y: auto; scroll-padding-top: 72px; }

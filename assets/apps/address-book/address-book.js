@@ -445,6 +445,44 @@ function telValue(orig, number) {
 	return uri ? 'tel:' + number.replace(/\s+/g, '-') : number;
 }
 
+// A picture kept in the card itself, as phones' own contacts keep one: base64 with its type in
+// vCard 3.0 (RFC 2426 3.1.4), a data: URI in vCard 4.0 (RFC 6350 6.2.4)
+function photoLine(url, ver) {
+	return ver == '4.0' ? 'PHOTO:' + url : 'PHOTO;ENCODING=b;TYPE=JPEG:' + url.slice(url.indexOf(',') + 1);
+}
+
+// A picture picked for a contact, as the square in the middle of it, no bigger than 512 pixels a
+// side, as a JPEG: the size phones' own contacts keep, turned the way the camera held it
+function contactPicture(file) {
+	return new Promise((resolve, reject) => {
+		let url = URL.createObjectURL(file);
+		let img = new Image();
+		img.onload = () => {
+			URL.revokeObjectURL(url);
+			let side = Math.min(img.naturalWidth, img.naturalHeight), size = Math.min(side, 512);
+			if (! side)
+				return reject(new Error('empty'));
+			try {
+				let canvas = document.createElement('canvas');
+				canvas.width = canvas.height = size;
+				let g = canvas.getContext('2d');
+				// a JPEG has no transparency: what a PNG leaves clear is white, not black
+				g.fillStyle = '#ffffff';
+				g.fillRect(0, 0, size, size);
+				g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+				resolve(canvas.toDataURL('image/jpeg', 0.85));
+			} catch (e) {
+				reject(e);
+			}
+		};
+		img.onerror = () => {
+			URL.revokeObjectURL(url);
+			reject(new Error('unreadable'));
+		};
+		img.src = url;
+	});
+}
+
 function formToCard(form, card) {
 	let ver = card ? version(card) : '3.0';
 	let before = card ? cardToForm(card) : null;
@@ -453,8 +491,11 @@ function formToCard(form, card) {
 		lines.push('PRODID:-//Peergos//Address Book//EN');
 		lines.push('UID:' + newUid());
 	}
+	// a picture is written only when one was picked or removed
 	if (card != null)
-		card.props.filter(p => !MANAGED.includes(p.name)).forEach(p => lines.push(p.raw));
+		card.props.filter(p => !MANAGED.includes(p.name) && (p.name != 'PHOTO' || form.photo === undefined)).forEach(p => lines.push(p.raw));
+	if (form.photo)
+		lines.push(photoLine(form.photo, ver));
 	// The form shows the first of each of these: any after it, a second note or the name in
 	// another language, is kept as it was, after the first, which is the one other apps show.
 	let rest = name => {
@@ -786,9 +827,11 @@ async function selectContact(file) {
 
 // Work that waits on Peergos is done in the book it started in. Another book may be open by the
 // time it finishes, and that book's list is left alone.
-async function saveContact(form, entry) {
+async function saveContact(form, entry, picking) {
 	let book = currentBook;
 	let pane = paneVersion;
+	// a photo still being read is in what is saved
+	await picking;
 	let vcard = formToCard(form, entry ? entry.card : null);
 	let file = entry ? entry.file : fileFor(parseCards(vcard)[0]);
 	let answer;
@@ -1086,6 +1129,7 @@ const ICONS = {
 	book: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 7.5h6"/>',
 	edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
 	check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+	camera: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.5-2h5.4l1.5 2h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
 	trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9L17.5 7M10 11v5M14 11v5"/>'
 };
 
@@ -1809,8 +1853,37 @@ function renderForm(entry) {
 
 	let body = el('div', {class: 'edit-body'});
 	let labelInput = null, commitLabel = null;
+	// the picture: form.photo is left out until one is picked, or the card's is removed
+	let stored = entry ? photoUrl(entry.card) : null, picking = Promise.resolve();
+	let photoInput = el('input', {type: 'file', accept: 'image/*', hidden: '', onchange: () => {
+		let file = photoInput.files[0];
+		photoInput.value = '';
+		if (file)
+			picking = contactPicture(file).then(setPhoto, () => status("Couldn't read that picture. Try a JPEG or PNG"));
+	}});
+	// only the picture is drawn again, and its button takes the focus unless a field has it by then
+	let setPhoto = url => {
+		form.photo = url == stored ? undefined : url;
+		let field = body.querySelector('.photo-field'), active = document.activeElement;
+		let elsewhere = active && active != document.body && ! field.contains(active);
+		field.replaceWith(photoField());
+		changed();
+		if (! elsewhere)
+			body.querySelector('.photo-field button').focus();
+	};
+	let photoField = () => {
+		let shown = form.photo !== undefined ? form.photo : stored;
+		return el('div', {class: 'photo-field'}, [
+			shown ? el('img', {class: 'avatar big', src: shown, alt: ''}) : el('div', {class: 'avatar big no-photo', 'aria-hidden': 'true'}, [icon('camera')]),
+			el('div', {class: 'photo-actions'}, [
+				button(shown ? 'Change photo' : 'Add photo', 'camera', {class: 'link', onclick: () => photoInput.click()}),
+				shown ? button('Remove photo', 'trash', {class: 'link', onclick: () => setPhoto(null)}) : null
+			])
+		]);
+	};
 	let draw = () => {
 		body.innerHTML = '';
+		body.appendChild(photoField());
 		let names = [field('First name', wrapping(form, 'given', {name: 'given'})), field('Last name', wrapping(form, 'family', {name: 'family'}))];
 		if (extra.has('prefix'))
 			names.push(field('Name prefix', wrapping(form, 'prefix', {name: 'prefix'})), field('Name suffix', wrapping(form, 'suffix', {name: 'suffix'})));
@@ -1956,7 +2029,7 @@ function renderForm(entry) {
 		}
 		save.disabled = true;
 		save.textContent = 'Saving…';
-		saveContact(form, entry).finally(() => {
+		saveContact(form, entry, picking).finally(() => {
 			save.disabled = false;
 			save.textContent = 'Save';
 		});
@@ -1968,7 +2041,8 @@ function renderForm(entry) {
 			el('button', {type: 'button', class: 'cancel', text: 'Cancel', onclick: cancel}),
 			save
 		]),
-		body
+		body,
+		photoInput
 	]);
 	pane.appendChild(element);
 	pane.scrollTop = 0;
