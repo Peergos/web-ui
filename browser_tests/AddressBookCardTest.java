@@ -444,6 +444,17 @@ public class AddressBookCardTest {
                     throw new AssertionError("A new contact should have the label picked, and a key that ends composing a character should do nothing: " + newLabels + " / " + composed);
                 System.out.println("  ok   a new contact made under a label has it, and a key that ends composing a character saves nothing");
 
+                // names last name first, as Google's contacts offer, where a name has both; the order stays the sort's
+                String listed = "return [...document.querySelectorAll('#contacts li.card .names > div:first-child')].map(x => x.textContent)"
+                        + ".filter(t => /Dana|Club|Zane/.test(t)).join('|') + ' ' + localStorage.getItem('addressbook.names')";
+                inFrame(d, "document.getElementById('bookMenuButton').click();" + AddressBookTest.item("Last name first") + " return 1;");
+                Object lastFirst = inFrame(d, listed);
+                inFrame(d, "document.getElementById('bookMenuButton').click();" + AddressBookTest.item("First name first") + " return 1;");
+                Object firstFirst = inFrame(d, listed);
+                if (! "Al Zane and 1 more|Example, Dana|42 Club last".equals(lastFirst) || ! "Al Zane and 1 more|Dana Example|42 Club first".equals(firstFirst))
+                    throw new AssertionError("Last name first where a name has both, and back: " + lastFirst + " / " + firstFirst);
+                System.out.println("  ok   names are listed last name first, as picked, where a name has both");
+
                 // a delete can be undone from the message that says so, and puts the file back as it was stored
                 // the cards written in the page reach this test's own reader a few seconds later
                 AddressBookTest.waitFor("the added cards to be read here", () -> AddressBookTest.stored(api, book).stream().filter(x -> x.contains("UID:sort-")).count() == 4);

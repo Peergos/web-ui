@@ -293,6 +293,29 @@ function setSort(by) {
 	renderContacts();
 }
 
+// The list shows names as they are written, or last name first, "Smith, Anna", as the user picks
+// and as Google's contacts offer; this device remembers which.
+let nameOrder = 'first';
+try { if (localStorage.getItem('addressbook.names') == 'last') nameOrder = 'last'; } catch (e) {}
+
+function setNameOrder(order) {
+	nameOrder = order;
+	try { localStorage.setItem('addressbook.names', order); } catch (e) {}
+	renderContacts();
+}
+
+// last name first only for a name that has both, a last name and a first or middle one
+function listName(card) {
+	let n = prop(card, 'N');
+	if (nameOrder == 'last' && n) {
+		let c = splitStructured(n.value).map(x => x.replace(/\s*,\s*/g, ' ').trim());
+		let rest = [c[1], c[2]].filter(x => x).join(' ');
+		if (c[0] && rest)
+			return c[0] + ', ' + rest;
+	}
+	return displayName(card);
+}
+
 // a contact without the name it is sorted by, last or first, is sorted by the other, and one
 // with neither by the name it is shown by
 function sortKey(card) {
@@ -1322,7 +1345,7 @@ function drawContacts(list) {
 			let sub = c.unreadable ? "Can't be read" : c.several ? c.cards.length + ' contacts in one file' : text(c.card, 'ORG') ? splitStructured(prop(c.card, 'ORG').value)[0]
 				: (prop(c.card, 'EMAIL') || prop(c.card, 'TEL') || {value: ''}).value;
 			// one with only an email address or a number has it for a name, and needs it only once
-			let name = displayName(c.card);
+			let name = listName(c.card);
 			list.appendChild(el('li', {class: 'card'}, [
 				row(c.file == selectedFile, () => selectContact(c.file), [
 					avatar(c.card, false),
@@ -1721,6 +1744,10 @@ function bookMenu(anchor, withImport) {
 		{heading: 'Sort by'},
 		{icon: sortBy == 'first' ? 'check' : '', label: 'First name', checked: sortBy == 'first', action: () => setSort('first')},
 		{icon: sortBy == 'last' ? 'check' : '', label: 'Last name', checked: sortBy == 'last', action: () => setSort('last')},
+		'-',
+		{heading: 'Name format'},
+		{icon: nameOrder == 'first' ? 'check' : '', label: 'First name first', checked: nameOrder == 'first', action: () => setNameOrder('first')},
+		{icon: nameOrder == 'last' ? 'check' : '', label: 'Last name first', checked: nameOrder == 'last', action: () => setNameOrder('last')},
 		'-',
 		{icon: 'trash', label: 'Delete address book', danger: true, action: currentBook == DEFAULT_BOOK ? null : deleteBook}
 	]);
