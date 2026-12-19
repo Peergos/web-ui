@@ -107,6 +107,21 @@ public class SlhdsaIdentityTest {
             if (! api.signer.publicKeyHash.equals(after))
                 throw new AssertionError("FAIL the java client should sign in with the new identity");
             System.out.println("  ok   and the java client signs in with its new identity");
+
+            // kept signed in here, with the identity it has then, which another device then replaces
+            Page.logout(d);
+            open(d, url, false);
+            d.script("document.querySelector('input[name=stayLoggedIn]').click(); return 1;");
+            Page.login(d, ed, PASSWORD);
+            UserContext.signIn(ed, PASSWORD, mfa -> null, network.clear(), crypto).join();
+            expectIdentity(network, ed, PublicSigningKey.Type.SlhdsaSha2_128f, 2);
+            d.navigate(url + "/");
+            d.waitForScript("being asked to sign in again", "[...document.querySelectorAll('.Vue-Toastification__toast')]"
+                    + ".some(t => t.textContent.includes('please sign in again'))", 60_000);
+            d.script("window.__saved = null; getRootKeyEntryFromCacheProm()"
+                    + ".thenApply(k => window.__saved = k == null ? 'gone' : 'kept'); return 1;");
+            d.waitForScript("the saved keys to be forgotten", "window.__saved === 'gone'", 30_000);
+            System.out.println("  ok   kept signed in from before its identity was replaced, it asks to sign in again and forgets the saved keys");
             System.out.println("PASS");
         } finally {
             if (own != null)

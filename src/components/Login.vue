@@ -124,7 +124,14 @@ module.exports = {
                                     that.isLoggingIn = false;
                                     that.autoLoggingIn = false;
                                     that.noteOffline(throwable);
-                                    that.$toast.error(that.uriDecode(throwable.getMessage()), {timeout:false, id: 'login'})
+                                    let message = that.uriDecode(throwable.getMessage());
+                                    // the saved keys are no longer the account's, e.g. once another device has
+                                    // given it a new identity, and can't work again
+                                    if (message.includes('Invalid signature')) {
+                                        clearRootKeyCacheFully(() => {});
+                                        message = "Couldn't stay logged in - please sign in again";
+                                    }
+                                    that.$toast.error(message, {timeout:false, id: 'login'})
                                 });
                             }
                         });
