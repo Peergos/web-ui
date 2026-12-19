@@ -11,7 +11,7 @@
 		</MultiFactorAuth>
 		<FormPassword v-model="password" :placeholder="translate('LOGIN.PASSWORD')" @keyup.enter="login()"/>
 
-		<label class="pg-check">
+		<label class="pg-check" v-if="!inAndroidApp">
 			<input type="checkbox" name="stayLoggedIn" v-model="stayLoggedIn"/>
 			<span>{{ translate('LOGIN.STAY') }}</span>
 		</label>
@@ -46,7 +46,9 @@ module.exports = {
 		return {
 			username: '',
             password: '',
-            stayLoggedIn: false,
+            // the Android app stays signed in, as phone apps do, so it doesn't offer the choice
+            inAndroidApp: typeof window.Android !== "undefined",
+            stayLoggedIn: typeof window.Android !== "undefined",
             isLoggingIn: false,
             autoLoggingIn: true,
             showMultiFactorAuth: false,
