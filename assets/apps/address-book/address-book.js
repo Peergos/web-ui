@@ -4,6 +4,8 @@ let books = [];
 let currentBook = null;
 let cards = [];
 let selectedFile = null;
+// the label the list is narrowed to, of those the open book's contacts have, or null for all
+let currentLabel = null;
 // the open book couldn't be read: its list says so, rather than looking empty
 let loadFailed = false;
 // the open book is still being read: nothing is listed, so nothing of the book before it is
@@ -345,6 +347,17 @@ function toDateInput(value) {
 	return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
 }
 
+// the items of a list property, CATEGORIES or NICKNAME: split on a , that isn't escaped
+function listValues(p) {
+	return splitUnescaped(p.value, ',').map(v => unescapeText(v).trim()).filter(v => v);
+}
+
+// A contact's labels are its CATEGORIES (RFC 6350 6.7.1), which Apple, Google and DAVx5 read
+// and write too, on one line or several.
+function labelsOf(card) {
+	return props(card, 'CATEGORIES').flatMap(listValues).filter((v, i, all) => all.indexOf(v) == i);
+}
+
 // ------------------------------------------------------------------ form <-> card
 
 function cardToForm(card) {
@@ -359,8 +372,12 @@ function cardToForm(card) {
 	let fn = text(card, 'FN').trim();
 	let named = (nc[0] || '').trim() || (nc[1] || '').trim();
 	let company = org ? splitStructured(org.value)[0] : '';
+	let nick = prop(card, 'NICKNAME');
 	return {
 		family: nc[0] || '', given: nc[1] || (named || fn == company ? '' : fn),
+		prefix: nc[3] || '', suffix: nc[4] || '',
+		nick: nick ? listValues(nick).join(', ') : '',
+		cats: labelsOf(card),
 		org: company,
 		title: text(card, 'TITLE'),
 		bday: bday ? toDateInput(bday.value) : '',
@@ -377,7 +394,7 @@ function cardToForm(card) {
 	};
 }
 
-const MANAGED = ['VERSION', 'FN', 'N', 'ORG', 'TITLE', 'TEL', 'EMAIL', 'ADR', 'BDAY', 'URL', 'NOTE', 'REV'];
+const MANAGED = ['VERSION', 'FN', 'N', 'NICKNAME', 'ORG', 'TITLE', 'TEL', 'EMAIL', 'ADR', 'BDAY', 'URL', 'NOTE', 'CATEGORIES', 'REV'];
 
 // rebuilds a multi-valued property, keeping its group and any parameters we do not manage
 function typedLine(entry, name, kind, value, choices, ver, aliases) {
@@ -418,14 +435,15 @@ function formToCard(form, card) {
 			props(card, name).slice(1).forEach(p => lines.push(p.raw));
 	};
 
-	let namesSame = before && before.given == form.given && before.family == form.family;
+	let namesSame = before && before.given == form.given && before.family == form.family
+		&& before.prefix == form.prefix && before.suffix == form.suffix;
 	let n = card && prop(card, 'N');
 	let parts = n ? splitStructured(n.value) : [];
 	while (parts.length < 5) parts.push('');
 	if (namesSame && n) {
 		lines.push(n.raw);
-	} else if (n || ver == '3.0' || ! namesSame && (form.given.trim() || form.family.trim())) {
-		parts[0] = form.family; parts[1] = form.given;
+	} else if (n || ver == '3.0' || ! namesSame && [form.given, form.family, form.prefix, form.suffix].some(x => x.trim())) {
+		parts[0] = form.family; parts[1] = form.given; parts[3] = form.prefix; parts[4] = form.suffix;
 		lines.push(line(n ? n.group : '', 'N', n ? n.params : [], parts.map(escapeText).join(';')));
 	}
 	rest('N');
@@ -454,6 +472,8 @@ function formToCard(form, card) {
 	// a birthday picked as a date is one now, whatever kind of value it was before
 	single('BDAY', form.bday, before && before.bday, v => ver == '4.0' ? v.replace(/-/g, '') : v, x => x.key != 'VALUE');
 	single('NOTE', form.note, before && before.note, v => escapeText(v));
+	// several nicknames are one list, split on the commas between them (RFC 6350 6.2.3)
+	single('NICKNAME', form.nick, before && before.nick, v => v.split(',').map(x => x.trim()).filter(x => x).map(escapeText).join(','));
 
 	let clean = s => s.replace(/[\r\n]+/g, ' ').trim();
 	form.tels.filter(t => clean(t.value)).forEach(t => {
@@ -480,6 +500,34 @@ function formToCard(form, card) {
 	form.urls.filter(u => clean(u.value)).forEach(u => {
 		lines.push(u.orig && u.orig.value == u.value ? u.orig.raw : line(u.orig ? u.orig.group : '', 'URL', u.orig ? u.orig.params : [], clean(u.value)));
 	});
+	// Labels left as they were keep every line they were on. A label taken off goes from its
+	// line, and a new one joins the first line that has one, so a card keeps one line where it
+	// had one: not every app reads a second.
+	let cats = card ? props(card, 'CATEGORIES') : [];
+	if (before && before.cats.join('\n') == form.cats.join('\n')) {
+		cats.forEach(p => lines.push(p.raw));
+	} else {
+		let placed = [];
+		let kept = cats.map(p => {
+			let values = [];
+			for (let v of listValues(p)) {
+				if (form.cats.includes(v) && ! placed.includes(v)) {
+					values.push(v);
+					placed.push(v);
+				}
+			}
+			return values;
+		});
+		let added = form.cats.filter(v => ! placed.includes(v));
+		let target = Math.max(0, kept.findIndex(values => values.length > 0));
+		cats.forEach((p, i) => {
+			let values = i == target ? kept[i].concat(added) : kept[i];
+			if (values.length > 0)
+				lines.push(values.join('\n') == listValues(p).join('\n') ? p.raw : line(p.group, 'CATEGORIES', p.params, values.map(escapeText).join(',')));
+		});
+		if (cats.length == 0 && added.length > 0)
+			lines.push(line('', 'CATEGORIES', [], added.map(escapeText).join(',')));
+	}
 	lines.push('REV:' + revision());
 	return serialise(lines);
 }
@@ -573,6 +621,7 @@ async function openBook(id) {
 	let token = ++loadToken;
 	paneVersion++;
 	currentBook = id;
+	currentLabel = null;
 	selectedFile = null;
 	cards = [];
 	loading = true;
@@ -628,15 +677,6 @@ async function reload(book, file, pane) {
 	cards = loaded || [];
 	renderBooks();
 	renderContacts();
-}
-
-function onBookSelect(value) {
-	if (value == '__new__') {
-		document.getElementById('bookSelect').value = currentBook;
-		newBook();
-	} else {
-		openBook(value);
-	}
 }
 
 async function newBook() {
@@ -948,6 +988,40 @@ async function importFiles(input) {
 
 // ------------------------------------------------------------------ rendering
 
+// line icons drawn in the text's colour, in the style of the Peergos sprite
+const ICONS = {
+	plus: '<path d="M12 5v14M5 12h14"/>',
+	more: '<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/>',
+	back: '<path d="M15 6l-6 6 6 6"/>',
+	close: '<path d="M6 6l12 12M18 6 6 18"/>',
+	chevron: '<path d="m6 9 6 6 6-6"/>',
+	search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/>',
+	phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+	mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 7 8.5-7"/>',
+	globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5S14.5 17.9 12 20.5M12 3.5C9.5 6.1 8.5 8.9 8.5 12s1 5.9 3.5 8.5"/>',
+	pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+	cake: '<path d="M4 20h16v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/><path d="M4 16c2 1.2 4 1.2 5.3 0 1.4 1.2 4 1.2 5.4 0 1.3 1.2 3.3 1.2 5.3 0M12 12V8M12 5.5v.01"/>',
+	person: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
+	tag: '<path d="M3.5 12.5V5a1.5 1.5 0 0 1 1.5-1.5h7.5l8 8a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.3"/>',
+	text: '<path d="M5 6h14M5 10h14M5 14h10M5 18h7"/>',
+	copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+	download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+	upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 19h14"/>',
+	book: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 7.5h6"/>',
+	edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+	trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9L17.5 7M10 11v5M14 11v5"/>'
+};
+
+function icon(name) {
+	let svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	svg.setAttribute('viewBox', '0 0 24 24');
+	svg.setAttribute('aria-hidden', 'true');
+	svg.setAttribute('class', 'icon');
+	// the markup is this file's own, above
+	svg.innerHTML = ICONS[name];
+	return svg;
+}
+
 function el(tag, attrs, children) {
 	let e = document.createElement(tag);
 	for (let [k, v] of Object.entries(attrs || {})) {
@@ -957,6 +1031,16 @@ function el(tag, attrs, children) {
 	}
 	(children || []).forEach(c => c && e.appendChild(c));
 	return e;
+}
+
+// a button with an icon before its words
+function button(label, iconName, attrs) {
+	return el('button', Object.assign({type: 'button'}, attrs), [iconName ? icon(iconName) : null, el('span', {text: label})]);
+}
+
+// a button that is only an icon, named for a screen reader and for the pointer
+function iconButton(iconName, label, onclick, cls) {
+	return el('button', {type: 'button', class: 'icon-button' + (cls ? ' ' + cls : ''), 'aria-label': label, title: label, onclick: onclick}, [icon(iconName)]);
 }
 
 function avatar(card, big) {
@@ -988,27 +1072,60 @@ function keepFocus(list, draw) {
 		row.focus();
 }
 
+// the labels of the open book's contacts, each with how many have it
+function labelCounts() {
+	let counts = new Map();
+	if (! loading && ! loadFailed)
+		cards.filter(c => ! c.unreadable && ! c.several).forEach(c => labelsOf(c.card).forEach(l => counts.set(l, (counts.get(l) || 0) + 1)));
+	return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+// the contacts the list is of: the open book's, or those of it with the picked label
+function inView(entry) {
+	return currentLabel == null || (! entry.unreadable && ! entry.several && labelsOf(entry.card).includes(currentLabel));
+}
+
+function pickLabel(label) {
+	currentLabel = label;
+	renderBooks();
+	renderContacts();
+}
+
 function renderBooks() {
+	let labels = labelCounts();
+	// a label no contact has any more, after an edit or a delete, is no longer a place to be
+	if (currentLabel != null && ! labels.some(l => l[0] == currentLabel))
+		currentLabel = null;
 	let list = document.getElementById('bookList');
-	let select = document.getElementById('bookSelect');
-	select.innerHTML = '';
 	keepFocus(list, () => {
 		list.innerHTML = '';
 		books.forEach(b => {
+			let open = b.id == currentBook;
 			list.appendChild(el('li', {}, [
-				row(b.id == currentBook, () => openBook(b.id), [
-					el('span', {text: b.name}),
-					b.id == currentBook && ! loadFailed && ! loading ? el('span', {class: 'count', text: String(cards.length)}) : null
-				])
+				row(open, () => open && currentLabel != null ? pickLabel(null) : openBook(b.id), [
+					icon('book'),
+					el('span', {class: 'name', text: b.name}),
+					open && ! loadFailed && ! loading ? el('span', {class: 'count', text: String(cards.length)}) : null
+				]),
+				open ? iconButton('more', 'Rename, export or delete ' + b.name, e => bookMenu(e.currentTarget, false), 'row-menu') : null
 			]));
 		});
 	});
-	books.forEach(b => select.appendChild(el('option', {value: b.id, text: b.name})));
-	select.appendChild(el('option', {value: '__new__', text: '+ New address book'}));
-	select.value = currentBook;
+	let labelList = document.getElementById('labelList');
+	document.getElementById('labelsHead').hidden = labels.length == 0;
+	keepFocus(labelList, () => {
+		labelList.innerHTML = '';
+		labels.forEach(([label, count]) => labelList.appendChild(el('li', {}, [
+			row(label == currentLabel, () => pickLabel(label == currentLabel ? null : label), [
+				icon('tag'), el('span', {class: 'name', text: label}), el('span', {class: 'count', text: String(count)})
+			])
+		])));
+	});
 	let book = books.find(b => b.id == currentBook);
-	document.getElementById('bookTitle').textContent = book ? book.name : '';
-	document.getElementById('deleteBookButton').disabled = currentBook == DEFAULT_BOOK;
+	let title = currentLabel != null ? currentLabel : book ? book.name : '';
+	document.getElementById('bookTitle').textContent = title;
+	document.getElementById('bookSwitchName').textContent = title;
+	document.getElementById('bookCount').textContent = loading || loadFailed ? '' : String(cards.filter(inView).length);
 }
 
 function entryMatches(entry, query) {
@@ -1017,7 +1134,7 @@ function entryMatches(entry, query) {
 
 function matches(card, query) {
 	if (!query) return true;
-	let haystack = [displayName(card), text(card, 'ORG')]
+	let haystack = [displayName(card), text(card, 'ORG'), text(card, 'NICKNAME')]
 		.concat(props(card, 'EMAIL').map(p => p.value), props(card, 'TEL').map(p => p.value))
 		.join(' ').toLowerCase();
 	return query.toLowerCase().split(/\s+/).every(q => haystack.includes(q));
@@ -1030,52 +1147,113 @@ function renderContacts() {
 
 function drawContacts(list) {
 	list.innerHTML = '';
-	if (loading) {
-		list.appendChild(el('li', {class: 'empty', text: 'Loading…'}));
-		return;
-	}
-	if (loadFailed) {
-		list.appendChild(el('li', {class: 'empty'}, [
-			el('p', {text: "Couldn't load this address book."}),
-			el('button', {type: 'button', text: 'Try again', onclick: () => openBook(currentBook)})
-		]));
-		return;
-	}
-	let query = document.getElementById('search').value.trim();
-	let shown = cards.filter(c => entryMatches(c, query))
-		.sort((a, b) => sortKey(a.card).localeCompare(sortKey(b.card)));
-	if (shown.length == 0) {
-		list.appendChild(el('li', {class: 'empty', text: cards.length == 0 ? 'No contacts yet' : 'No matches'}));
-		return;
-	}
-	let letter = null;
-	shown.forEach(c => {
-		let first = (sortKey(c.card)[0] || '#').toUpperCase();
-		if (!/\p{L}/u.test(first)) first = '#';
-		if (first != letter) {
-			letter = first;
-			list.appendChild(el('li', {class: 'letter', text: letter}));
+	let letters = [];
+	try {
+		if (loading) {
+			list.appendChild(el('li', {class: 'empty', text: 'Loading…'}));
+			return;
 		}
-		let sub = c.unreadable ? "Can't be read" : c.several ? c.cards.length + ' contacts in one file' : text(c.card, 'ORG') ? splitStructured(prop(c.card, 'ORG').value)[0]
-			: (prop(c.card, 'EMAIL') || prop(c.card, 'TEL') || {value: ''}).value;
-		list.appendChild(el('li', {class: 'card'}, [
-			row(c.file == selectedFile, () => selectContact(c.file), [
-				avatar(c.card, false),
-				el('div', {class: 'names'}, [el('div', {text: displayName(c.card)}), el('div', {class: 'sub', text: sub})])
-			])
-		]));
-	});
+		if (loadFailed) {
+			list.appendChild(el('li', {class: 'empty'}, [
+				el('p', {text: "Couldn't load this address book."}),
+				el('button', {type: 'button', text: 'Try again', onclick: () => openBook(currentBook)})
+			]));
+			return;
+		}
+		let query = document.getElementById('search').value.trim();
+		let shown = cards.filter(c => inView(c) && entryMatches(c, query))
+			.sort((a, b) => sortKey(a.card).localeCompare(sortKey(b.card)));
+		if (shown.length == 0) {
+			list.appendChild(el('li', {class: 'empty', text: cards.length == 0 ? 'No contacts yet' : 'No matches'}));
+			return;
+		}
+		let letter = null;
+		shown.forEach(c => {
+			let first = (sortKey(c.card)[0] || '#').toUpperCase();
+			if (!/\p{L}/u.test(first)) first = '#';
+			if (first != letter) {
+				letter = first;
+				letters.push({letter: letter, heading: list.appendChild(el('li', {class: 'letter', text: letter}))});
+			}
+			let sub = c.unreadable ? "Can't be read" : c.several ? c.cards.length + ' contacts in one file' : text(c.card, 'ORG') ? splitStructured(prop(c.card, 'ORG').value)[0]
+				: (prop(c.card, 'EMAIL') || prop(c.card, 'TEL') || {value: ''}).value;
+			// one with only an email address or a number has it for a name, and needs it only once
+			let name = displayName(c.card);
+			list.appendChild(el('li', {class: 'card'}, [
+				row(c.file == selectedFile, () => selectContact(c.file), [
+					avatar(c.card, false),
+					el('div', {class: 'names'}, [el('div', {text: name}), sub && sub != name ? el('div', {class: 'sub', text: sub}) : null])
+				])
+			]));
+		});
+	} finally {
+		drawIndex(list, letters);
+	}
+}
+
+// On a phone, the letters down the list's edge: a finger on one, or sliding over them, brings
+// its contacts to the top. The letters are those the list has, in any script. It is a shortcut
+// only: every contact is reached by scrolling, or found by searching, as well.
+function drawIndex(list, letters) {
+	let index = document.getElementById('azIndex');
+	index.innerHTML = '';
+	letters.forEach(l => index.appendChild(el('span', {text: l.letter})));
+	fitIndex();
+	// beside the list's scroll bar, where it has one that takes room
+	index.style.right = (list.offsetWidth - list.clientWidth) + 'px';
+	index.onpointerdown = e => {
+		index.setPointerCapture(e.pointerId);
+		jump(e);
+	};
+	index.onpointermove = e => {
+		if (index.hasPointerCapture(e.pointerId))
+			jump(e);
+	};
+	let jump = e => {
+		let spans = Array.from(index.children);
+		let i = spans.findIndex(s => e.clientY < s.getBoundingClientRect().bottom);
+		let target = letters[i < 0 ? letters.length - 1 : i];
+		// to the first contact under the letter, less the letter's height: the letter itself is
+		// sticky, and says where it is stuck rather than where it starts
+		if (target)
+			list.scrollTop = target.heading.nextSibling.offsetTop - target.heading.offsetHeight;
+	};
+}
+
+// left out where its letters don't all fit, as above the keyboard
+function fitIndex() {
+	let index = document.getElementById('azIndex');
+	index.hidden = index.children.length < 2;
+	if (! index.hidden && index.scrollHeight > index.clientHeight)
+		index.hidden = true;
 }
 
 function showDetailPane(show) {
 	document.getElementById('app').classList.toggle('show-detail', show);
+	fitIndex();
 }
 
+function closeDetail() {
+	paneVersion++;
+	selectedFile = null;
+	renderContacts();
+	renderDetail();
+}
+
+// on a phone, where the contact takes the whole screen, the way back to the list
 function backButton() {
-	return el('button', {class: 'back', text: '‹ Back', onclick: () => { paneVersion++; selectedFile = null; renderContacts(); renderDetail(); }});
+	return iconButton('back', 'Back', closeDetail, 'back');
+}
+
+// the bar along the top of a contact: back on a phone, and what can be done to it
+function detailBar(actions) {
+	return el('div', {class: 'detail-bar'}, [backButton(), el('span', {class: 'spacer'})].concat(actions));
 }
 
 function renderDetail() {
+	// a menu of what is about to be drawn again would act on what it no longer shows
+	if (menu != null && document.getElementById('detail').contains(menu.anchor))
+		closeMenu(false);
 	let pane = document.getElementById('detail');
 	pane.innerHTML = '';
 	let entry = cards.find(c => c.file == selectedFile);
@@ -1086,137 +1264,542 @@ function renderDetail() {
 	}
 	showDetailPane(true);
 	if (entry.unreadable) {
+		pane.appendChild(detailBar([]));
 		pane.appendChild(el('div', {class: 'detail'}, [
-			backButton(),
 			el('h1', {text: entry.file}),
 			el('p', {text: "This file can't be read as a contact. Here is how it starts:"}),
 			el('pre', {class: 'unreadable', text: entry.text.substring(0, 400)}),
-			el('div', {class: 'actions'}, [el('button', {class: 'danger', text: 'Delete', onclick: () => deleteContact(entry)})])
+			el('div', {class: 'actions'}, [button('Delete', 'trash', {class: 'danger', onclick: () => deleteContact(entry)})])
 		]));
 		return;
 	}
 	if (entry.several) {
+		pane.appendChild(detailBar([]));
 		pane.appendChild(el('div', {class: 'detail'}, [
-			backButton(),
 			el('h1', {text: entry.file}),
 			el('p', {text: 'This file holds ' + entry.cards.length + ' contacts. To edit or move one, first make each a contact of its own:'}),
 			el('ul', {class: 'several'}, entry.cards.map(card => el('li', {text: displayName(card)}))),
 			el('div', {class: 'actions'}, [
-				el('button', {class: 'primary', text: 'Make each a contact', onclick: () => splitFile(entry)}),
-				el('button', {class: 'danger', text: 'Delete', onclick: () => deleteContact(entry)})
+				el('button', {type: 'button', class: 'primary', text: 'Make each a contact', onclick: () => splitFile(entry)}),
+				button('Delete', 'trash', {class: 'danger', onclick: () => deleteContact(entry)})
 			])
 		]));
 		return;
 	}
 	let card = entry.card;
 	let form = cardToForm(card);
-	let fields = [];
-	let add = (label, value) => { if (value && value.trim()) fields.push(el('div', {class: 'field'}, [
-		el('div', {class: 'label', text: label}), el('div', {class: 'value', text: value})])); };
-	form.tels.forEach(t => add(labelOf(t.kind, TEL_TYPES) + ' phone', t.value));
-	form.emails.forEach(e => add(labelOf(e.kind, PLACE_TYPES) + ' email', e.value));
-	form.adrs.forEach(a => add(labelOf(a.kind, PLACE_TYPES) + ' address',
-		[a.street, [a.city, a.region, a.code].filter(x => x.trim()).join(' '), a.country].filter(x => x.trim()).join('\n')));
-	form.urls.forEach(u => add('Website', u.value));
-	add('Birthday', form.bday ? new Date(form.bday + 'T00:00:00').toLocaleDateString() : form.bdayRaw);
-	add('Note', form.note);
-
-	// A book is picked, and then moved to by pressing Move: picking alone, as the arrow keys do on
-	// a select in some browsers, moves nothing. While a move is on its way neither takes another
-	// go, so a contact can't be sent to two books.
-	let others = books.filter(b => b.id != currentBook);
-	let move = null;
-	if (others.length > 0) {
-		let target = el('select', {'aria-label': 'Move to'},
-			[el('option', {value: '', text: 'Move to…'})].concat(others.map(b => el('option', {value: b.id, text: b.name}))));
-		let go = el('button', {type: 'button', text: 'Move'});
-		go.disabled = true;
-		target.onchange = () => go.disabled = ! target.value;
-		go.onclick = () => {
-			target.disabled = go.disabled = true;
-			status('Moving', true);
-			moveContact(entry, target.value);
-		};
-		move = el('span', {class: 'move'}, [target, go]);
-	}
-
+	let name = displayName(card);
+	let sub = [form.title, form.org != name ? form.org : ''].filter(x => x.trim()).join(' · ');
+	pane.appendChild(detailBar([
+		button('Edit', 'edit', {class: 'primary', onclick: () => { paneVersion++; renderForm(entry); }}),
+		iconButton('more', 'Export, move or delete', e => contactMenu(e.currentTarget, entry))
+	]));
 	pane.appendChild(el('div', {class: 'detail'}, [
-		backButton(),
 		el('div', {class: 'detail-head'}, [
 			avatar(card, true),
-			el('div', {}, [
-				el('h1', {text: displayName(card)}),
-				el('div', {class: 'sub', text: [form.title, form.org].filter(x => x).join(', ')})
-			])
+			el('div', {class: 'names'}, [el('h1', {text: name}), sub ? el('div', {class: 'sub', text: sub}) : null])
 		]),
-		el('div', {class: 'actions'}, [
-			el('button', {class: 'primary', text: 'Edit', onclick: () => { paneVersion++; renderForm(entry); }}),
-			move,
-			el('button', {class: 'danger', text: 'Delete', onclick: () => deleteContact(entry)})
-		]),
-		el('div', {}, fields)
+		quickActions(form, entry),
+		el('div', {class: 'fields'}, fieldRows(form))
 	]));
 }
 
-function kindSelect(choices, value, onchange) {
-	let s = el('select', {onchange: e => onchange(e.target.value)},
+// Call, Email and the website, as under a name in a phone's own contacts: each opens the first
+// of its kind, and one the contact has none of is there, unavailable, so they don't move about.
+function quickActions(form, entry) {
+	let tel = form.tels.find(t => t.value.trim());
+	let mail = form.emails.find(m => m.value.trim());
+	let site = form.urls.find(u => webAddress(u.value));
+	let quick = (iconName, label, available, onclick, title) => {
+		let b = el('button', {type: 'button', class: 'quick', title: title || label, onclick: onclick}, [icon(iconName), el('span', {text: label})]);
+		b.disabled = ! available;
+		return b;
+	};
+	return el('div', {class: 'quick-actions'}, [
+		quick('phone', 'Call', tel, () => openOutside('tel', tel.value)),
+		quick('mail', 'Email', mail, () => openOutside('mailto', mail.value)),
+		site ? quick('globe', 'Website', true, () => openOutside('web', site.value)) : null,
+		quick('copy', 'Copy', true, () => copyContact(entry), 'Copy contact as text')
+	]);
+}
+
+// a birthday in words, in the device's language: with its year if it has one
+function birthdayText(form) {
+	let m = form.bdayRaw.match(/^(?:(\d{4})|--)-?(\d{2})-?(\d{2})/);
+	if (m == null)
+		return form.bdayRaw;
+	// a year before 100 set on its own, as the constructor would read it as 19xx
+	let date = new Date(2000, Number(m[2]) - 1, Number(m[3]));
+	if (date.getMonth() != Number(m[2]) - 1)
+		return form.bdayRaw;
+	if (m[1]) {
+		date.setFullYear(Number(m[1]));
+		// 29 February only in a year that has one
+		if (date.getMonth() != Number(m[2]) - 1)
+			return form.bdayRaw;
+	}
+	return date.toLocaleDateString(undefined, m[1] ? {day: 'numeric', month: 'long', year: 'numeric'} : {day: 'numeric', month: 'long'});
+}
+
+function addressLines(a) {
+	return [a.street, [a.code, a.city].filter(x => x.trim()).join(' ') + (a.region.trim() ? ', ' + a.region : ''), a.country]
+		.map(x => x.trim()).filter(x => x);
+}
+
+// a contact's details, an icon to each kind, and under each value what it is
+function fieldRows(form) {
+	let rows = [];
+	let add = (iconName, label, value, copy, copyLabel) => rows.push(el('div', {class: 'field-row'}, [
+		el('span', {class: 'field-icon'}, [iconName ? icon(iconName) : null]),
+		el('div', {class: 'field-text'}, [value, el('div', {class: 'field-label', text: label})]),
+		copy != null ? iconButton('copy', copyLabel, () => copyValue(copy), 'copy') : null
+	]));
+	form.tels.filter(t => t.value.trim()).forEach((t, i) => {
+		let kind = labelOf(t.kind, TEL_TYPES);
+		add(i == 0 ? 'phone' : null, kind, outsideLink('tel', t.value), t.value, 'Copy ' + kind.toLowerCase() + ' number');
+	});
+	form.emails.filter(m => m.value.trim()).forEach((m, i) => {
+		let kind = labelOf(m.kind, PLACE_TYPES);
+		add(i == 0 ? 'mail' : null, kind, outsideLink('mailto', m.value), m.value, 'Copy ' + kind.toLowerCase() + ' email');
+	});
+	form.adrs.map(a => ({kind: labelOf(a.kind, PLACE_TYPES), lines: addressLines(a).join('\n')})).filter(a => a.lines).forEach((a, i) =>
+		add(i == 0 ? 'pin' : null, a.kind, el('div', {class: 'lines', text: a.lines}), a.lines, 'Copy ' + a.kind.toLowerCase() + ' address'));
+	form.urls.filter(u => u.value.trim()).forEach(u =>
+		add('globe', 'Website', webAddress(u.value) ? outsideLink('web', u.value) : el('div', {text: u.value}), u.value, 'Copy website'));
+	if (form.bdayRaw.trim())
+		add('cake', 'Birthday', el('div', {text: birthdayText(form)}));
+	if (form.nick)
+		add('person', 'Nickname', el('div', {text: form.nick}));
+	if (form.cats.length > 0)
+		add('tag', 'Labels', el('div', {class: 'chips'}, form.cats.map(c => el('span', {class: 'chip', text: c}))));
+	if (form.note.trim())
+		add('text', 'Note', el('div', {class: 'lines', text: form.note}));
+	return rows;
+}
+
+// an address on the web, which is all a website is opened as
+function webAddress(value) {
+	try {
+		let url = new URL(value.trim());
+		return url.protocol == 'http:' || url.protocol == 'https:' ? url.href : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+// A number, an email address or a website, as a link. This frame may open neither another app
+// nor a window, so Peergos opens it, from the value itself: the link's address is there for
+// what a browser shows of a link, and is never followed from here.
+function outsideLink(kind, value) {
+	let href = kind == 'tel' ? 'tel:' + value.replace(/[^0-9+*#,;]/g, '') : kind == 'mailto' ? 'mailto:' + value.trim() : webAddress(value);
+	return el('a', {class: 'value-link', href: href, text: value, onclick: e => { e.preventDefault(); openOutside(kind, value); }});
+}
+
+function openOutside(kind, value) {
+	window.parent.postMessage({type: 'openLink', kind: kind, value: value}, hostOrigin);
+}
+
+// execCommand on a textarea of its own first: the asynchronous clipboard needs Peergos to let
+// this frame write to it, which a server from before it did is without
+function copyText(value) {
+	let area = el('textarea', {readonly: '', class: 'offscreen'});
+	area.value = value;
+	document.body.appendChild(area);
+	area.select();
+	let copied = false;
+	try { copied = document.execCommand('copy'); } catch (e) {}
+	area.remove();
+	if (copied || ! navigator.clipboard)
+		return Promise.resolve(copied);
+	return navigator.clipboard.writeText(value).then(() => true, () => false);
+}
+
+function copyValue(value) {
+	copyText(value).then(copied => status(copied ? 'Copied' : "Couldn't copy"));
+}
+
+// a contact as text to paste into a message: its name, then each detail named
+function contactText(card) {
+	let form = cardToForm(card);
+	let lines = [displayName(card)];
+	let sub = [form.title, form.org != lines[0] ? form.org : ''].filter(x => x.trim()).join(', ');
+	if (sub) lines.push(sub);
+	form.tels.filter(t => t.value.trim()).forEach(t => lines.push(labelOf(t.kind, TEL_TYPES) + ': ' + t.value));
+	form.emails.filter(m => m.value.trim()).forEach(m => lines.push(labelOf(m.kind, PLACE_TYPES) + ' email: ' + m.value));
+	form.adrs.forEach(a => {
+		let adr = addressLines(a);
+		if (adr.length > 0) lines.push(labelOf(a.kind, PLACE_TYPES) + ' address: ' + adr.join(', '));
+	});
+	form.urls.filter(u => u.value.trim()).forEach(u => lines.push('Website: ' + u.value));
+	if (form.bdayRaw.trim()) lines.push('Birthday: ' + birthdayText(form));
+	if (form.note.trim()) lines.push('', form.note);
+	return lines.join('\n');
+}
+
+function copyContact(entry) {
+	copyText(contactText(entry.card)).then(copied => status(copied ? 'Contact copied' : "Couldn't copy"));
+}
+
+// A file name from a contact's or a book's name, in any language: what is not a letter, a
+// digit, - or _ becomes one _, and none is left at either end.
+function vcfFileName(name) {
+	let base = String(name || '').normalize('NFC').replace(/(?:[^\p{L}\p{M}\p{N}\-_]\p{M}*)+/gu, '_')
+		.replace(/^\p{M}+/u, '').replace(/^_+|_+$/g, '');
+	return (base || 'contacts') + '.vcf';
+}
+
+// Exported as stored, every line as it is. Peergos saves it: a link to the text made here
+// would not reach the Android app, which saves it to Downloads itself.
+function exportText(name, vcard) {
+	window.parent.postMessage({type: 'downloadVcf', filename: vcfFileName(name), vcard: vcard}, hostOrigin);
+}
+
+function exportBook() {
+	let book = books.find(b => b.id == currentBook);
+	let texts = cards.filter(c => ! c.unreadable).map(c => c.text.replace(/\s*$/, '\r\n'));
+	exportText(book ? book.name : currentBook, texts.join(''));
+}
+
+// ------------------------------------------------------------------ menus
+
+// One menu at a time, by the button that opened it; on a phone a sheet from the bottom edge,
+// as Android's own are. Escape, Tab, or a click or tap beside it, closes it, and the focus
+// goes back to that button. The arrow keys go through what is in it.
+let menu = null;
+
+function phoneWidth() {
+	return window.matchMedia('(max-width: 760px)').matches;
+}
+
+// items: {icon, label, action, note, current, danger}, '-' between groups, {heading} over one
+function openMenu(anchor, title, items, alignLeft) {
+	closeMenu(false);
+	let sheet = phoneWidth();
+	let list = el('div', {class: 'menu', role: 'menu', 'aria-label': title});
+	items.filter(i => i).forEach(i => {
+		if (i == '-') {
+			list.appendChild(el('div', {class: 'separator', role: 'separator'}));
+		} else if (i.heading) {
+			list.appendChild(el('div', {class: 'menu-heading', role: 'presentation', text: i.heading}));
+		} else {
+			let b = el('button', {type: 'button', role: 'menuitem', class: 'menu-item' + (i.danger ? ' danger' : ''),
+				'aria-current': i.current ? 'true' : 'false', onclick: () => { closeMenu(false); i.action(); }},
+				[icon(i.icon), el('span', {class: 'name', text: i.label}), i.note ? el('span', {class: 'note', text: i.note}) : null]);
+			b.disabled = ! i.action;
+			list.appendChild(b);
+		}
+	});
+	let panel = el('div', {class: sheet ? 'sheet' : 'popover'}, [sheet ? el('h2', {text: title}) : null, list]);
+	let layer = el('div', {class: 'menu-layer' + (sheet ? ' with-scrim' : '')}, [panel]);
+	layer.onclick = e => {
+		if (e.target == layer)
+			closeMenu(true);
+	};
+	panel.onkeydown = e => menuKey(e, list);
+	document.body.appendChild(layer);
+	menu = {layer: layer, anchor: anchor};
+	anchor.setAttribute('aria-expanded', 'true');
+	if (! sheet) {
+		// below the button, and above it where there is no room below; inside the window
+		let r = anchor.getBoundingClientRect(), m = panel.getBoundingClientRect();
+		let left = alignLeft ? r.left : r.right - m.width;
+		let top = r.bottom + 4 + m.height <= innerHeight - 8 || r.top - 4 - m.height < 8 ? r.bottom + 4 : r.top - 4 - m.height;
+		panel.style.left = Math.max(8, Math.min(left, innerWidth - m.width - 8)) + 'px';
+		panel.style.top = Math.max(8, Math.min(top, innerHeight - m.height - 8)) + 'px';
+	}
+	let first = list.querySelector('.menu-item:not(:disabled)');
+	if (first) first.focus();
+}
+
+function closeMenu(refocus) {
+	if (menu == null)
+		return;
+	let closing = menu;
+	menu = null;
+	closing.layer.remove();
+	closing.anchor.setAttribute('aria-expanded', 'false');
+	if (refocus && closing.anchor.isConnected)
+		closing.anchor.focus();
+}
+
+function menuKey(e, list) {
+	let items = Array.from(list.querySelectorAll('.menu-item:not(:disabled)'));
+	let at = items.indexOf(document.activeElement);
+	let go = i => { e.preventDefault(); items[(i + items.length) % items.length].focus(); };
+	if (e.key == 'Escape') {
+		e.preventDefault();
+		closeMenu(true);
+	} else if (e.key == 'Tab') {
+		closeMenu(true);
+	} else if (items.length == 0) {
+		return;
+	} else if (e.key == 'ArrowDown') {
+		go(at + 1);
+	} else if (e.key == 'ArrowUp') {
+		go(at < 0 ? -1 : at - 1);
+	} else if (e.key == 'Home') {
+		go(0);
+	} else if (e.key == 'End') {
+		go(-1);
+	}
+}
+
+// the open book's own: where the rail of books isn't shown, importing into it too
+function bookMenu(anchor, withImport) {
+	let book = books.find(b => b.id == currentBook);
+	let ready = ! loading && ! loadFailed;
+	openMenu(anchor, book ? book.name : 'Address book', [
+		withImport ? {icon: 'upload', label: 'Import .vcf', action: chooseImport} : null,
+		{icon: 'download', label: 'Export as .vcf', action: ready && cards.some(c => ! c.unreadable) ? exportBook : null},
+		{icon: 'edit', label: 'Rename', action: renameBook},
+		'-',
+		{icon: 'trash', label: 'Delete address book', danger: true, action: currentBook == DEFAULT_BOOK ? null : deleteBook}
+	]);
+}
+
+// where the rail isn't shown: the books and labels, to pick one, and a new book or an import
+function booksMenu(anchor) {
+	let labels = labelCounts();
+	let items = books.map(b => ({icon: 'book', label: b.name, current: b.id == currentBook && currentLabel == null,
+		note: b.id == currentBook && ! loading && ! loadFailed ? String(cards.length) : null,
+		action: () => b.id == currentBook && currentLabel != null ? pickLabel(null) : openBook(b.id)}));
+	if (labels.length > 0)
+		items = items.concat(['-', {heading: 'Labels'}], labels.map(([label, count]) =>
+			({icon: 'tag', label: label, current: label == currentLabel, note: String(count), action: () => pickLabel(label)})));
+	openMenu(anchor, 'Address books', items.concat(['-',
+		{icon: 'plus', label: 'New address book', action: newBook},
+		{icon: 'upload', label: 'Import .vcf', action: chooseImport}]), true);
+}
+
+function chooseImport() {
+	document.getElementById('importFile').click();
+}
+
+// files whose contact is on its way to another book: a second move of one would copy it twice
+let moving = new Set();
+
+function contactMenu(anchor, entry) {
+	let others = books.filter(b => b.id != currentBook);
+	openMenu(anchor, displayName(entry.card), [
+		{icon: 'download', label: 'Export as .vcf', action: () => exportText(displayName(entry.card), entry.text)},
+		{icon: 'copy', label: 'Copy contact as text', action: () => copyContact(entry)},
+		others.length > 0 ? '-' : null,
+		others.length > 0 ? {icon: 'book', label: 'Move to another book…', action: moving.has(entry.file) ? null : () => moveMenu(anchor, entry)} : null,
+		'-',
+		{icon: 'trash', label: 'Delete contact', danger: true, action: () => deleteContact(entry)}
+	]);
+}
+
+function moveMenu(anchor, entry) {
+	openMenu(anchor, 'Move to', books.map(b => ({icon: 'book', label: b.name, current: b.id == currentBook,
+		note: b.id == currentBook ? 'Here now' : null,
+		action: b.id == currentBook ? null : async () => {
+			if (moving.has(entry.file))
+				return;
+			moving.add(entry.file);
+			status('Moving', true);
+			try {
+				await moveContact(entry, b.id);
+			} finally {
+				moving.delete(entry.file);
+			}
+		}})));
+}
+
+// ------------------------------------------------------------------ editing
+
+function kindSelect(choices, value, label, onchange) {
+	let s = el('select', {'aria-label': label, onchange: e => onchange(e.target.value)},
 		choices.map(c => el('option', {value: c[0], text: c[1]})));
 	s.value = value;
 	return s;
 }
 
+// A field that wraps rather than scrolls sideways, so the end of a long company name or email
+// address stays in sight. It is one line of text all the same: Enter saves, as it does in any
+// other field, and a line break pasted in is a space.
+function fitHeight(area) {
+	area.style.height = '';
+	if (area.scrollHeight > 0)
+		area.style.height = (area.scrollHeight + area.offsetHeight - area.clientHeight) + 'px';
+}
+
 function renderForm(entry) {
+	closeMenu(false);
 	showDetailPane(true);
 	let pane = document.getElementById('detail');
 	pane.innerHTML = '';
-	let form = entry ? cardToForm(entry.card) : {family: '', given: '', org: '', title: '', bday: '', bdayRaw: '', note: '',
-		tels: [{kind: 'cell', value: ''}], emails: [{kind: 'home', value: ''}], adrs: [], urls: []};
+	let form = entry ? cardToForm(entry.card) : {family: '', given: '', prefix: '', suffix: '', nick: '', org: '', title: '', bday: '', bdayRaw: '', note: '',
+		tels: [{kind: 'cell', value: ''}], emails: [{kind: 'home', value: ''}], adrs: [], urls: [], cats: []};
+	let unedited = JSON.stringify(form, (k, v) => k == 'orig' ? undefined : v);
+	// what else a contact can have, shown once it has it or it is added
+	let extra = new Set(['nick', 'prefix', 'bday', 'url', 'cats', 'note'].filter(k =>
+		k == 'prefix' ? form.prefix || form.suffix : k == 'bday' ? form.bdayRaw : k == 'url' ? form.urls.length : k == 'cats' ? form.cats.length : form[k]));
 
-	let input = (obj, key, placeholder, type) => el('input', {type: type || 'text', placeholder: placeholder, value: obj[key],
-		oninput: e => obj[key] = e.target.value});
-	let remove = (list, item) => el('button', {class: 'link', type: 'button', text: '✕', title: 'Remove',
-		onclick: () => { list.splice(list.indexOf(item), 1); draw(); }});
+	let save = el('button', {class: 'primary', type: 'submit', text: 'Save'});
+	let unsaved = el('span', {class: 'unsaved', text: 'Unsaved changes'});
+	unsaved.hidden = true;
+	let changed = () => unsaved.hidden = JSON.stringify(form, (k, v) => k == 'orig' ? undefined : v) == unedited;
 
-	let body = el('div');
+	let input = (obj, key, attrs) => {
+		let i = el('input', Object.assign({type: 'text', autocomplete: 'off', oninput: e => { obj[key] = e.target.value; changed(); }}, attrs));
+		i.value = obj[key];
+		return i;
+	};
+	let wrapping = (obj, key, attrs) => {
+		let area = el('textarea', Object.assign({rows: '1', class: 'wrapping', autocomplete: 'off',
+			oninput: e => {
+				let value = e.target.value.replace(/[\r\n]+/g, ' ');
+				if (value != e.target.value) e.target.value = value;
+				obj[key] = value;
+				fitHeight(e.target);
+				changed();
+			},
+			onkeydown: e => {
+				// Safari's Enter that ends a composition has isComposing false, keyCode 229
+				if (e.key == 'Enter' && ! e.isComposing && e.keyCode != 229) {
+					e.preventDefault();
+					save.click();
+				}
+			}}, attrs));
+		area.value = obj[key];
+		return area;
+	};
+	let field = (label, control, cls) => el('label', {class: 'field' + (cls ? ' ' + cls : '')}, [el('span', {class: 'field-name', text: label}), control]);
+	let remove = (list, item, label) => iconButton('close', label, () => { list.splice(list.indexOf(item), 1); draw(); changed(); }, 'remove');
+	let addButton = (label, onclick) => button(label, 'plus', {class: 'link add', onclick: onclick});
+	// a new row's first field takes the focus, so it can be typed into straight away
+	let addTo = (list, item, group) => () => {
+		list.push(item());
+		draw();
+		changed();
+		let fields = body.querySelectorAll('[data-group="' + group + '"] .item');
+		let last = fields[fields.length - 1];
+		if (last) last.querySelector('input, textarea').focus();
+	};
+
+	let body = el('div', {class: 'edit-body'});
+	let labelInput = null, commitLabel = null;
 	let draw = () => {
 		body.innerHTML = '';
-		body.appendChild(el('h3', {text: 'Name'}));
-		body.appendChild(el('div', {class: 'row'}, [input(form, 'given', 'First name'), input(form, 'family', 'Last name')]));
-		body.appendChild(el('div', {class: 'row'}, [input(form, 'org', 'Company'), input(form, 'title', 'Job title')]));
+		let names = [field('First name', wrapping(form, 'given', {name: 'given'})), field('Last name', wrapping(form, 'family', {name: 'family'}))];
+		if (extra.has('prefix'))
+			names.push(field('Name prefix', wrapping(form, 'prefix', {name: 'prefix'})), field('Name suffix', wrapping(form, 'suffix', {name: 'suffix'})));
+		names.push(field('Company', wrapping(form, 'org', {name: 'org'})), field('Job title', wrapping(form, 'title', {name: 'title'})));
+		body.appendChild(el('div', {class: 'pair'}, names));
+		if (extra.has('nick'))
+			body.appendChild(field('Nickname', wrapping(form, 'nick', {name: 'nick'})));
 
-		body.appendChild(el('h3', {text: 'Phone'}));
-		form.tels.forEach(t => body.appendChild(el('div', {class: 'row'}, [
-			kindSelect(TEL_TYPES, t.kind, v => t.kind = v), input(t, 'value', 'Phone', 'tel'), remove(form.tels, t)])));
-		body.appendChild(el('button', {type: 'button', class: 'link', text: '+ Add phone',
-			onclick: () => { form.tels.push({kind: 'cell', value: ''}); draw(); }}));
+		body.appendChild(el('fieldset', {'data-group': 'tel'}, [el('legend', {text: 'Phone'})].concat(
+			form.tels.map(t => el('div', {class: 'item'}, [
+				input(t, 'value', {type: 'tel', 'aria-label': 'Phone'}),
+				kindSelect(TEL_TYPES, t.kind, 'Kind of phone', v => { t.kind = v; changed(); }),
+				remove(form.tels, t, 'Remove phone')])),
+			[addButton('Add phone', addTo(form.tels, () => ({kind: 'cell', value: ''}), 'tel'))])));
 
-		body.appendChild(el('h3', {text: 'Email'}));
-		form.emails.forEach(m => body.appendChild(el('div', {class: 'row'}, [
-			kindSelect(PLACE_TYPES, m.kind, v => m.kind = v), input(m, 'value', 'Email', 'email'), remove(form.emails, m)])));
-		body.appendChild(el('button', {type: 'button', class: 'link', text: '+ Add email',
-			onclick: () => { form.emails.push({kind: 'home', value: ''}); draw(); }}));
+		body.appendChild(el('fieldset', {'data-group': 'email'}, [el('legend', {text: 'Email'})].concat(
+			form.emails.map(m => el('div', {class: 'item'}, [
+				wrapping(m, 'value', {inputmode: 'email', 'aria-label': 'Email', spellcheck: 'false', autocapitalize: 'off'}),
+				kindSelect(PLACE_TYPES, m.kind, 'Kind of email', v => { m.kind = v; changed(); }),
+				remove(form.emails, m, 'Remove email')])),
+			[addButton('Add email', addTo(form.emails, () => ({kind: 'home', value: ''}), 'email'))])));
 
-		body.appendChild(el('h3', {text: 'Address'}));
-		form.adrs.forEach(a => body.appendChild(el('div', {class: 'row address'}, [
-			kindSelect(PLACE_TYPES, a.kind, v => a.kind = v),
-			el('div', {class: 'adr'}, [
-				Object.assign(input(a, 'street', 'Street'), {className: 'wide'}),
-				input(a, 'city', 'City'), input(a, 'region', 'State / region'),
-				input(a, 'code', 'Postcode'), input(a, 'country', 'Country')]),
-			remove(form.adrs, a)])));
-		body.appendChild(el('button', {type: 'button', class: 'link', text: '+ Add address',
-			onclick: () => { form.adrs.push({kind: 'home', street: '', city: '', region: '', code: '', country: ''}); draw(); }}));
+		body.appendChild(el('fieldset', {'data-group': 'adr'}, [el('legend', {text: 'Address'})].concat(
+			form.adrs.map(a => el('div', {class: 'item address'}, [
+				el('div', {class: 'address-head'}, [
+					kindSelect(PLACE_TYPES, a.kind, 'Kind of address', v => { a.kind = v; changed(); }),
+					remove(form.adrs, a, 'Remove address')]),
+				field('Street', wrapping(a, 'street')),
+				el('div', {class: 'pair'}, [field('Postcode', input(a, 'code')), field('City', input(a, 'city'))]),
+				el('div', {class: 'pair'}, [field('Region', input(a, 'region')), field('Country', input(a, 'country'))])])),
+			[addButton('Add address', addTo(form.adrs, () => ({kind: 'home', street: '', city: '', region: '', code: '', country: ''}), 'adr'))])));
 
-		body.appendChild(el('h3', {text: 'Website'}));
-		form.urls.forEach(u => body.appendChild(el('div', {class: 'row'}, [input(u, 'value', 'https://', 'url'), remove(form.urls, u)])));
-		body.appendChild(el('button', {type: 'button', class: 'link', text: '+ Add website',
-			onclick: () => { form.urls.push({value: ''}); draw(); }}));
+		if (extra.has('bday'))
+			body.appendChild(field('Birthday', input(form, 'bday', {type: 'date', name: 'bday'}), 'short'));
+		if (extra.has('url'))
+			form.urls.forEach(u => body.appendChild(el('div', {class: 'with-remove', 'data-group': 'url'}, [
+				field('Website', wrapping(u, 'value', {inputmode: 'url', spellcheck: 'false', autocapitalize: 'off', name: 'url'})),
+				remove(form.urls, u, 'Remove website')])));
+		if (extra.has('cats'))
+			body.appendChild(labelsField());
+		if (extra.has('note')) {
+			let note = el('textarea', {rows: '4', name: 'note', placeholder: 'Add a note', oninput: e => { form.note = e.target.value; changed(); }});
+			note.value = form.note;
+			body.appendChild(field('Note', note));
+		}
 
-		body.appendChild(el('h3', {text: 'Other'}));
-		body.appendChild(el('div', {class: 'row'}, [el('label', {text: 'Birthday'}), input(form, 'bday', '', 'date')]));
-		let note = el('textarea', {rows: '4', placeholder: 'Note', oninput: e => form.note = e.target.value});
-		note.value = form.note;
-		body.appendChild(el('div', {class: 'row'}, [note]));
+		let more = [
+			extra.has('nick') ? null : {key: 'nick', icon: 'person', label: 'Nickname'},
+			extra.has('prefix') ? null : {key: 'prefix', icon: 'person', label: 'Name prefix and suffix'},
+			extra.has('bday') ? null : {key: 'bday', icon: 'cake', label: 'Birthday'},
+			{key: 'url', icon: 'globe', label: 'Website'},
+			extra.has('cats') ? null : {key: 'cats', icon: 'tag', label: 'Labels'},
+			extra.has('note') ? null : {key: 'note', icon: 'text', label: 'Note'}
+		].filter(x => x);
+		let addField = el('button', {type: 'button', class: 'add-field', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: e =>
+			openMenu(e.currentTarget, 'Add field', more.map(m => ({icon: m.icon, label: m.label, action: () => showField(m.key)})), true)},
+			[icon('plus'), el('span', {text: 'Add field'}), icon('chevron')]);
+		body.appendChild(el('div', {}, [addField]));
+		requestAnimationFrame(() => body.querySelectorAll('textarea.wrapping').forEach(fitHeight));
+	};
+	let showField = key => {
+		extra.add(key);
+		if (key == 'url')
+			form.urls.push({value: ''});
+		draw();
+		changed();
+		let shown = key == 'url' ? Array.from(body.querySelectorAll('[name="url"]')).pop()
+			: key == 'cats' ? labelInput : body.querySelector('[name="' + key + '"]');
+		if (shown) shown.focus();
+	};
+
+	// Labels as chips, each with its own remove; a new one is typed, and added with Enter or a
+	// comma, picked from those the book already has, or added as the field is left.
+	let labelsField = () => {
+		let chips = el('div', {class: 'chips'});
+		let suggestions = el('datalist', {id: 'labelSuggestions'}, labelCounts().map(([l]) => el('option', {value: l})));
+		labelInput = el('input', {type: 'text', class: 'chip-input', list: 'labelSuggestions', autocomplete: 'off', 'aria-label': 'Add a label', placeholder: 'Add a label'});
+		let drawChips = () => {
+			chips.innerHTML = '';
+			form.cats.forEach(c => chips.appendChild(el('span', {class: 'chip'}, [el('span', {text: c}),
+				iconButton('close', 'Remove label ' + c, () => { form.cats.splice(form.cats.indexOf(c), 1); drawChips(); changed(); labelInput.focus(); })])));
+			chips.appendChild(labelInput);
+		};
+		let commit = () => {
+			labelInput.value.split(',').map(v => v.trim()).filter(v => v && ! form.cats.includes(v)).forEach(v => form.cats.push(v));
+			if (labelInput.value) {
+				labelInput.value = '';
+				drawChips();
+				changed();
+			}
+		};
+		labelInput.onkeydown = e => {
+			// a key that is part of composing a character, as in the fields
+			if (e.isComposing || e.keyCode == 229)
+				return;
+			if (e.key == 'Enter' || e.key == ',') {
+				e.preventDefault();
+				commit();
+				labelInput.focus();
+			} else if (e.key == 'Backspace' && labelInput.value == '' && form.cats.length > 0) {
+				form.cats.pop();
+				drawChips();
+				changed();
+				labelInput.focus();
+			}
+		};
+		// a label picked from the suggestions is added as it is picked
+		labelInput.oninput = e => {
+			if (e.inputType == 'insertReplacementText' || e.inputType == null) {
+				commit();
+				labelInput.focus();
+			}
+		};
+		labelInput.onblur = commit;
+		commitLabel = commit;
+		drawChips();
+		return el('div', {class: 'field'}, [el('span', {class: 'field-name', id: 'labelsName', text: 'Labels'}),
+			el('div', {class: 'chips-box', role: 'group', 'aria-labelledby': 'labelsName', onclick: e => { if (e.target == e.currentTarget) labelInput.focus(); }}, [chips]), suggestions]);
 	};
 	draw();
 
@@ -1228,11 +1811,14 @@ function renderForm(entry) {
 	};
 	// One save at a time: a second click, or Enter, while the first is on its way would save a new
 	// contact twice, as two contacts.
-	let save = el('button', {class: 'primary', type: 'submit', text: 'Save'});
-	let element = el('form', {class: 'detail', onsubmit: e => {
+	let element = el('form', {class: 'edit', autocomplete: 'off', onsubmit: e => {
 		e.preventDefault();
 		if (save.disabled)
 			return;
+		if (labelInput) {
+			labelInput.onblur = null;
+			commitLabel();
+		}
 		let empty = !form.given.trim() && !form.family.trim() && !form.org.trim()
 			&& !form.tels.some(t => t.value.trim()) && !form.emails.some(m => m.value.trim());
 		if (empty) {
@@ -1246,17 +1832,25 @@ function renderForm(entry) {
 			save.textContent = 'Save';
 		});
 	}}, [
-		el('h1', {text: entry ? 'Edit contact' : 'New contact'}),
-		body,
-		el('div', {class: 'actions', style: 'margin-top: 24px'}, [
-			save,
-			el('button', {type: 'button', text: 'Cancel', onclick: cancel})
-		])
+		el('div', {class: 'edit-bar'}, [
+			iconButton('close', 'Close without saving', cancel, 'close'),
+			el('h1', {text: entry ? 'Edit contact' : 'New contact'}),
+			unsaved,
+			el('button', {type: 'button', class: 'cancel', text: 'Cancel', onclick: cancel}),
+			save
+		]),
+		body
 	]);
 	pane.appendChild(element);
-	let first = element.querySelector('input');
+	pane.scrollTop = 0;
+	let first = body.querySelector('textarea, input');
 	if (first) first.focus();
 }
+
+window.addEventListener('resize', () => {
+	document.querySelectorAll('#detail textarea.wrapping').forEach(fitHeight);
+	fitIndex();
+});
 
 let statusTimer = null;
 function status(message, sticky) {
@@ -1287,12 +1881,13 @@ async function start() {
 	await openBook(books.some(b => b.id == remembered) ? remembered : DEFAULT_BOOK);
 }
 
+document.querySelectorAll('i[data-icon]').forEach(i => i.replaceWith(icon(i.dataset.icon)));
 document.getElementById('newBookButton').addEventListener('click', () => newBook());
-document.getElementById('bookSelect').addEventListener('change', e => onBookSelect(e.target.value));
-document.getElementById('renameBookButton').addEventListener('click', () => renameBook());
-document.getElementById('deleteBookButton').addEventListener('click', () => deleteBook());
+document.getElementById('bookSwitch').addEventListener('click', e => booksMenu(e.currentTarget));
+document.getElementById('bookMenuButton').addEventListener('click', e => bookMenu(e.currentTarget, true));
 document.getElementById('newContactButton').addEventListener('click', () => newContact());
-document.getElementById('importButton').addEventListener('click', () => document.getElementById('importFile').click());
+document.getElementById('newContactFab').addEventListener('click', () => newContact());
+document.getElementById('importButton').addEventListener('click', () => chooseImport());
 document.getElementById('importFile').addEventListener('change', e => importFiles(e.target));
 document.getElementById('search').addEventListener('input', () => renderContacts());
 

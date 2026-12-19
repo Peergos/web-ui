@@ -9,28 +9,35 @@
 <body>
 <div id="app">
 	<aside id="books">
-		<div class="pane-head"><h2>Address books</h2></div>
-		<ul class="scroll" id="bookList"></ul>
-		<div class="foot"><button type="button" id="newBookButton">+ New address book</button></div>
+		<div class="pane-head">
+			<h2 class="section">Address books</h2>
+			<button type="button" class="icon-button" id="newBookButton" aria-label="New address book" title="New address book"><i data-icon="plus"></i></button>
+		</div>
+		<div class="scroll">
+			<ul id="bookList"></ul>
+			<h2 class="section" id="labelsHead" hidden>Labels</h2>
+			<ul id="labelList"></ul>
+		</div>
+		<div class="foot"><button type="button" id="importButton"><i data-icon="upload"></i><span>Import .vcf</span></button></div>
 	</aside>
 	<section id="list">
 		<div class="pane-head">
-			<h2 id="bookTitle"></h2>
-			<select id="bookSelect" aria-label="Address book"></select>
-			<button type="button" class="link" id="renameBookButton" title="Rename address book">Rename</button>
-			<button type="button" class="link" id="deleteBookButton" title="Delete address book">Delete</button>
-		</div>
-		<div class="pane-head">
-			<button type="button" class="primary" id="newContactButton">+ New contact</button>
-			<button type="button" id="importButton">Import .vcf</button>
+			<button type="button" id="bookSwitch" aria-haspopup="menu" aria-expanded="false" title="Address books and labels"><i data-icon="book"></i><span id="bookSwitchName"></span><i data-icon="chevron"></i></button>
+			<div class="list-title"><h2 id="bookTitle"></h2><span class="count" id="bookCount"></span></div>
+			<button type="button" class="primary" id="newContactButton"><i data-icon="plus"></i><span>New</span></button>
+			<button type="button" class="icon-button" id="bookMenuButton" aria-haspopup="menu" aria-expanded="false" aria-label="Import, export, rename or delete" title="Import, export, rename or delete"><i data-icon="more"></i></button>
 			<input type="file" id="importFile" accept=".vcf,text/vcard" multiple hidden>
 		</div>
-		<div class="search"><input id="search" type="search" placeholder="Search" aria-label="Search contacts"></div>
-		<ul class="scroll" id="contacts"></ul>
+		<div class="search"><i data-icon="search"></i><input id="search" type="search" placeholder="Search contacts" aria-label="Search contacts"></div>
+		<div class="list-body">
+			<ul class="scroll" id="contacts"></ul>
+			<div id="azIndex" aria-hidden="true" hidden></div>
+		</div>
+		<button type="button" class="primary" id="newContactFab"><i data-icon="plus"></i><span>New contact</span></button>
 	</section>
 	<main id="detail"></main>
 </div>
-<div id="status"></div>
+<div id="status" role="status"></div>
 <script src="address-book.js"></script>
 </body>
 </html>
