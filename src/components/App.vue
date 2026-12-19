@@ -189,6 +189,7 @@ const Launcher = require("../views/Launcher.vue");
 const SharedWith = require("../views/SharedWith.vue");
 const Sync = require("../views/Sync.vue");
 const Mount = require("../views/Mount.vue");
+const Trash = require("../views/Trash.vue");
 
 const ServerMessages = require("./ServerMessages.vue");
 
@@ -230,6 +231,7 @@ module.exports = {
 		SharedWith,
                 Sync,
                 Mount,
+                Trash,
 		AppTab,
 		AppTabs,
 		Login,
@@ -593,7 +595,7 @@ module.exports = {
 	    }
 
             const that = this;
-            const sidebarApps = ["Drive", "NewsFeed", "Social", "Calendar", "AddressBook", "Email", "Launcher", "SharedWith", "Sync", "Mount"]
+            const sidebarApps = ["Drive", "NewsFeed", "Social", "Calendar", "AddressBook", "Email", "Launcher", "SharedWith", "Sync", "Mount", "Trash"]
             const inDrive = this.currentView == "Drive";
             // Opened once the drive has listed the folder; before sign-in there is no drive yet.
             const whenListed = function (then) {

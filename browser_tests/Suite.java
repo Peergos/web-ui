@@ -125,6 +125,7 @@ public class Suite {
             t("a search of nested folders, ended by closing its dialog", () -> SearchDialogTest.run(args1));
             t("the drive stays put behind the search dialog and a phone's navigation panel", () -> OverlayScrollTest.run(args1));
             t("a delete that fails part way leaves the drive usable", () -> DeleteSpinnerTest.run(args1));
+            t("deleting to the trash, then restoring, deleting permanently and emptying it", () -> TrashTest.run(args1));
             t("a copy over the quota is refused and leaves the drive usable", () -> CopyOverQuotaTest.run(args1));
             t("a drag that lands nowhere leaves what was cut to paste", () -> DragThenPasteTest.run(args1));
             t("a file with a secret link moved, its question answered and closed, and a folder with one inside", () -> MoveSharedFileTest.run(args1));

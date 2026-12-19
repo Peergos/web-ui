@@ -107,7 +107,8 @@
         {{ translate("DRIVE.DESELECT") }}
       </li>
       <li class="divider" v-if="isWritable || canEditArchive" aria-hidden="true"></li>
-      <li id="delete" class="is-danger" v-if="isWritable || canEditArchive" @keyup.enter="deleteFilesMultiSelect()" @click="deleteFilesMultiSelect()">{{ translate("DRIVE.DELETE") }}</li>
+      <li id="trash-files" v-if="canTrashHere" @keyup.enter="trashFilesMultiSelect()" @click="trashFilesMultiSelect()">{{ translate("DRIVE.TRASH") }}</li>
+      <li id="delete" class="is-danger" v-if="isWritable || canEditArchive" @keyup.enter="deleteFilesMultiSelect()" @click="deleteFilesMultiSelect()">{{ translate(canTrashHere ? "DRIVE.DELETE.FOREVER" : "DRIVE.DELETE") }}</li>
     </DriveSelected>
     </transition>
     <transition name="drop">
@@ -315,6 +316,9 @@
           {{ translate("DRIVE.INSTALL") }}
         </li>
         <li class="divider" v-if="isWritable || canEditArchive" aria-hidden="true"></li>
+        <li id="trash-file" v-if="canTrashHere" @keyup.enter="trashFile" @click="trashFile">
+          {{ translate("DRIVE.TRASH") }}
+        </li>
         <li
           id="delete-file"
           class="is-danger"
@@ -322,7 +326,7 @@
           @keyup.enter="deleteFile"
           @click="deleteFile"
         >
-          {{ translate("DRIVE.DELETE") }}
+          {{ translate(canTrashHere ? "DRIVE.DELETE.FOREVER" : "DRIVE.DELETE") }}
         </li>
       </DriveMenu>
     </transition>
@@ -494,6 +498,7 @@ const Search = require("../components/Search.vue");
 const Markup = require("../components/viewers/Markup.vue");
 const Hex = require("../components/viewers/Hex.vue");
 const ProgressBar = require("../components/drive/ProgressBar.vue");
+const ToastAction = require("../components/toast/ToastAction.vue");
 const DriveMenu = require("../components/drive/DriveMenu.vue");
 const DriveSelected = require("../components/drive/DriveSelected.vue");
 
@@ -524,6 +529,7 @@ const launcherMixin = require("../mixins/launcher/index.js");
 const sandboxMixin = require("../mixins/sandbox/index.js");
 const errorsMixin = require("../mixins/errors/index.js");
 const loginReads = require("../mixins/login-reads/index.js");
+const trashMixin = require("../mixins/trash/index.js");
 
 module.exports = {
 	components: {
@@ -692,7 +698,7 @@ module.exports = {
             disallowedFilenames: new Map(),
 		};
 	},
-	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder, localServer],
+	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder, localServer, trashMixin],
         mounted: function() {
                         let grid = localStorage.getItem("isGrid");
                         if (grid != null)
@@ -881,6 +887,10 @@ module.exports = {
                 return false;
             }
 		},
+        // what is deleted here can go to our trash first
+        canTrashHere() {
+            return this.isWritable && this.archive == null && this.canTrash(this.currentDir);
+        },
         // an archive that can be written to gets the actions that only rewrite its tail
         canEditArchive() {
             return this.archive != null && this.canWriteToArchive();
@@ -1108,6 +1118,9 @@ module.exports = {
 		this.confirmHidden();
 		// an open still waiting for the apps would otherwise bring the drive back
 		this.closed = true;
+		// its Undo would put things back out of sight of the view that follows
+		if (this.undoToast != null)
+			this.$toast.dismiss(this.undoToast);
 	},
 
 
@@ -1318,6 +1331,7 @@ module.exports = {
 				}
 			    });
 			} else {
+				loginReads.whenFinished(() => this.purgeTrashInBackground());
 				const props = this.getPropsFromUrl();
 
 				// const app = props == null ? null : props.app;
@@ -1907,7 +1921,7 @@ module.exports = {
                             }
                             let allowedFiles = arr.filter(function (f) {
                                 return that.disallowedFilenames.get(f.name()) == null
-                                    && !f.name().includes("/") && (that.path.length != 1 || [".keystore", ".apps", ".capabilitycache", ".from-friends.cborstream", ".groups-from-friends.cborstream", ".from-us.cborstream", ".feed", ".posts", ".annotations", ".blocked-usernames.txt", ".blocked-users.cbor", ".profile", ".messaging", ".social-state.cbor", ".transactions", "shared"].indexOf(f.name()) == -1);
+                                    && !f.name().includes("/") && (that.path.length != 1 || [".keystore", ".apps", ".capabilitycache", ".from-friends.cborstream", ".groups-from-friends.cborstream", ".from-us.cborstream", ".feed", ".posts", ".annotations", ".blocked-usernames.txt", ".blocked-users.cbor", ".profile", ".messaging", ".social-state.cbor", ".transactions", ".trash", "shared"].indexOf(f.name()) == -1);
                             });
                             if (arr.length != allowedFiles.length && that.path.length != 1) {
                                 console.log('Folder contains files with disallowed filenames!');
@@ -4436,6 +4450,79 @@ module.exports = {
 			this.prompt_consumer_func = deleteFn;
 			this.prompt_action = this.translate("PROMPT.OK");
 			this.showPrompt = true;
+		},
+
+		trashFilesMultiSelect() {
+			let selected = this.selectedFiles.slice();
+			if (selected.length == 0)
+				return;
+			this.selectedFiles = [];
+			this.trashSelection(selected);
+		},
+
+		trashFile() {
+			if (this.selectedFiles.length == 0)
+				return;
+			this.closeMenu();
+			let file = this.selectedFiles[0];
+			this.selectedFiles = this.selectedFiles.filter(f => f !== file);
+			this.trashSelection([file]);
+		},
+
+		// One move each, in turn: those done before a failure stay in the trash, and are counted as gone. The toast
+		// offers to undo the move, as long as it shows.
+		async trashSelection(selected) {
+			this.showSpinner = true;
+			let parent = this.currentDir;
+			let folder = this.path.slice();
+			let moved = [];
+			try {
+				for (const item of selected) {
+					if (selected.length > 1)
+						this.spinnerMessage = (moved.length + 1) + " / " + selected.length;
+					let file = item.isWrapper ? await this.trashCall(item.getFile()) : item;
+					moved.push(await this.moveToTrash(file, parent, folder));
+				}
+			} catch (t) {
+				if (t.getMessage != null)
+					this.deleteFailed(t);
+				else // a JavaScript error, which deleteFailed can't read
+					this.$toast.error(String(t), {timeout: false});
+			}
+			// not once Drive has gone, where its Undo would act out of sight
+			if (moved.length > 0 && ! this.closed) {
+				// one at a time: the latest move's replaces the last
+				if (this.undoToast != null)
+					this.$toast.dismiss(this.undoToast);
+				// only its buttons act on it: a tap beside Undo, or a press that slides, doesn't throw it away
+				this.undoToast = this.$toast({component: ToastAction, props: {
+					text: moved.length == 1 ? this.translate("DRIVE.TRASHED.ONE") : this.translate("DRIVE.TRASHED").replace("$COUNT", moved.length),
+					label: this.translate("DRIVE.TRASHED.UNDO"),
+				}, listeners: {action: () => this.undoTrash(moved)}}, {timeout: 10000, closeOnClick: false, draggable: false});
+			}
+			this.spinnerMessage = '';
+			this.updateCurrentDirectory(null, () => {
+				this.showSpinner = false;
+			});
+			this.refreshTrashBytes();
+		},
+
+		// back where they were, as Restore puts them, for the toast's Undo, which says where they went
+		async undoTrash(ids) {
+			this.showSpinner = true;
+			try {
+				let paths = await this.restoreTrashed(ids);
+				if (paths.length == 1)
+					this.toastRestored(paths[0]);
+				else if (paths.length > 1)
+					this.$toast(this.translate("DRIVE.UNTRASHED").replace("$COUNT", paths.length));
+			} catch (t) {
+				this.trashFailed(t);
+			}
+			this.updateCurrentDirectory(null, () => {
+				this.showSpinner = false;
+			});
+			this.refreshTrashBytes();
 		},
 
 		deleteFile() {
