@@ -273,6 +273,9 @@ module.exports = {
             		    sessionStorage.removeItem(idKey);
                         that.$store.commit('SET_CONTEXT', context);
                         that.$store.commit('USER_LOGIN', true);
+                        // the Android app stays signed in, as after signing in
+                        if (typeof window.Android !== "undefined")
+                            setRootKeyIntoCacheProm(context.username, context.rootKey.toByteArray());
 			that.installDefaultApp().thenApply(function(props) {
                             that.initSandboxedApps().thenApply(function(res) {
                                 that.$store.commit('CURRENT_VIEW', 'Drive');
