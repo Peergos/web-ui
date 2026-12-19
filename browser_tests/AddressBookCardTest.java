@@ -1,0 +1,381 @@
+import peergos.server.Builder;
+import peergos.shared.Crypto;
+import peergos.shared.user.UserContext;
+
+import java.nio.file.*;
+import java.util.*;
+import java.util.stream.*;
+
+/** Address Book's contact card: labels, the quick actions, export and copy, the menus, the fields
+ *  added on request, and the letters down a phone's list.
+ *
+ *  What is saved is read back over the api, line by line: a label taken off or added, a prefix
+ *  or a nickname, changes its own line and no other, and a save with nothing changed keeps
+ *  every line. What leaves the app - a number to call, an address to write to, a website, a
+ *  .vcf file - is read where Peergos opens or saves it, and an export is the stored text itself.
+ *
+ *  Usage: java -cp ../server/Peergos.jar AddressBookCardTest.java [engine] [peergos url]
+ */
+public class AddressBookCardTest {
+
+    static final String CRLF = "\r\n";
+
+    public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (AssertionError e) {
+            System.out.println(e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    static String card(String... lines) {
+        return "BEGIN:VCARD" + CRLF + String.join(CRLF, lines) + CRLF + "END:VCARD" + CRLF;
+    }
+
+    /** A card's lines, but for its revision, which every save writes anew. */
+    static Set<String> lines(String card) {
+        return Arrays.stream(card.split(CRLF)).filter(l -> ! l.isEmpty() && ! l.startsWith("REV:")
+                && ! l.equals("BEGIN:VCARD") && ! l.equals("END:VCARD")).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    static String waitForCard(UserContext api, String book, String uid, String text) {
+        long until = System.currentTimeMillis() + 60_000;
+        while (System.currentTimeMillis() < until) {
+            Optional<String> c = AddressBookTest.stored(api, book).stream().filter(x -> x.contains("UID:" + uid + CRLF) && x.contains(text)).findFirst();
+            if (c.isPresent())
+                return c.get();
+            WebDriver.sleep(1000);
+        }
+        throw new AssertionError("Nothing stored for " + uid + " with " + text + ": " + AddressBookTest.stored(api, book));
+    }
+
+    static Object inFrame(WebDriver d, String body, Object... args) {
+        return AddressBookTest.inFrame(d, body, args);
+    }
+
+    static Object waitInFrame(WebDriver d, String what, String body, Object... args) {
+        return AddressBookTest.waitInFrame(d, what, body, args);
+    }
+
+    static String quick(String label) {
+        return "[...document.querySelectorAll('#detail .quick')].find(b => b.textContent.trim() === '" + label + "')";
+    }
+
+    // what leaves the page through Peergos: the links it follows, the files it saves, and the
+    // windows it opens, each recorded rather than acted on
+    static final String RECORD = "window.__links = []; window.__saved = []; window.__opened = [];"
+            + " HTMLAnchorElement.prototype.click = function() { window.__links.push(this.href + ' ' + this.target + ' ' + this.download); };"
+            + " const made = URL.createObjectURL; URL.createObjectURL = b => { b.text().then(t => window.__saved.push(t)); return made.call(URL, b); };"
+            + " window.open = function() { window.__opened.push(Array.from(arguments).join(' ')); return null; }; return 1;";
+
+    // what the page is wider than, or a text is cut off at: each named by where it is
+    static final String OVERFLOW = "const out = [], root = document.documentElement;"
+            + " if (root.scrollWidth > root.clientWidth) out.push('page ' + root.scrollWidth + '>' + root.clientWidth);"
+            + " for (const pane of ['#books', '#list', '#detail', '#contacts']) { const p = document.querySelector(pane);"
+            + "   if (p && p.offsetWidth > 0 && p.scrollWidth > p.clientWidth + 1) out.push(pane + ' ' + p.scrollWidth + '>' + p.clientWidth); }"
+            + " const detail = document.getElementById('detail').getBoundingClientRect();"
+            + " for (const e of document.querySelectorAll('#detail *')) { const r = e.getBoundingClientRect();"
+            + "   if (r.width == 0 || r.height == 0) continue;"
+            + "   if (r.right > detail.right + 1 || r.left < detail.left - 1) out.push((e.className || e.tagName) + ' ' + Math.round(r.left) + '-' + Math.round(r.right));"
+            + "   if (['H1', 'TEXTAREA'].includes(e.tagName) || e.matches('.sub, .field-text > *, .field-label') || e.matches('.field-text a')) {"
+            + "     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).textOverflow != 'ellipsis') out.push('cut ' + (e.className || e.tagName) + ' ' + e.scrollWidth + '>' + e.clientWidth); } }"
+            + " return out.slice(0, 6).join(', ');";
+
+    public static void run(String[] args) throws Exception {
+        String engine = args.length > 0 ? args[0] : "firefox";
+        String given = args.length > 1 ? args[1] : null;
+        boolean headless = ! "0".equals(System.getenv("HEADLESS"));
+        Server own = given == null ? Server.start(Paths.get("..", "server").toAbsolutePath().normalize()) : null;
+        String url = own != null ? own.url() : given;
+        Crypto crypto = Builder.initCrypto();
+        String me = "abcard" + (System.currentTimeMillis() % 100000);
+        try {
+            NoAppsYetTest.signUp(url, me, crypto);
+            UserContext api = NewsFeedViewTest.signInApi(url, me, crypto);
+            String dir = ".apps/contacts/data/default";
+            String book = me + "/" + dir;
+            String dana = card("VERSION:3.0", "UID:dana-1", "FN:Dana Example", "N:Example;Dana;;;", "ORG:Acme", "TITLE:Engineer",
+                    "TEL;TYPE=CELL:+44 20 7946 0002", "EMAIL;TYPE=WORK:dana@example.org", "URL:https://example.org/dana",
+                    "CATEGORIES:Work", "X-ABLABEL:kept", "CATEGORIES:Friends,Book club");
+            String eve = card("VERSION:3.0", "UID:eve-1", "FN:Eve Sample", "N:Sample;Eve;;;", "NICKNAME:Evie", "CATEGORIES:Work",
+                    "TEL;TYPE=WORK:+1 555 0101", "item1.X-CUSTOM;X-A=b:kept as it is");
+            String frank = card("VERSION:3.0", "UID:frank-1", "FN:Frank Plain", "N:Plain;Frank;;;", "NOTE:No phone or email");
+            String word = "Wolfeschlegelsteinhausenbergerdorff";
+            String lengthy = card("VERSION:3.0", "UID:long-1", "FN:" + word + word, "N:" + word + word + ";;;;",
+                    "ORG:" + "Supercalifragilistic".repeat(5), "TITLE:" + "Chief ".repeat(20).trim(), "TEL;TYPE=CELL:+44 20 7946 0003",
+                    "EMAIL;TYPE=HOME:" + "a".repeat(80) + "@example.org", "URL:https://example.org/" + "b".repeat(120),
+                    "ADR;TYPE=HOME:;;" + "Long Street ".repeat(12).trim() + ";Town;;AB1 2CD;United Kingdom", "NOTE:" + "c".repeat(300));
+            AddressBookTest.store(api, dir, "dana-1.vcf", dana);
+            AddressBookTest.store(api, dir, "eve-1.vcf", eve);
+            AddressBookTest.store(api, dir, "frank-1.vcf", frank);
+            AddressBookTest.store(api, dir, "long-1.vcf", lengthy);
+            // enough under other letters for a phone's list to scroll
+            String letters = "BCGHJKLMNOQRTUVYZ";
+            for (char c : letters.toCharArray())
+                AddressBookTest.store(api, dir, c + "-1.vcf", card("VERSION:3.0", "UID:" + c + "-1", "FN:" + c + "ina " + c + "oss", "N:" + c + "oss;" + c + "ina;;;"));
+            int total = 4 + letters.length();
+
+            try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-abcard-"), headless)) {
+                d.setWindowRect(1280, 900);
+                NewsFeedViewTest.signIn(d, url, me);
+                Page.gotoView(d, "Address Book", "saveCard", "__addressBook");
+                waitInFrame(d, "the stored contacts", "return document.querySelectorAll('#contacts li.card').length == arguments[0] ? true : null", total);
+
+                // the labels the book's contacts have, each with how many; one picked lists only those
+                String rail = "return [...document.querySelectorAll('#labelList .list-row')].map(r => r.querySelector('.name').textContent + ' ' + r.querySelector('.count').textContent).join('|')";
+                Object labels = waitInFrame(d, "the labels", rail + " || null");
+                if (! "Book club 1|Friends 1|Work 2".equals(labels))
+                    throw new AssertionError("Each label should be listed once, with how many contacts have it: " + labels);
+                Object bookName = inFrame(d, "return document.getElementById('bookTitle').textContent");
+                inFrame(d, "[...document.querySelectorAll('#labelList .list-row')].find(r => r.textContent.startsWith('Work')).click(); return 1;");
+                Object picked = waitInFrame(d, "the label's contacts", "const n = [...document.querySelectorAll('#contacts li.card .names > div:first-child')].map(x => x.textContent).join('|');"
+                        + " return document.getElementById('bookTitle').textContent == 'Work' ? n + ' ' + document.getElementById('bookCount').textContent : null");
+                if (! "Dana Example|Eve Sample 2".equals(picked))
+                    throw new AssertionError("A label should list only its contacts, under its name: " + picked);
+                inFrame(d, "document.querySelector('#bookList .list-row[aria-current=\"true\"]').click(); return 1;");
+                waitInFrame(d, "the whole book again", "return document.querySelectorAll('#contacts li.card').length == arguments[0]"
+                        + " && document.getElementById('bookTitle').textContent == arguments[1] ? true : null", total, bookName);
+                System.out.println("  ok   the labels are listed with their counts (" + labels + "), and one picked lists its contacts (" + picked + ")");
+
+                // a contact with no number or email address has Call and Email, unavailable, where they always are
+                inFrame(d, "selectContact('frank-1.vcf'); return 1;");
+                Object frankQuick = waitInFrame(d, "Frank's card", "const q = [...document.querySelectorAll('#detail .quick')];"
+                        + " return q.length ? q.map(b => b.textContent.trim() + (b.disabled ? '-' : '+')).join(' ') : null");
+                if (! "Call- Email- Copy+".equals(frankQuick))
+                    throw new AssertionError("Call and Email should be there, unavailable, without a number or an address, and no Website: " + frankQuick);
+                System.out.println("  ok   without a number or an address Call and Email are there, unavailable (" + frankQuick + ")");
+
+                // Call, Email and Website are opened by Peergos, built from the value; the website once asked about
+                d.script(RECORD);
+                inFrame(d, "selectContact('dana-1.vcf'); return 1;");
+                waitInFrame(d, "Dana's card", "return " + quick("Website") + " ? true : null");
+                inFrame(d, quick("Call") + ".click(); " + quick("Call") + ".click(); return 1;");
+                d.waitForScript("the number to be called", "window.__links.length > 0", 10_000);
+                WebDriver.sleep(500);
+                Browsers.Engine browser = Browsers.engine(engine);
+                boolean webHandlers = browser != Browsers.Engine.WEBKIT && browser != Browsers.Engine.SAFARI;
+                String tab = webHandlers ? " _blank " : "  ";
+                Object called = d.script("return window.__links.join('|')");
+                if (! ("tel:+442079460002" + tab).equals(called))
+                    throw new AssertionError("Call should open the number once, as only what a dialler takes: '" + called + "'");
+                WebDriver.sleep(2100);
+                inFrame(d, "document.querySelectorAll('#detail a.value-link')[1].click(); return 1;");
+                d.waitForScript("the address to be written to", "window.__links.length > 1", 10_000);
+                Object mailed = d.script("return window.__links[1]");
+                Object frameAt = inFrame(d, "return location.pathname + location.hash");
+                if (! ("mailto:dana@example.org" + tab).equals(mailed) || String.valueOf(frameAt).contains("mailto"))
+                    throw new AssertionError("The email address's link should be opened by Peergos, the app staying where it is: '" + mailed + "' " + frameAt);
+                // what the frame sends is only ever a number, an address, or an http(s) website
+                WebDriver.sleep(2100);
+                inFrame(d, "openOutside('mailto', 'x@example.org?bcc=y@example.org'); return 1;");
+                d.waitForScript("a third link", "window.__links.length > 2", 10_000);
+                WebDriver.sleep(2100);
+                inFrame(d, "openOutside('tel', 'no digits'); openOutside('web', 'javascript:alert(1)'); openOutside('web', 'https://u:p@example.org/'); return 1;");
+                WebDriver.sleep(1500);
+                Object odd = d.script("return window.__links[2] + ' | ' + window.__links.length + ' ' + !!document.getElementById('confirm-body-id')");
+                if (! ("mailto:x@example.org%3Fbcc%3Dy@example.org" + tab + " | 3 false").equals(odd))
+                    throw new AssertionError("An address should carry nothing after it, and no other kind of link should open or be asked about: " + odd);
+                inFrame(d, quick("Website") + ".click(); return 1;");
+                d.waitForScript("Peergos' question about the website", "!!document.getElementById('confirm-body-id')", 30_000);
+                // while it asks, nothing else the frame sends is opened
+                WebDriver.sleep(2100);
+                inFrame(d, "openOutside('tel', '123'); return 1;");
+                WebDriver.sleep(1000);
+                Object said = d.script("const said = document.getElementById('confirm-body-id').textContent.trim();"
+                        + " [...document.querySelectorAll('.pg-dialog__actions button')].find(b => b.textContent.trim() === 'Yes').click(); return said;");
+                d.waitForScript("the website to be opened", "window.__opened.length > 0", 10_000);
+                Object site = said + " " + d.script("return window.__opened.join('|') + ' ' + window.__links.length");
+                if (! "https://example.org/dana https://example.org/dana _blank noopener,noreferrer 3".equals(site))
+                    throw new AssertionError("The website should be named, then opened in a tab of its own, and nothing else opened while asking: " + site);
+                System.out.println("  ok   Call, Email and Website are opened by Peergos (" + called.toString().trim() + ", " + mailed.toString().trim() + ", the website once asked)");
+
+                // the card and the book exported as stored, under their names
+                inFrame(d, AddressBookTest.CONTACT_MENU + AddressBookTest.item("Export as .vcf") + " return 1;");
+                d.waitForScript("the card to be saved", "window.__saved.length > 0", 10_000);
+                Object file = d.script("return window.__links[window.__links.length - 1].split(' ').pop()");
+                // compared in the page: the drivers return a line break escaped
+                Object exported = d.script("return window.__saved[0] === arguments[0] ? 'as stored' : window.__saved[0]", dana);
+                if (! "Dana_Example.vcf".equals(file) || ! "as stored".equals(exported))
+                    throw new AssertionError("The contact should be saved as it is stored, by its name: " + file + " " + exported);
+                inFrame(d, AddressBookTest.BOOK_MENU + AddressBookTest.item("Export as .vcf") + " return 1;");
+                d.waitForScript("the book to be saved", "window.__saved.length > 1", 10_000);
+                Object bookFile = d.script("return window.__links[window.__links.length - 1].split(' ').pop()");
+                List<String> each = AddressBookTest.stored(api, book);
+                Object whole = d.script("const all = window.__saved[1];"
+                        + " return arguments[0].every(c => all.includes(c)) && all.split('BEGIN:VCARD').length - 1 == arguments[0].length ? arguments[0].length : all.length", each);
+                if (! (bookName + ".vcf").equals(bookFile) || ! (whole instanceof Number) || ((Number) whole).intValue() != total)
+                    throw new AssertionError("The book should be saved as every contact in it, each as stored, by its name: " + bookFile + " " + each.size() + " " + whole);
+                System.out.println("  ok   a contact and the whole book export as stored (" + file + ", " + bookFile + " of " + total + ")");
+
+                // copied: the whole contact as text, or one value
+                inFrame(d, "document.execCommand = function() { window.__copied = document.querySelector('textarea.offscreen').value; return true; }; return 1;");
+                inFrame(d, quick("Copy") + ".click(); return 1;");
+                Object copied = waitInFrame(d, "the contact copied", "return window.__copied && document.getElementById('status').textContent == 'Contact copied'"
+                        + " ? window.__copied.split(String.fromCharCode(10)).join('|') : null");
+                if (! "Dana Example|Engineer, Acme|Mobile: +44 20 7946 0002|Work email: dana@example.org|Website: https://example.org/dana".equals(copied))
+                    throw new AssertionError("The contact should be copied as its name, then each detail named: " + copied);
+                inFrame(d, "window.__copied = null; document.querySelector('#detail .field-row .copy').click(); return 1;");
+                Object one = waitInFrame(d, "the number copied", "return window.__copied && document.getElementById('status').textContent == 'Copied' ? window.__copied : null");
+                if (! "+44 20 7946 0002".equals(one))
+                    throw new AssertionError("A value's copy button should copy that value: " + one);
+                System.out.println("  ok   Copy copies the contact as text, and a value's button that value");
+
+                // the menu by keyboard: the arrows go through it, and Escape closes it, back on its button
+                if (AddressBookTest.canTypeInFrame(engine)) {
+                    d.script("document.querySelector(arguments[0]).focus(); return 1;", AddressBookTest.FRAME);
+                    d.switchToFrame(AddressBookTest.FRAME);
+                    List<String> seen = new ArrayList<>();
+                    try {
+                        d.click(d.find(".detail-bar [aria-label=\"Export, move or delete\"]"));
+                        String focused = "const a = document.activeElement; return a.classList.contains('menu-item') ? a.textContent.trim() : a.getAttribute('aria-label') + ' ' + a.getAttribute('aria-expanded') + ' ' + !!document.querySelector('.menu')";
+                        seen.add(String.valueOf(d.script(focused)));
+                        for (String key : List.of(DriveMenuKeyboardTest.DOWN, DriveMenuKeyboardTest.END, DriveMenuKeyboardTest.DOWN, DriveMenuKeyboardTest.UP, DriveMenuKeyboardTest.ESCAPE)) {
+                            d.sendKeys(d.find(":focus"), key);
+                            seen.add(String.valueOf(d.script(focused)));
+                        }
+                    } finally {
+                        d.switchToTop();
+                    }
+                    String expected = "Export as .vcf|Copy contact as text|Delete contact|Export as .vcf|Delete contact|Export, move or delete false false";
+                    if (! expected.equals(String.join("|", seen)))
+                        throw new AssertionError("The menu should be gone through by its arrows, and Escape go back to its button: " + String.join("|", seen));
+                    System.out.println("  ok   the menu is gone through by its arrows, and Escape closes it on its button");
+                }
+
+                // a label taken off goes from its line, and a new one joins the first: every other line stays
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
+                Object chips = waitInFrame(d, "the labels in the form", "const c = [...document.querySelectorAll('#detail .chips .chip')].map(x => x.textContent).join('|'); return c || null");
+                if (! "Work|Friends|Book club".equals(chips))
+                    throw new AssertionError("The form should show each label once, from every line: " + chips);
+                Object unsavedBefore = inFrame(d, "return document.querySelector('#detail .unsaved').hidden");
+                inFrame(d, "document.querySelector('#detail [aria-label=\"Remove label Friends\"]').click();"
+                        + " const i = document.querySelector('#detail .chip-input'); i.value = 'Family';"
+                        + " i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return 1;");
+                Object unsavedAfter = inFrame(d, "return document.querySelector('#detail .unsaved').hidden");
+                if (! Boolean.TRUE.equals(unsavedBefore) || ! Boolean.FALSE.equals(unsavedAfter))
+                    throw new AssertionError("Unsaved changes should show once there are some: " + unsavedBefore + " " + unsavedAfter);
+                inFrame(d, "document.querySelector('#detail button[type=submit]').click(); return 1;");
+                String danaSaved = waitForCard(api, book, "dana-1", "Family");
+                Set<String> danaWanted = new TreeSet<>(lines(dana));
+                danaWanted.remove("CATEGORIES:Work");
+                danaWanted.remove("CATEGORIES:Friends,Book club");
+                danaWanted.addAll(List.of("CATEGORIES:Work,Family", "CATEGORIES:Book club"));
+                if (! lines(danaSaved).equals(danaWanted))
+                    throw new AssertionError("Only the label lines should change: " + lines(danaSaved) + " not " + danaWanted);
+                Object relabelled = waitInFrame(d, "the labels again", "const l = (() => { " + rail + " })(); return l.includes('Family') ? l : null");
+                if (! "Book club 1|Family 1|Work 2".equals(relabelled))
+                    throw new AssertionError("The labels listed should follow the change: " + relabelled);
+                System.out.println("  ok   a label taken off and one added change only the label lines (" + firstLine(danaSaved, "CATEGORIES:") + ")");
+
+                // saved with nothing changed, a card keeps every line, those the form doesn't show included
+                inFrame(d, "selectContact('eve-1.vcf'); return 1;");
+                waitInFrame(d, "Eve's card", "const h = document.querySelector('#detail h1'); return h && h.textContent == 'Eve Sample' ? true : null");
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
+                waitInFrame(d, "Eve's form", "return document.querySelector('#detail [name=given]') ? true : null");
+                Object toggled = inFrame(d, "const u = document.querySelector('#detail .unsaved'), t = document.querySelector('#detail [name=title]');"
+                        + " t.value = 'Boss'; t.dispatchEvent(new Event('input')); const shown = ! u.hidden;"
+                        + " t.value = ''; t.dispatchEvent(new Event('input')); return shown + ' ' + ! u.hidden");
+                if (! "true false".equals(toggled))
+                    throw new AssertionError("Unsaved changes should show while there are some, and go when they are undone: " + toggled);
+                inFrame(d, "document.querySelector('#detail button[type=submit]').click(); return 1;");
+                String eveSaved = waitForCard(api, book, "eve-1", "REV:");
+                if (! lines(eveSaved).equals(lines(eve)))
+                    throw new AssertionError("A save with nothing changed should keep every line: " + lines(eveSaved) + " not " + lines(eve));
+                System.out.println("  ok   a save with nothing changed keeps every line (" + lines(eve).size() + ")");
+
+                // a prefix and suffix, and nicknames, added as fields of their own
+                inFrame(d, "selectContact('frank-1.vcf'); return 1;");
+                waitInFrame(d, "Frank's card again", "const h = document.querySelector('#detail h1'); return h && h.textContent == 'Frank Plain' ? true : null");
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
+                waitInFrame(d, "Frank's form", "return document.querySelector('#detail .add-field') ? true : null");
+                Object offered = inFrame(d, "document.querySelector('#detail .add-field').click();"
+                        + " return [...document.querySelectorAll('.menu-item')].map(b => b.textContent.trim()).join('|')");
+                if (! "Nickname|Name prefix and suffix|Birthday|Website|Labels".equals(offered))
+                    throw new AssertionError("Add field should offer what the contact hasn't got yet: " + offered);
+                inFrame(d, AddressBookTest.item("Name prefix and suffix")
+                        + " for (const [k, v] of [['prefix', 'Dr.'], ['suffix', 'Jr.']]) { const f = document.querySelector('#detail [name=' + k + ']'); f.value = v; f.dispatchEvent(new Event('input')); }"
+                        + " document.querySelector('#detail .add-field').click();" + AddressBookTest.item("Nickname")
+                        + " const n = document.querySelector('#detail [name=nick]'); n.value = 'Frankie, Big F'; n.dispatchEvent(new Event('input'));"
+                        + " document.querySelector('#detail button[type=submit]').click(); return 1;");
+                String frankSaved = waitForCard(api, book, "frank-1", "NICKNAME");
+                Set<String> frankWanted = new TreeSet<>(List.of("VERSION:3.0", "UID:frank-1", "N:Plain;Frank;;Dr.;Jr.", "FN:Dr. Frank Plain Jr.",
+                        "NOTE:No phone or email", "NICKNAME:Frankie,Big F"));
+                if (! lines(frankSaved).equals(frankWanted))
+                    throw new AssertionError("A prefix, suffix and nicknames should be saved in the name and a list: " + lines(frankSaved) + " not " + frankWanted);
+                Object frankShown = waitInFrame(d, "Frank's card saved", "const h = document.querySelector('#detail h1');"
+                        + " const nick = [...document.querySelectorAll('#detail .field-row')].find(r => r.querySelector('.field-label').textContent == 'Nickname');"
+                        + " return h && nick ? h.textContent + ' / ' + nick.querySelector('.field-text > div').textContent : null");
+                if (! "Dr. Frank Plain Jr. / Frankie, Big F".equals(frankShown))
+                    throw new AssertionError("The card should show the whole name and the nicknames: " + frankShown);
+                System.out.println("  ok   a prefix, suffix and nicknames added as fields are saved (" + firstLine(frankSaved, "N:") + ", " + firstLine(frankSaved, "NICKNAME:") + ")");
+
+                // long words and addresses wrap: nothing is wider than the window, nor cut off, at any width
+                List<String> widths = new ArrayList<>();
+                for (int width : new int[] {1280, 1024, 390}) {
+                    d.setWindowRect(width, 900);
+                    Object inner = d.waitUntil("the window at " + width, () -> {
+                        Object w = d.scriptQuiet("return innerWidth");
+                        return w instanceof Number && Math.abs(((Number) w).intValue() - width) < 120 || width < 500 && w instanceof Number && ((Number) w).intValue() < 520 ? w : null;
+                    }, 10_000);
+                    inFrame(d, "selectContact('long-1.vcf'); return 1;");
+                    waitInFrame(d, "the long card", "const h = document.querySelector('#detail h1'); return h && h.textContent.startsWith(arguments[0]) ? true : null", word);
+                    WebDriver.sleep(300);
+                    Object over = inFrame(d, OVERFLOW);
+                    if (! "".equals(over))
+                        throw new AssertionError("The long card at " + inner + "px should fit: " + over);
+                    inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
+                    waitInFrame(d, "the long form", "return document.querySelector('#detail [name=given]') ? true : null");
+                    WebDriver.sleep(300);
+                    Object overForm = inFrame(d, OVERFLOW);
+                    if (! "".equals(overForm))
+                        throw new AssertionError("The long form at " + inner + "px should fit: " + overForm);
+                    inFrame(d, "document.querySelector('#detail .cancel').click(); return 1;");
+                    widths.add(String.valueOf(inner));
+                }
+                System.out.println("  ok   a card of long words fits, and nothing is cut off, at " + String.join(", ", widths) + "px");
+
+                // on a phone, the letters down the list's edge take it to theirs
+                inFrame(d, "closeDetail(); return 1;");
+                Object index = waitInFrame(d, "the letters", "const i = document.getElementById('azIndex');"
+                        + " return i.offsetHeight > 0 ? [...i.children].map(s => s.textContent).join('') : null");
+                if (! "BCEGHJKLMNOPQRSTUVWYZ".equals(index))
+                    throw new AssertionError("The letters should be those the list has: " + index);
+                d.switchToFrame(AddressBookTest.FRAME);
+                try {
+                    d.click(d.find("#azIndex span:nth-child(" + (index.toString().indexOf('M') + 1) + ")"));
+                } finally {
+                    d.switchToTop();
+                }
+                waitInFrame(d, "the list to move", "return document.getElementById('contacts').scrollTop > 0 ? true : null");
+                WebDriver.sleep(300);
+                Object at = inFrame(d, "const list = document.getElementById('contacts');"
+                        + " const heading = [...list.querySelectorAll('li.letter')].find(l => l.textContent == 'M');"
+                        + " const first = heading.nextElementSibling, top = list.getBoundingClientRect().top;"
+                        + " const under = first.getBoundingClientRect().top - top - heading.offsetHeight;"
+                        + " const shown = document.elementFromPoint(list.getBoundingClientRect().left + 20, top + 2);"
+                        + " return first.querySelector('.names div').textContent + ' under ' + shown.textContent + (Math.abs(under) <= 2 ? '' : ', ' + under + 'px off')");
+                if (! "Mina Moss under M".equals(at))
+                    throw new AssertionError("A letter should bring its first contact to the top, under it: " + at);
+                // and are left out where they don't all fit, as above the keyboard
+                d.setWindowRect(390, 450);
+                waitInFrame(d, "the letters left out", "return document.getElementById('azIndex').hidden ? true : null");
+                inFrame(d, "selectContact('long-1.vcf'); return 1;");
+                waitInFrame(d, "a contact", "return document.getElementById('app').classList.contains('show-detail') ? true : null");
+                Object afterBack = inFrame(d, "closeDetail(); return document.getElementById('azIndex').hidden");
+                if (! Boolean.TRUE.equals(afterBack))
+                    throw new AssertionError("The letters should stay left out on going back from a contact: " + afterBack);
+                d.setWindowRect(390, 900);
+                waitInFrame(d, "the letters back", "return document.getElementById('azIndex').offsetHeight > 0 ? true : null");
+                System.out.println("  ok   on a phone the letters are those the list has (" + index + "), one takes the list to its contacts, and they are left out where they don't fit");
+            }
+        } finally {
+            if (own != null)
+                own.close();
+        }
+    }
+
+    static String firstLine(String card, String prefix) {
+        return AddressBookTest.firstLine(card, prefix);
+    }
+}
