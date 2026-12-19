@@ -12,7 +12,8 @@ import java.util.*;
  *
  *  Images are therefore asserted on naturalWidth, and each one is a different size so a wrong but
  *  present image cannot pass. Links and images are covered both beside the page and in a
- *  subdirectory, since those resolve differently.
+ *  subdirectory, since those resolve differently. The page's frame must also fill the sandbox,
+ *  with no margin around it and its foot in sight.
  *
  *  It signs up its own user rather than using the admin account. /peergos/ is a magic prefix to
  *  the sandbox service worker, marking an absolute drive path of the form
@@ -119,6 +120,19 @@ public class HtmlViewerTest {
                         throw new AssertionError("A page shown with View should keep its own address, not gain: " + search);
                 });
                 System.out.println("  index.html rendered, both images loaded, at its own address");
+
+                d.switchToFrame("iframe#sandboxId");
+                String gaps;
+                try {
+                    d.waitUntil("the page frame inside the sandbox", () -> d.find("iframe#appSandboxId"), 30_000);
+                    gaps = String.valueOf(d.script("const f = document.getElementById('appSandboxId').getBoundingClientRect();"
+                            + "return [f.left, f.top, innerWidth - f.right, innerHeight - f.bottom].map(Math.round).join(' ');"));
+                } finally {
+                    d.switchToTop();
+                }
+                if (! "0 0 0 0".equals(gaps))
+                    throw new AssertionError("The page's frame should fill the sandbox, its gaps (left top right bottom) are " + gaps);
+                System.out.println("  ok   the page fills the sandbox");
 
                 clickInFrame(d, "tosibling");
                 inFrame(d, () -> requireText(d, "reached the sibling"));
