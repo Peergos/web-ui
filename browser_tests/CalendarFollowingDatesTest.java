@@ -439,6 +439,7 @@ public class CalendarFollowingDatesTest {
                     "EXDATE;TZID=" + zone + ":" + ontoDeleted.format(BASIC) + "T100000",
                     "RDATE;TZID=" + zone + ":" + ontoDeleted.format(BASIC) + "T090000"));
             CalendarClockChangeTest.reload(d, ontoDeleted);
+            CalendarApp.monthView(d);
             CalendarApp.waitInFrame(d, "the series with its day swapped", CalendarSeriesTest.drawn("Onto deleted"), 30_000);
             weekViewOn(d, ontoDeleted);
             CalendarApp.waitInFrame(d, "the added 09:00 in its week", CalendarDragTest.inColumn(ontoDeleted.toString(), "Onto deleted"), 30_000);
