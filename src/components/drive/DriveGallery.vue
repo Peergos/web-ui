@@ -109,11 +109,21 @@ module.exports = {
 	beforeUnmount() {
 	    window.removeEventListener("keyup", this.keyup);
 	    this.pinging = false;
+	    this.releaseStream();
 	},
 	methods: {
 		close() {
             this.showWarning = false;
 		    this.$emit("hide-gallery");
+		},
+		// the reader keeps the chunks it has read, and the stream's message port outlives the
+		// file, so let the reader go once the file is no longer shown
+		releaseStream() {
+			if (this.streamContext != null) {
+				this.streamContext.released = true;
+				this.streamContext.readerFuture = null;
+			}
+			this.streamContext = null;
 		},
 
 		hideWarning() {
@@ -301,6 +311,7 @@ module.exports = {
             });
         },
         update() {
+            this.releaseStream();
             let index = this.fileIndex;
             if (this.cache[index] != null) {
                 this.updateMediaElement(index, this.cache[index]);
@@ -338,7 +349,7 @@ module.exports = {
 							var currentSize = length;
 							var blockSize = currentSize > this.maxBlockSize ? this.maxBlockSize: currentSize;
 							let pump = function (reader) {
-								if (thatRef.cancelled.has(uuid)) {
+								if (thatRef.released || thatRef.cancelled.has(uuid)) {
 									thatRef.cancelled.delete(uuid);
 									var cancelled = peergos.shared.util.Futures.incomplete();
 									cancelled.complete(true);
@@ -374,11 +385,14 @@ module.exports = {
 									.thenApply(function (seekReader) {
 										var readerFuture = peergos.shared.util.Futures.incomplete();
 										readerFuture.complete(seekReader);
-										thatRef.readerFuture = readerFuture;
+										if (! thatRef.released)
+											thatRef.readerFuture = readerFuture;
 										return pump(seekReader);
 									});
 							});
 						};
+						if (this.released)
+							return;
 						return work(this, buildHeader(uuid));
 					};
 				}
@@ -397,6 +411,7 @@ module.exports = {
 					},
 					undefined, size);
 				context.writer = fileStream.getWriter();
+				this.streamContext = context;
 			} else {
 				file.getInputStream(this.context.network, this.context.crypto, props.sizeHigh(), props.sizeLow(),
 					function (read) {}

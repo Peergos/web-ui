@@ -60,9 +60,19 @@ function CacheEntry(fileSize) {
     this.getFileSize = function() {
         return this.fileSize;
     }
+    // who waits for which block, told as soon as its last bytes arrive
+    this.waiters = new Map();
     this.abandon = function(uuid) {
         this.abandoned.add(uuid);
         this.fileMap.delete(uuid);
+        this.settle(uuid, null);
+    }
+    this.settle = function(uuid, block) {
+        const waiter = this.waiters.get(uuid);
+        if (waiter != null) {
+            this.waiters.delete(uuid);
+            waiter.resolve(block);
+        }
     }
     this.enqueue = function(moreData) {
         var offset = 0;
@@ -84,6 +94,9 @@ function CacheEntry(fileSize) {
         newFile.set(file);
         newFile.set(moreData.subarray(offset), file.byteLength);
         this.fileMap.set(uuid, newFile);
+        const waiter = this.waiters.get(uuid);
+        if (waiter != null && newFile.byteLength == waiter.length)
+            this.settle(uuid, newFile);
     }
 }
 
@@ -415,42 +428,25 @@ function streamToEndOfFile(streamingEntry, start, isRangeRequest) {
     });
 }
 
-// Resolves with the block once the page has written all of it, or null if it never does.
+// Resolves with the block as soon as the page has written all of it, or null if it is skipped
+// or not written within 120 s: a 5 MiB chunk on a slow link can take most of a minute.
 function awaitBlock(cacheEntry, uuid, length) {
     return new Promise(resolve => {
-        var attempts = 0;
-        const check = () => {
-            const store = cacheEntry.fileMap.get(uuid);
-            if (cacheEntry.abandoned.has(uuid)) {
-                resolve(null);
-            } else if (store != null && store.byteLength == length) {
-                resolve(store);
-            } else if (attempts++ > 30) {
-                resolve(null);
-            } else {
-                setTimeout(check, 1000);
-            }
-        };
-        check();
+        const store = cacheEntry.fileMap.get(uuid);
+        if (cacheEntry.abandoned.has(uuid))
+            return resolve(null);
+        if (store != null && store.byteLength == length)
+            return resolve(store);
+        const timer = setTimeout(() => cacheEntry.abandon(uuid), 120000);
+        cacheEntry.waiters.set(uuid, {length: length, resolve: block => {
+            clearTimeout(timer);
+            resolve(block);
+        }});
     });
 }
 
 function returnRangeRequest(start, end, cacheEntry, mimeType, uuid) {
-    return new Promise(function(resolve, reject) {
-        let pump = (currentCount) => {
-            const store = cacheEntry.fileMap.get(uuid);
-            if (store == null || store.byteLength != end-start + 1) {
-                if(currentCount > 30) {
-                    resolve(null);
-                } else {
-                    setTimeout(function(){pump(++currentCount);}, 1000);
-                }
-            } else {
-                resolve(store);
-            }
-        }
-        pump(0);
-    }).then(function(arrayBuffer, err) {
+    return awaitBlock(cacheEntry, uuid, end - start + 1).then(function(arrayBuffer, err) {
         const fileSize = cacheEntry.getFileSize();
         cacheEntry.fileMap.delete(uuid);
         if (arrayBuffer == null) {
