@@ -387,17 +387,28 @@ legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
 	position: fixed;
 	z-index: 30;
 	bottom: 16px;
-	left: 50%;
+	/* centred, and as wide as the window allows: from left: 50% it could only take half of it */
+	left: 0;
+	right: 0;
 	display: none;
+	/* shown as a row, so a message on two lines doesn't run into its button */
+	align-items: center;
+	width: fit-content;
 	max-width: calc(100% - 32px);
+	margin: 0 auto;
 	padding: 10px 16px;
 	font-size: 14px;
 	color: var(--bg);
 	background: var(--color);
 	border-radius: var(--radius-control);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
-	transform: translateX(-50%);
 }
+.status-action { min-height: 32px; margin: -6px -8px -6px 12px; padding: 0 10px; font-weight: 600; color: inherit; background: none; border-color: currentColor; }
+/* the message is in the theme's colours swapped: the usual fills would hide the word */
+@media (hover: hover) {
+	button.status-action:not(:disabled):hover { color: var(--color); background: var(--bg); }
+}
+button.status-action:not(:disabled):active { color: var(--color); background: var(--bg); }
 
 /* Too narrow for three columns, a contact needs the room more than the books and labels, which
    go into a menu over the list. */

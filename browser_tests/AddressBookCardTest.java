@@ -443,6 +443,33 @@ public class AddressBookCardTest {
                 if (! "Work".equals(newLabels) || ! "false,false,false,false 1".equals(composed))
                     throw new AssertionError("A new contact should have the label picked, and a key that ends composing a character should do nothing: " + newLabels + " / " + composed);
                 System.out.println("  ok   a new contact made under a label has it, and a key that ends composing a character saves nothing");
+
+                // a delete can be undone from the message that says so, and puts the file back as it was stored
+                // the cards written in the page reach this test's own reader a few seconds later
+                AddressBookTest.waitFor("the added cards to be read here", () -> AddressBookTest.stored(api, book).stream().filter(x -> x.contains("UID:sort-")).count() == 4);
+                String cyBefore = AddressBookTest.stored(api, book).stream().filter(x -> x.contains("UID:sort-2")).findFirst().orElseThrow();
+                inFrame(d, "selectContact('sort-2.vcf'); return 1;");
+                waitInFrame(d, "Cy's card", "const h = document.querySelector('#detail h1'); return h && h.textContent === 'Cy Earl' ? true : null");
+                inFrame(d, AddressBookTest.DELETE_CONTACT + " return 1;");
+                AddressBookSafetyTest.answer(d, "Delete Cy Earl?", "Yes");
+                Object undoSaid = waitInFrame(d, "the Undo", "const s = document.getElementById('status'); return s.style.display != 'none' && s.querySelector('button') ? s.textContent : null");
+                Object gone = inFrame(d, "return ! [...document.querySelectorAll('#contacts li.card')].some(r => r.textContent.includes('Cy Earl'))");
+                inFrame(d, "document.querySelector('#status button').click(); return 1;");
+                waitInFrame(d, "Cy's card again", "const h = document.querySelector('#detail h1'); return h && h.textContent === 'Cy Earl' ? true : null");
+                AddressBookTest.waitFor("Cy's card stored again", () -> AddressBookTest.stored(api, book).contains(cyBefore));
+                if (! "Deleted Cy EarlUndo".equals(undoSaid) || ! Boolean.TRUE.equals(gone))
+                    throw new AssertionError("The delete should say so, with Undo: " + undoSaid + " " + gone);
+                // and once another contact has been opened, Undo puts the file back without taking that one's place
+                inFrame(d, AddressBookTest.DELETE_CONTACT + " return 1;");
+                AddressBookSafetyTest.answer(d, "Delete Cy Earl?", "Yes");
+                waitInFrame(d, "the Undo", "const s = document.getElementById('status'); return s.style.display != 'none' && s.querySelector('button') ? true : null");
+                inFrame(d, "selectContact('sort-1.vcf'); document.querySelector('#status button').click(); return 1;");
+                AddressBookTest.waitFor("Cy's card stored again", () -> AddressBookTest.stored(api, book).contains(cyBefore));
+                waitInFrame(d, "Cy listed again", "return [...document.querySelectorAll('#contacts li.card')].some(r => r.textContent.includes('Cy Earl')) ? true : null");
+                Object stillOpen = inFrame(d, "return document.querySelector('#detail h1').textContent");
+                if (! "Bob \u00C9gal".equals(stillOpen))
+                    throw new AssertionError("Undo should leave the contact opened since on screen: " + stillOpen);
+                System.out.println("  ok   a delete is undone from its message, the file back as it was stored, and what was opened since stays open");
             }
         } finally {
             if (own != null)

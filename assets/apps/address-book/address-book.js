@@ -854,6 +854,27 @@ async function deleteContact(entry) {
 	}
 	renderBooks();
 	renderContacts();
+	// as phones' own contacts do, a delete can be undone for a while; one that couldn't be read, or
+	// not all as text (UTF-8), or that Peergos wouldn't save as it is, can't be written back as it was
+	if (! entry.unreadable && /^BEGIN:VCARD/i.test(entry.text.trim()) && ! entry.text.includes('\uFFFD'))
+		status('Deleted ' + displayName(entry.card), false, {label: 'Undo', run: () => restoreContact(book, entry, pane)});
+}
+
+// The file written back as it was stored, unless another has been saved under its name since. It
+// is opened again where nothing else has been opened since the delete.
+async function restoreContact(book, entry, pane) {
+	try {
+		let answer = await host('saveCard', {book: book, file: entry.file, vcard: entry.text, expected: null});
+		if (answer.conflict) {
+			status('Not restored. Another contact has been saved in its place');
+			return;
+		}
+	} catch (e) {
+		status('Could not restore the contact');
+		return;
+	}
+	await reload(book, entry.file, pane);
+	status('Restored ' + displayName(entry.card));
 }
 
 // Puts a card in a book without replacing one there under the same name: the same card is left
@@ -1962,15 +1983,34 @@ window.addEventListener('resize', () => {
 		closeMenu(false);
 });
 
-let statusTimer = null;
-function status(message, sticky) {
+let statusTimer = null, statusDelay = 0;
+// A message with an action, such as Undo, stays for 10 seconds, and while the pointer or the focus is on it.
+function status(message, sticky, action) {
 	let s = document.getElementById('status');
 	s.textContent = message;
-	s.style.display = 'block';
-	clearTimeout(statusTimer);
-	if (!sticky)
-		statusTimer = setTimeout(() => s.style.display = 'none', 3000);
+	if (action)
+		s.appendChild(el('button', {type: 'button', class: 'status-action', text: action.label, onclick: () => {
+			clearTimeout(statusTimer);
+			s.style.display = 'none';
+			action.run();
+		}}));
+	s.style.display = 'flex';
+	statusDelay = sticky ? 0 : action ? 10000 : 3000;
+	hideStatusLater();
 }
+
+function hideStatusLater() {
+	clearTimeout(statusTimer);
+	if (statusDelay)
+		statusTimer = setTimeout(() => document.getElementById('status').style.display = 'none', statusDelay);
+}
+
+['mouseenter', 'focusin'].forEach(type => document.getElementById('status').addEventListener(type, () => {
+	if (document.querySelector('#status button')) clearTimeout(statusTimer);
+}));
+['mouseleave', 'focusout'].forEach(type => document.getElementById('status').addEventListener(type, () => {
+	if (document.querySelector('#status button')) hideStatusLater();
+}));
 
 // ------------------------------------------------------------------ start
 
