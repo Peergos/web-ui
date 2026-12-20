@@ -215,6 +215,9 @@ function createTray() {
     delete environment.LD_PRELOAD;
     tray = spawn('python3', [path.join(__dirname, 'tray.py')],
                  {env: environment, stdio: ['pipe', 'pipe', 'inherit']});
+    // A write to a tray that has gone fails on its closed pipe: unheard, that is an
+    // uncaught error, a dialog over the window. The exit below says it has gone.
+    tray.stdin.on('error', error => console.error('Peergos: could not reach the tray: ' + error.message));
 
     // No tray process is no tray: closing the window must quit rather than hide
     // it somewhere the user cannot reach.
