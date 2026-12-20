@@ -57,3 +57,13 @@ module.exports = {
 	},
 };
 </script>
+
+<style>
+/* a phone's toast is the screen's width, which on a 320px one is under the toast's own
+   326px minimum */
+@media only screen and (max-width: 600px) {
+	.Vue-Toastification__container .Vue-Toastification__toast {
+		min-width: 0;
+	}
+}
+</style>
