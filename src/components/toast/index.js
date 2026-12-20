@@ -99,8 +99,10 @@ toast.updateDefaults = function(update) {
     toast[type] = (content, options) => toast(content, Object.assign({}, options, {type: type}));
 });
 
+// the newest: one just raised, such as an Undo with its seconds running, would otherwise wait out
+// of sight behind older ones that stay up until closed
 function visible(position) {
-    let shown = state.toasts.filter(t => t.position === position).slice(0, state.options.maxToasts);
+    let shown = state.toasts.filter(t => t.position === position).slice(-state.options.maxToasts);
     return state.options.newestOnTop ? shown.reverse() : shown;
 }
 
