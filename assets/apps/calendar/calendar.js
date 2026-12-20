@@ -1839,6 +1839,7 @@ function hideEventPopover() {
     }
     popoverOpener = null;
     popoverEvent = null;
+    if (agendaPlace && agendaPlace.entry) agendaPlace = null;
     if (selected) selected.classList.remove('fc-event-selected');
     popover.classList.remove('open');
 }
@@ -2252,7 +2253,7 @@ function jumpToSearchResult(ev, jumpDate) {
 function bringIntoColumn(el) {
     let list = document.querySelector('.pg-more-list:not([hidden])');
     if (list && !list.contains(el)) closeMoreList();
-    agendaPlace = null;
+    agendaPlace = { entry: el.dataset.searchEventId };
     [calendar.view.type === 'dayGridMonth' ? null : scrollerOf(el), document.getElementById('main-column')]
         .forEach(function (column) {
             if (!column) return;
@@ -4533,7 +4534,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
 // start of its week, where today can be days of entries down; another week
 // opens at its start, not as far down as the last one was scrolled. Entries
 // come after their range, so the list is placed again when a load finishes,
-// until it is touched or the app opens an entry's details on it.
+// until it is touched. An entry the app brings into view stays there instead.
 let agendaPlace = null;
 ['pointerdown', 'wheel', 'keydown'].forEach(function (type) {
     calendarEl.addEventListener(type, function () { agendaPlace = null; }, { passive: true });
@@ -4543,12 +4544,21 @@ function placeAgenda() {
     let list = calendar.view.type === 'listWeek' && agendaPlace
         && scrollerOf(calendarEl.querySelector('[role="listitem"]'));
     if (!list) return;
-    let today = toDateInputValue(new Date());
+    if (agendaPlace.entry) {
+        let el = findEventAnchorEl(agendaPlace.entry);
+        let box = el && el.getBoundingClientRect(), view = list.getBoundingClientRect();
+        if (!el || (box.top >= view.top && box.bottom <= view.bottom)) return;
+        list.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+        if (popover.classList.contains('open')) positionPopover(el);
+        return;
+    }
+    // today, or the day gone to or shown when a refresh was asked for
+    let target = agendaPlace === 'today' ? toDateInputValue(new Date()) : agendaPlace;
     // a day with nothing on it has no heading, so the next one that has stands in for it, and
-    // with none after today the list ends at the day nearest it; the first day stays at the very
+    // with none after it the list ends at the day nearest it; the first day stays at the very
     // top, above its margin, where a pull to refresh starts
-    let day = agendaPlace === 'today' && Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'))
-        .find(function (el) { return el.dataset.date >= today; });
+    let day = agendaPlace !== 'start' && Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'))
+        .find(function (el) { return el.dataset.date >= target; });
     list.scrollTop = agendaPlace === 'start' || (day && !day.parentElement.previousElementSibling) ? 0
         : !day ? list.scrollHeight
         : list.scrollTop + day.parentElement.getBoundingClientRect().top - list.getBoundingClientRect().top;
@@ -4651,6 +4661,11 @@ function gotoDateWithTransition(jumpDate) {
     if (direction) freezeForViewTransition(direction);
     calendar.gotoDate(jumpDate);
     if (direction) settleViewTransition();
+    // the Agenda at the day gone to, rather than at its week's start
+    if (calendar.view.type === 'listWeek') {
+        agendaPlace = toDateInputValue(jumpDate);
+        requestAnimationFrame(placeAgenda);
+    }
 }
 
 // Swipe left/right to go to the next/previous view, and pull down from the
@@ -5917,6 +5932,16 @@ function handleHostLoadTasks(data) {
 // to read it all again - the same path as a fresh open, so the grid, the task
 // list and the sweep index all start from what is actually stored now.
 function requestRefresh() {
+    // a scrolled Agenda comes back at the day it shows, as a refresh empties it first; one not
+    // touched since it opened is placed as it was
+    let list = calendar.view.type === 'listWeek' && !agendaPlace && scrollerOf(calendarEl.querySelector('[role="listitem"]'));
+    if (list) {
+        let top = list.getBoundingClientRect().top + 1;
+        let days = Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'));
+        let shown = days.filter(function (el) { return el.parentElement.getBoundingClientRect().top <= top; }).pop() || days[0];
+        // at the very top, where a pull starts, it stays there, above a day the refresh may add
+        if (shown) agendaPlace = list.scrollTop ? shown.dataset.date : 'start';
+    }
     // The grid's date is local: read as UTC, the first of a month east of
     // Greenwich is still the previous month, and the host would load around that.
     let date = calendar.getDate();
