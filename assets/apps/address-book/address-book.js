@@ -860,8 +860,8 @@ async function selectContact(file) {
 async function saveContact(form, entry, picking) {
 	let book = currentBook;
 	let pane = paneVersion;
-	// a photo still being read is in what is saved
-	await picking;
+	// a photo still being read is in what is saved, and one that couldn't be is said to be left out
+	let saved = await picking === false ? "Saved, without the new picture: it couldn't be read" : 'Saved';
 	let vcard = formToCard(form, entry ? entry.card : null);
 	let file = entry ? entry.file : fileFor(parseCards(vcard)[0]);
 	let answer;
@@ -879,12 +879,12 @@ async function saveContact(form, entry, picking) {
 		return;
 	}
 	if (currentBook != book) {
-		status('Saved');
+		status(saved);
 		return;
 	}
 	// the book is being read again, maybe from before this was saved: read once more after it
 	if (loading || relisting) {
-		status('Saved');
+		status(saved);
 		await reload(book, file, pane);
 		return;
 	}
@@ -896,7 +896,7 @@ async function saveContact(form, entry, picking) {
 	}
 	renderBooks();
 	renderContacts();
-	status('Saved');
+	status(saved);
 }
 
 async function deleteContact(entry) {
@@ -1903,15 +1903,24 @@ function renderForm(entry) {
 	let body = el('div', {class: 'edit-body'});
 	let labelInput = null, commitLabel = null;
 	// the picture: form.photo is left out until one is picked, or the card's is removed
-	let stored = entry ? photoUrl(entry.card) : null, picking = Promise.resolve();
+	// the last picked is the one kept, however long the one before takes to read
+	let stored = entry ? photoUrl(entry.card) : null, picking = Promise.resolve(), picked = 0;
 	let photoInput = el('input', {type: 'file', accept: 'image/*', hidden: '', onchange: () => {
 		let file = photoInput.files[0];
 		photoInput.value = '';
-		if (file)
-			picking = contactPicture(file).then(setPhoto, () => status("Couldn't read that picture. Try a JPEG or PNG"));
+		if (! file)
+			return;
+		let mine = ++picked;
+		picking = contactPicture(file).then(url => { if (mine == picked) setPhoto(url); }, () => {
+			if (mine != picked)
+				return;
+			status("Couldn't read that picture. Try a JPEG or PNG");
+			return false;
+		});
 	}});
 	// only the picture is drawn again, and its button takes the focus unless a field has it by then
 	let setPhoto = url => {
+		picking = Promise.resolve();
 		form.photo = url == stored ? undefined : url;
 		let field = body.querySelector('.photo-field'), active = document.activeElement;
 		let elsewhere = active && active != document.body && ! field.contains(active);
@@ -1926,7 +1935,7 @@ function renderForm(entry) {
 			shown ? el('img', {class: 'avatar big', src: shown, alt: ''}) : el('div', {class: 'avatar big no-photo', 'aria-hidden': 'true'}, [icon('camera')]),
 			el('div', {class: 'photo-actions'}, [
 				button(shown ? 'Change photo' : 'Add photo', 'camera', {class: 'link', onclick: () => photoInput.click()}),
-				shown ? button('Remove photo', 'trash', {class: 'link', onclick: () => setPhoto(null)}) : null
+				shown ? button('Remove photo', 'trash', {class: 'link', onclick: () => { picked++; setPhoto(null); }}) : null
 			])
 		]);
 	};
