@@ -188,12 +188,10 @@ module.exports = {
 	}
 
 	/* the rail's labels are placed beside it from outside the list, so the list can scroll;
-	   only up and down, or the rows, wider than the rail while it opens, show a sideways bar.
-	   A thin bar leaves the 72px rail room for its icons */
+	   only up and down, or the rows, wider than the rail while it opens, show a sideways bar */
 	.app-navigation .nav-list {
 		overflow-y: auto;
 		overflow-x: hidden;
-		scrollbar-width: thin;
 	}
 }
 
