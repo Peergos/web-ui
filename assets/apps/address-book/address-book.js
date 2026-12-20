@@ -533,12 +533,15 @@ function formToCard(form, card) {
 		&& before.prefix == form.prefix && before.suffix == form.suffix;
 	let n = card && prop(card, 'N');
 	let parts = n ? splitStructured(n.value) : [];
+	// a part the form left as it was keeps its own escaping: the additional names are a list,
+	// whose commas aren't escaped (RFC 6350 6.2.2)
+	let stored = parts.slice(), raw = n ? splitUnescaped(n.value, ';') : [];
 	while (parts.length < 5) parts.push('');
 	if (namesSame && n) {
 		lines.push(n.raw);
 	} else if (n || ver == '3.0' || ! namesSame && [form.given, form.family, form.prefix, form.suffix].some(x => x.trim())) {
 		parts[0] = form.family; parts[1] = form.given; parts[3] = form.prefix; parts[4] = form.suffix;
-		lines.push(line(n ? n.group : '', 'N', n ? n.params : [], parts.map(escapeText).join(';')));
+		lines.push(line(n ? n.group : '', 'N', n ? n.params : [], parts.map((x, i) => x == stored[i] ? raw[i] : escapeText(x)).join(';')));
 	}
 	rest('N');
 	let fn = card && prop(card, 'FN');
@@ -548,7 +551,7 @@ function formToCard(form, card) {
 		// the whole name, with the parts of it the form doesn't show: Dr. John Q. Smith Jr.
 		let name = [parts[3], form.given, parts[2], form.family, parts[4]].filter(x => x && x.trim()).join(' ') || form.org
 			|| (form.emails[0] || {}).value || (form.tels[0] || {}).value || '';
-		lines.push(line(fn ? fn.group : '', 'FN', [], escapeText(name)));
+		lines.push(line(fn ? fn.group : '', 'FN', fn ? fn.params : [], escapeText(name)));
 	}
 	rest('FN');
 	// A changed value keeps its group, which a label another app gave it hangs on, and its
@@ -564,10 +567,13 @@ function formToCard(form, card) {
 	single('ORG', form.org, before && before.org, v => [v].concat(units).map(escapeText).join(';'));
 	single('TITLE', form.title, before && before.title, v => escapeText(v));
 	// a birthday picked as a date is one now, whatever kind of value it was before
-	single('BDAY', form.bday, before && before.bday, v => ver == '4.0' ? v.replace(/-/g, '') : v, x => x.key != 'VALUE');
+	single('BDAY', form.bday, form.bdayRemoved ? null : before && before.bday, v => ver == '4.0' ? v.replace(/-/g, '') : v, x => x.key != 'VALUE');
 	single('NOTE', form.note, before && before.note, v => escapeText(v));
-	// several nicknames are one list, split on the commas between them (RFC 6350 6.2.3)
-	single('NICKNAME', form.nick, before && before.nick, v => v.split(',').map(x => x.trim()).filter(x => x).map(escapeText).join(','));
+	// several nicknames are one list, split on the commas between them (RFC 6350 6.2.3); one with a
+	// comma of its own that is still there stays whole
+	let whole = card && prop(card, 'NICKNAME') ? listValues(prop(card, 'NICKNAME')).filter(x => x.includes(',')) : [];
+	single('NICKNAME', form.nick, before && before.nick, v => whole.reduce((t, x, i) => t.split(x).join('\u0000' + i + '\u0000'), v)
+		.split(',').map(x => x.replace(/\u0000(\d+)\u0000/g, (m, i) => whole[i]).trim()).filter(x => x).map(escapeText).join(','));
 
 	let clean = s => s.replace(/[\r\n]+/g, ' ').trim();
 	form.tels.filter(t => clean(t.value)).forEach(t => {
@@ -1853,6 +1859,8 @@ function renderForm(entry) {
 	let snapshot = () => JSON.stringify(form, (k, v) => k == 'orig' ? undefined : Array.isArray(v)
 		? v.filter(x => typeof x != 'object' || Object.keys(x).some(f => f != 'kind' && f != 'orig' && String(x[f]).trim())) : v);
 	let unedited = snapshot();
+	// a birthday the date box can't show (below), as the form opens: not one cleared in the box
+	let bdayUnshown = form.bdayRaw && ! form.bday;
 	// what else a contact can have, shown once it has it or it is added
 	let extra = new Set(['nick', 'prefix', 'bday', 'url', 'cats', 'note'].filter(k =>
 		k == 'prefix' ? form.prefix || form.suffix : k == 'bday' ? form.bdayRaw : k == 'url' ? form.urls.length : k == 'cats' ? form.cats.length : form[k]));
@@ -1974,7 +1982,12 @@ function renderForm(entry) {
 				el('div', {class: 'pair'}, [field('Region', input(a, 'region')), field('Country', input(a, 'country'))])])),
 			[addButton('Add address', addTo(form.adrs, () => ({kind: 'home', street: '', city: '', region: '', code: '', country: ''}), 'adr'))])));
 
-		if (extra.has('bday'))
+		// one the date box can't show, as without a year, is shown as it is, to keep or remove
+		if (extra.has('bday') && bdayUnshown && ! form.bdayRemoved)
+			body.appendChild(el('div', {class: 'with-remove', 'data-group': 'bday'}, [
+				field('Birthday', el('input', {type: 'text', readonly: '', value: birthdayText(form), name: 'bday'}), 'short'),
+				iconButton('close', 'Remove birthday', () => { form.bdayRemoved = true; draw(); changed(); }, 'remove')]));
+		else if (extra.has('bday'))
 			body.appendChild(field('Birthday', input(form, 'bday', {type: 'date', name: 'bday'}), 'short'));
 		if (extra.has('url'))
 			form.urls.forEach(u => body.appendChild(el('div', {class: 'with-remove', 'data-group': 'url'}, [
