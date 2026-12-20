@@ -4545,6 +4545,8 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // them - the week number is Month's alone, since Year draws
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
+        // the month Year scrolls to, till it is scrolled (see calendar.render())
+        yearScrolledTo = toDateInputValue(calendar.getDate()).slice(0, 7);
         if (viewChosen) try { localStorage.setItem('calendar.view', arg.view.type); } catch (e) {}
         phoneTitle.textContent = phoneTitleText(arg.view);
         phoneTitle.setAttribute('aria-label', phoneTitle.textContent + ', go to date');
@@ -4653,6 +4655,38 @@ if (!TIME_FORMAT.resolvedOptions().hour12) {
     calendar.setOption('eventTimeFormat', clock);
 }
 
+// Year keeps the pixels it was scrolled to as its width changes, where a column more or fewer
+// puts another month: once the width settles it goes back to the month instead. Before
+// render(), whose datesSet sets the month; not while the width settles, when the months move.
+let yearScrolledTo = null, yearWidthNow = calendarEl.clientWidth, yearSettle = null;
+calendarEl.addEventListener('scroll', function (e) {
+    if (calendar.view.type !== 'multiMonthYear' || yearSettle) return;
+    let top = e.target.getBoundingClientRect().top;
+    let months = Array.from(e.target.querySelectorAll('[role=listitem] > [data-date]'));
+    let month = months.find(function (el) {
+        return el.parentElement.getBoundingClientRect().bottom > top + 1;
+    });
+    // One further along the same row stays: going to a month scrolls to the start of its row. So
+    // does one on screen below it at the very end, where the year can't scroll it up to the top.
+    let kept = months.find(function (el) { return el.dataset.date === yearScrolledTo; });
+    let rowTop = function (el) { return Math.round(el.parentElement.getBoundingClientRect().top); };
+    let atEnd = e.target.scrollTop + e.target.clientHeight >= e.target.scrollHeight - 1;
+    if (month && ! (kept && (rowTop(kept) === rowTop(month) || atEnd && rowTop(kept) > rowTop(month) && rowTop(kept) < e.target.getBoundingClientRect().bottom)))
+        yearScrolledTo = month.dataset.date;
+}, { capture: true, passive: true });
+new ResizeObserver(function () {
+    if (calendarEl.clientWidth === yearWidthNow) return;
+    yearWidthNow = calendarEl.clientWidth;
+    clearTimeout(yearSettle);
+    yearSettle = setTimeout(function () {
+        yearSettle = null;
+        if (calendar.view.type !== 'multiMonthYear' || ! yearScrolledTo) return;
+        // the day itself in its own month, or Week and Day would then open at the 1st. Another
+        // month scrolled to becomes the date, at its 1st: going to a date is what puts Year back.
+        let at = calendar.getDate();
+        calendar.gotoDate(toDateInputValue(at).slice(0, 7) === yearScrolledTo ? at : yearScrolledTo + '-01');
+    }, 300);
+}).observe(calendarEl);
 calendar.render();
 // Year scrolls to this month as it mounts, but as the first view it can do so before it
 // knows its width, and the months then move: so once the grid has a width, it goes to
