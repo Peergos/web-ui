@@ -68,6 +68,9 @@ module.exports = {
                             that.proof = peergos.shared.util.Serialize.parse(data, c => peergos.shared.user.IdentityLinkProof.fromCbor(c));
                             that.showSpinner = false;
                         });
+                }).exceptionally(function(throwable) {
+                    that.showSpinner = false;
+                    that.$toast.error(throwable.getMessage ? throwable.getMessage() : "" + throwable, {timeout: false});
                 });
         },
     }
