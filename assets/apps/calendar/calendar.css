@@ -2478,9 +2478,15 @@ body > #view-menu-wrap {
 
 /* FullCalendar sizes the "+N" list to its longest title, which can run it and
    its close button past the right edge. At most as wide as the details, a
-   long title ends in an ellipsis, as it does in the grid. */
+   long title ends in an ellipsis, as it does in the grid. A long list scrolls
+   rather than running past the window's foot (moreLinkClick). */
 .pg-more-list {
   max-width: 340px;
+  max-height: calc(100vh - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  /* its end doesn't scroll the column, which would close it */
+  overscroll-behavior: contain;
 }
 
 /* FullCalendar opens its "+N" list at the link and lets it run past the end

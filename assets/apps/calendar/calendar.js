@@ -4451,6 +4451,18 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     eventTitleClass: 'pg-event-title',
     columnMoreLinkClass: 'pg-more',
     popoverClass: 'pg-more-list',
+    // FullCalendar opens a day's "+N" list at its row, and a long one runs past the window's foot,
+    // where the scroll that would reach it closes it: it is lifted into the window, past whose
+    // height it scrolls (calendar.css). A phone's is a sheet along the bottom already.
+    moreLinkClick: function () {
+        requestAnimationFrame(function () {
+            let list = document.querySelector('.pg-more-list:not([hidden])');
+            if (!list || PHONE_QUERY.matches) return;
+            let over = list.getBoundingClientRect().bottom - (window.innerHeight - 10);
+            if (over > 0) list.style.top = (parseFloat(list.style.top) - over) + 'px';
+        });
+        return 'popover';
+    },
     // The theme's half hour is 29px in a narrow Week and 33px in a wide one:
     // 33 at every width keeps an hour at 66px or more, and the short form below it.
     slotMinHeight: 33,
