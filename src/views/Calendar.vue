@@ -117,6 +117,10 @@ module.exports = {
             // Bumped for every load, so buckets read for a load the app has
             // already replaced are dropped rather than posted into it.
             loadToken: 0,
+            // Year asks for a dozen months at once: read two at a time, or the month on screen,
+            // read with the load, is drawn behind them
+            additionalQueue: [],
+            additionalReading: 0,
             // What the frame was last sent, so a frame that comes up after it can be given
             // the same thing rather than nothing at all.
             lastLoad: null,
@@ -1067,9 +1071,28 @@ module.exports = {
 
     loadAdditional: function(calendar, year, month) {
         let that = this;
-        this.getCalendarEventsForMonth(year, month).thenApply(function(events) {
-            that.postMonthEvents(year, month, events, false);
-        });
+        this.additionalQueue.push({year: year, month: month});
+        let next = function() {
+            while (that.additionalReading < 2 && that.additionalQueue.length > 0) {
+                // the latest asked for first: a year paged to is read before the ones paged past
+                let each = that.additionalQueue.pop();
+                // one read for a load since replaced is dropped, rather than putting back what that
+                // load read again; the load starts the count again
+                let token = that.loadToken;
+                let reading = that.getCalendarEventsForMonth(each.year, each.month);
+                that.additionalReading++;
+                reading.exceptionally(function(t) { return null; }).thenApply(function(events) {
+                    if (token !== that.loadToken)
+                        return null;
+                    that.additionalReading--;
+                    if (events != null)
+                        that.postMonthEvents(each.year, each.month, events, false);
+                    next();
+                    return null;
+                });
+            }
+        };
+        next();
     },
     postMonthEvents: function(year, month, eventsThisMonth, isLoadBucket) {
         this.postMessage({type: 'loadAdditional', currentMonth: eventsThisMonth,
@@ -1163,6 +1186,9 @@ module.exports = {
         let that = this;
         let token = ++this.loadToken;
         this.lastLoad = {year: year, month: month};
+        // asked for by the frame this load replaces
+        this.additionalQueue = [];
+        this.additionalReading = 0;
         let months = this.monthsAroundMonth(year, month);
         Vue.nextTick(function() {
             // Posted before the reads start, so no bucket can arrive at the
