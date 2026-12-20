@@ -39,6 +39,15 @@ public class LauncherViewTest {
             Page.gotoDrive(d);
             pin(d, "/" + user, user, "Docs");
             pin(d, "/" + user + "/Docs", "Docs", "plan.md");
+            // a read of the shortcuts that fails is not an empty list: written back, that would
+            // keep only the one being added
+            d.script("const A = peergos.shared.user.App, init = A.init;"
+                    + " A.init = function(c, n) { A.init = init; return init(c, n).thenApply(app => { app.readInternal = function() {"
+                    + "  const f = peergos.shared.util.Futures.incomplete();"
+                    + "  f.completeExceptionally({detailMessage: 'refused', getMessage: () => 'refused', toString: () => 'refused'}); return f; }; return app; }); }; return 1;");
+            pin(d, "/" + user + "/Docs", "Docs", "plan.md");
+            d.waitForScript("the failed read's error", "[...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('refused'))", 30_000);
+            System.out.println("  ok   a shortcut whose list can't be read says so, and the list stays as it was");
             openLauncher(d);
 
             d.waitForScript("three app tiles", "document.querySelectorAll('.app-tile').length === 3", 60_000);
