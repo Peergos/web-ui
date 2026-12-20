@@ -179,14 +179,16 @@
    The block is the size container, and 37px is what the theme takes above
    and around the title: 4px of padding either end of the block, the 21px
    time line, and 4px either side of the title. A browser without round()
-   keeps the clip at the block's edge. The skeleton sets every box's sizing
-   with !important, so this one's has to say so too. */
+   keeps the clip at the block's edge, and one without container units the
+   theme's one line. The skeleton sets every box's sizing with !important, so
+   this one's has to say so too. */
 #calendar[data-view^="timeGrid"] [data-event-all-day="0"]:not(.pg-short) {
   container-type: size;
 }
 
 #calendar[data-view^="timeGrid"] [data-event-all-day="0"]:not(.pg-short) .pg-event-title {
   box-sizing: content-box !important;
+  max-height: 17px;
   max-height: calc(100cqh - 37px);
   max-height: round(down, 100cqh - 37px, 17px);
   overflow: hidden;
