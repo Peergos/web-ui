@@ -69,7 +69,8 @@
 }
 
 [data-theme="dark-mode"] {
-	/* Dark mode */
+	/* Dark mode, for the browser's own scrollbars and controls too */
+	color-scheme: dark;
 
 	--color: var(--white);
 	--color-hover: var(--white);
@@ -83,6 +84,12 @@
 	--bg-2-hover: var(--blue-800);
 
 	--border-color: var(--text-color);
+}
+
+/* An app's frame keeps the default: one in a scheme other than its page's gets an opaque backdrop,
+   white behind an app that paints none */
+[data-theme="dark-mode"] iframe {
+	color-scheme: normal;
 }
 
 @media (max-width: 1024px) {

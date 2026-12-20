@@ -301,6 +301,12 @@ module.exports = {
 	mixins: [routerMixins, sandboxAppMixins, launcherMixin, i18n, localServer, UriDecoder, offlineMixin],
 
 	watch: {
+	    // the browser's own bar takes the page's colour, in either theme
+	    isDark() {
+		const meta = document.querySelector('meta[name="theme-color"]');
+		if (meta != null)
+		    meta.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
+	    },
 	    offline(isOffline) {
 		clearTimeout(this.offlineProbeTimer);
 		if (! isOffline)
