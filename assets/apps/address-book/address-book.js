@@ -1885,7 +1885,7 @@ function renderForm(entry) {
 	let unsaved = el('span', {class: 'unsaved', text: 'Unsaved changes'});
 	unsaved.hidden = true;
 	let changed = () => unsaved.hidden = snapshot() == unedited;
-	editing = {changed: () => ! save.disabled && snapshot() != unedited};
+	editing = {changed: () => ! save.disabled && snapshot() != unedited, cancel: () => cancel()};
 
 	let input = (obj, key, attrs) => {
 		let i = el('input', Object.assign({type: 'text', autocomplete: 'off', oninput: e => { obj[key] = e.target.value; changed(); }}, attrs));
@@ -2142,6 +2142,8 @@ window.addEventListener('resize', () => {
 	fitIndex();
 	if (menu != null && menu.sheet != phoneWidth())
 		closeMenu(false);
+	// a turn to or from a phone's width changes what Back closes
+	armBack();
 });
 
 let statusTimer = null, statusDelay = 0;
@@ -2172,6 +2174,43 @@ function hideStatusLater() {
 ['mouseleave', 'focusout'].forEach(type => document.getElementById('status').addEventListener(type, () => {
 	if (document.querySelector('#status button')) hideStatusLater();
 }));
+
+// ------------------------------------------------------------------ Back
+
+// Android's Back, as a browser's, goes back through the page's history, and with no entry of the
+// app's there leaves it. So a menu, or on a phone a contact or its form over the list, puts one
+// there as it opens, and Back closes it, as in the Calendar, rather than leaving the app. One closed
+// some other way takes its entry back, or the next Back would do nothing. Android skips an entry
+// pushed with no tap behind it, as the one put back after a Back for what is still open is, so
+// a second Back in a row can still leave, as in the Calendar.
+function backCloses() {
+	if (menu != null)
+		return () => closeMenu(true);
+	if (! phoneWidth() || ! document.getElementById('app').classList.contains('show-detail'))
+		return null;
+	return editing ? editing.cancel : closeDetail;
+}
+
+let unarming = false;
+
+function armBack() {
+	let ours = history.state && history.state.addressBookBack;
+	if (backCloses() && ! ours)
+		history.pushState({addressBookBack: true}, '');
+	else if (! backCloses() && ours && ! unarming) {
+		unarming = true;
+		history.back();
+	}
+}
+
+new MutationObserver(armBack).observe(document.body, {attributes: true, attributeFilter: ['class'], subtree: true, childList: true});
+window.addEventListener('popstate', () => {
+	let close = ! unarming && backCloses();
+	unarming = false;
+	if (close)
+		close();
+	armBack();
+});
 
 // ------------------------------------------------------------------ start
 
