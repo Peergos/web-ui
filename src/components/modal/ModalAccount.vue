@@ -26,7 +26,7 @@
 				<p>{{ translate("DELETE.ACCOUNT.CONFIRM") }}</p>
 				<div class="app-modal__confirm-actions">
 					<button type="button" class="pg-btn" @click="warning=false">{{ translate("DELETE.ACCOUNT.CANCEL") }}</button>
-					<button type="button" class="pg-btn pg-btn--danger" @click="deleteAccount()">{{ translate("DELETE.ACCOUNT.YES") }}</button>
+					<button type="button" class="pg-btn pg-btn--danger" :disabled="deleting" @click="deleteAccount()">{{ translate("DELETE.ACCOUNT.YES") }}</button>
 				</div>
 			</div>
 		</template>
@@ -58,6 +58,8 @@ module.exports = {
             showMultiFactorAuth: false,
             feedback: "",
             allowEmailFollowup: false,
+            deleting: false,
+            feedbackSent: false,
 		};
 	},
 	computed: {
@@ -79,8 +81,15 @@ module.exports = {
 
 		deleteAccount() {
             var that = this;
-            if (this.feedback.length > 0 || this.allowEmailFollowup)
+            // one deletion at a time: a second press would ask again while the first is running
+            if (this.deleting)
+                return;
+            this.deleting = true;
+            // sent by the account, so before it goes, but once: not again with each retry
+            if (! this.feedbackSent && (this.feedback.length > 0 || this.allowEmailFollowup)) {
+                this.feedbackSent = true;
                 this.sendUserFeedback(this.context, this.feedback, this.allowEmailFollowup);
+            }
             let handleMfa = function(mfaReq) {
                     let future = peergos.shared.util.Futures.incomplete();
                     let mfaMethods = mfaReq.methods.toArray([]);
@@ -104,9 +113,11 @@ module.exports = {
 					that.$store.commit("SET_MODAL", false);
                 	that.exit()
                 } else {
+                    that.deleting = false;
 					that.$toast.error(that.translate("DELETE.ACCOUNT.ERROR"),{timeout:false})
                 }
             }).exceptionally(function(throwable) {
+                that.deleting = false;
                 if (throwable.getMessage().startsWith('Invalid+TOTP+code')) {
                     that.$toast.error(that.translate("DELETE.ACCOUNT.MFA"), {timeout:false})
                 } else {
