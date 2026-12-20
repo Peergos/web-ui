@@ -478,9 +478,9 @@ to the host UI's copy.
 Gotchas in this version, each of which the code comments point back here for:
 
 - Week numbers ignore `weekNumbersWithinDays` and get no `weekNumberDidMount`
-  hook, so Month's are moved out of the last column with CSS instead: the row
-  opens a gutter and the number, absolutely positioned with an inline offset
-  recomputed per row, is pinned into it.
+  hook, so Month's are moved out of the last column with CSS instead: the
+  number, absolutely positioned with an inline offset recomputed per row, is
+  pinned into the corner of the row's first day.
 - The view is the calendar element's second box, under the toolbar, and none
   of its classes survives the theme's hashing. The short-screen rule in
   `calendar.css` sizes it as `#calendar > :last-child`, so a `footerToolbar`

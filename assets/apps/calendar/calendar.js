@@ -4542,7 +4542,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     // stops updating it (datesSet itself still fires correctly either way).
     datesSet: function (arg) {
         // Which view is on screen, for the rules that only apply to one of
-        // them - the week-number gutter is Month's alone, since Year draws
+        // them - the week number is Month's alone, since Year draws
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
         if (viewChosen) try { localStorage.setItem('calendar.view', arg.view.type); } catch (e) {}
