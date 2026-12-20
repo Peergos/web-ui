@@ -56,7 +56,7 @@ const IN_PAGE_SCHEMES = ['blob:', 'data:', 'about:'];
 // All the desktop is ever asked to open. A viewer app's frame is rendering
 // someone else's document, and handing whatever scheme a link in it names to the
 // desktop is how a file you were sent gets to run something. See launch.
-const LAUNCHABLE_SCHEMES = ['http:', 'https:', 'mailto:'];
+const LAUNCHABLE_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:'];
 
 // Menu item ids, shared with tray.py: it draws the menu we send and tells us
 // which id the user picked.
@@ -412,8 +412,8 @@ function isOurs(url) {
         && target.port === PORT;
 }
 
-// Out to the browser, or the mail client. Anything else is dropped rather than
-// opened: the navigation that asked for it has already been stopped by then, so
+// Out to the browser, the mail client or the phone app. Anything else is dropped
+// rather than opened: the navigation that asked for it has already been stopped, so
 // dropping it leaves the link doing nothing at all, which is what a link to a
 // scheme we do not trust should do.
 function launch(url) {

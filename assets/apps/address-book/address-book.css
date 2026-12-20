@@ -38,6 +38,7 @@
 	--pg-on-primary: #ffffff;
 	/* web-ui fades a disabled button to .55; the same colour, said outright */
 	--pg-disabled: #a1aab0;
+	--pg-scrim: rgba(8, 15, 20, .55);
 	--radius-control: 8px;
 	--radius-field: 10px;
 	color-scheme: light;
@@ -59,6 +60,7 @@
 	--pg-primary-hover: #3fdb9c;
 	--pg-on-primary: #283744;
 	--pg-disabled: #70808f;
+	--pg-scrim: rgba(0, 0, 0, .65);
 	color-scheme: dark;
 }
 
@@ -88,6 +90,7 @@ button {
 	border: 1px solid var(--border-color);
 	border-radius: var(--radius-control);
 	cursor: pointer;
+	transition: background-color .15s ease, border-color .15s ease, color .15s ease;
 }
 /* a hover state only where something can hover: on a touch screen it sticks after a tap */
 @media (hover: hover) {
@@ -95,6 +98,11 @@ button {
 	button.primary:not(:disabled):hover { background: var(--pg-primary-hover); border-color: var(--pg-primary-hover); }
 	button.danger:not(:disabled):hover { background: var(--pg-tint-error); }
 }
+/* lit the moment a finger or the mouse lands, as Calendar's are: easing in, a quick tap would be
+   over before it showed */
+button:not(:disabled):active { background: var(--pg-track); transition: none; }
+button.primary:not(:disabled):active { background: var(--pg-primary-hover); border-color: var(--pg-primary-hover); }
+button.danger:not(:disabled):active { background: var(--pg-tint-error); }
 /* not by opacity, which Firefox doesn't always paint in a frame from another origin */
 button:disabled { color: var(--pg-disabled); cursor: default; }
 button:focus-visible { outline: 2px solid var(--green-500); outline-offset: 2px; }
@@ -123,57 +131,90 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--g
 input:-webkit-autofill { background-clip: padding-box; box-shadow: 0 0 0 30px var(--pg-surface-2) inset; -webkit-text-fill-color: var(--color); }
 input:-webkit-autofill:focus { box-shadow: 0 0 0 30px var(--pg-surface-2) inset, 0 0 0 3px var(--pg-tint-ok); }
 
-#app { display: grid; grid-template-columns: 240px 320px 1fr; height: 100vh; }
-aside, #list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--pg-track); }
-.pane-head { display: flex; gap: 8px; align-items: center; min-height: 60px; padding: 10px 16px; }
-.pane-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scroll { flex: 1; overflow-y: auto; }
+/* a field that grows a line at a time as its text wraps, rather than scrolling sideways */
+textarea.wrapping { min-height: 40px; overflow: hidden; resize: none; }
 
+.icon { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-button { width: 36px; min-height: 36px; height: 36px; padding: 0; color: var(--pg-muted); border-color: transparent; }
+.offscreen { position: fixed; top: 0; left: -10000px; }
+.section { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--pg-muted); }
+.count { font-size: 13px; font-weight: 400; color: var(--pg-muted); font-variant-numeric: tabular-nums; }
+
+/* Three columns as Apple's Contacts and Thunderbird's address book have them: the books and
+   labels, the list, and the open contact as a card. */
+#app { display: grid; grid-template-columns: 248px 340px minmax(0, 1fr); height: 100vh; }
+aside, #list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--pg-track); }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; }
+
+#books { background: var(--bg-2); }
+#books .pane-head { display: flex; align-items: center; padding: 14px 8px 6px 16px; }
+#books .pane-head h2 { flex: 1; }
 #books ul, #contacts { list-style: none; margin: 0; padding: 0 8px 8px; }
+#books ul { display: flex; flex-direction: column; gap: 2px; }
+#labelsHead { padding: 18px 16px 6px; }
+#books li { position: relative; }
 #books .foot { padding: 12px 16px; border-top: 1px solid var(--pg-track); }
 #books .foot button { width: 100%; }
 
-/* a row of a list: a book or a contact */
+/* a row of a list: a book, a label or a contact */
 .list-row {
 	display: flex;
 	align-items: center;
 	justify-content: flex-start;
 	gap: 12px;
 	width: 100%;
-	min-height: 44px;
-	padding: 8px 10px;
+	min-height: 52px;
+	padding: 8px 12px;
 	font-size: 15px;
 	font-weight: 400;
 	text-align: left;
 	color: inherit;
 	background: none;
 	border: none;
-	border-radius: var(--radius-control);
+	border-radius: var(--radius-field);
 }
 .list-row:focus-visible { outline: 2px solid var(--green-500); outline-offset: -2px; }
 /* the open one, in the selection colour web-ui's lists use */
-.list-row[aria-current="true"], .list-row[aria-current="true"]:hover { color: var(--pg-on-ok); background: var(--pg-tint-ok); font-weight: 600; }
-#books .list-row { justify-content: space-between; }
-#books .count { font-size: 13px; font-weight: 400; color: var(--pg-muted); }
-#books .list-row[aria-current="true"] .count { color: inherit; }
+.list-row[aria-current="true"], .list-row[aria-current="true"]:hover, .list-row[aria-current="true"]:active { color: var(--pg-on-ok); background: var(--pg-tint-ok); font-weight: 600; }
+#books .list-row { gap: 10px; min-height: 40px; padding: 0 12px; }
+#labelList .list-row { min-height: 36px; }
+#books .list-row .icon { color: var(--pg-muted); }
+#books .list-row[aria-current="true"] .icon, #books .list-row[aria-current="true"] .count { color: inherit; }
+#books .list-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the open book's own menu sits on its row, which leaves room for it */
+#bookList .list-row[aria-current="true"] { padding-right: 44px; }
+/* on the rail's own grey, a step darker */
+@media (hover: hover) {
+	#books button:not(:disabled):not([aria-current="true"]):hover { background: var(--pg-track); }
+}
+#books button:not(:disabled):not([aria-current="true"]):active { background: var(--border-color); }
+#books .row-menu { position: absolute; top: 2px; right: 4px; color: inherit; }
 
-#bookSelect { display: none; flex: 1; }
-.search { padding: 0 16px 8px; }
-.search input { width: 100%; }
+#list > .pane-head { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px 16px; }
+.list-title { display: flex; flex: 1; align-items: baseline; gap: 6px; min-width: 0; }
+#bookTitle { min-width: 0; margin: 0; font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bookSwitch, #bookMenuButton, #newContactFab, #azIndex { display: none; }
+#newContactButton { min-height: 36px; padding: 7px 14px; }
+.search { position: relative; padding: 0 12px 8px; }
+.search .icon { position: absolute; top: 11px; left: 24px; color: var(--pg-muted); pointer-events: none; }
+.search input { width: 100%; padding-left: 38px; }
+.list-body { position: relative; display: flex; flex: 1; min-height: 0; }
+#contacts { position: relative; padding: 0 6px 8px; }
 #contacts .letter {
 	position: sticky;
 	top: 0;
 	z-index: 1;
-	padding: 12px 10px 4px;
+	padding: 12px 12px 4px;
 	font-size: 12px;
 	font-weight: 600;
 	letter-spacing: .04em;
 	color: var(--pg-muted);
 	background: var(--bg);
 }
-#contacts .names { min-width: 0; }
+#contacts .names { flex: 1; min-width: 0; }
 #contacts .names > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #contacts .sub { font-size: 13px; font-weight: 400; color: var(--pg-muted); }
+#contacts .list-row[aria-current="true"] .sub { color: inherit; font-weight: 400; }
 .empty { padding: 24px 16px; text-align: center; color: var(--pg-muted); }
 .empty p { margin: 0 0 12px; }
 
@@ -182,29 +223,86 @@ aside, #list { display: flex; flex-direction: column; min-height: 0; border-righ
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	width: 36px;
-	height: 36px;
+	width: 40px;
+	height: 40px;
 	border-radius: 50%;
 	object-fit: cover;
-	font-size: 14px;
+	font-size: 15px;
 	font-weight: 600;
 	color: #ffffff;
 }
-.avatar.big { width: 88px; height: 88px; font-size: 32px; }
+.avatar.big { width: 72px; height: 72px; font-size: 27px; }
+.avatar.no-photo { color: var(--pg-muted); background: var(--pg-surface-2); border: 1px dashed var(--pg-track); }
+.avatar.no-photo .icon { width: 28px; height: 28px; }
+.photo-field { display: flex; align-items: center; gap: 12px; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 
-#detail { min-height: 0; overflow-y: auto; }
-.detail { max-width: 680px; margin: 0 auto; padding: 24px; }
-.detail-head { display: flex; gap: 16px; align-items: center; margin-bottom: 20px; }
-.detail h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; overflow-wrap: break-word; }
-.detail ul.several { margin: 8px 0 16px; padding-left: 20px; }
-.detail-head > div { min-width: 0; }
-.detail-head .sub { color: var(--pg-muted); }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
-.actions .move { display: inline-flex; gap: 8px; }
-.field { display: grid; grid-template-columns: 120px 1fr; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--pg-track); }
-.field .label { font-size: 14px; color: var(--pg-muted); }
-.field .value { white-space: pre-wrap; word-break: break-word; }
+/* a field reached with Tab scrolls clear of the sticky bar, not under it */
+#detail { position: relative; min-height: 0; overflow-y: auto; scroll-padding-top: 72px; }
+.detail-bar, .edit-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; background: var(--bg); }
+.detail-bar { padding: 10px 16px 6px; }
+.spacer { flex: 1; }
+.back { display: none; }
+.detail { display: flex; flex-direction: column; gap: 18px; max-width: 760px; padding: 0 40px 32px; }
+.detail h1 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
+.detail p { margin: 0; }
+.detail-head { display: flex; gap: 18px; align-items: center; }
+.detail-head .names { flex: 1; min-width: 0; }
+.detail-head .sub { margin-top: 4px; color: var(--pg-muted); overflow-wrap: anywhere; }
+.detail ul.several { margin: 0; padding-left: 20px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick {
+	flex-direction: column;
+	gap: 6px;
+	min-width: 76px;
+	padding: 10px 8px;
+	font-size: 12px;
+	color: var(--pg-on-ok);
+	background: var(--pg-surface-2);
+	border: none;
+	border-radius: 12px;
+}
+@media (hover: hover) {
+	.quick:not(:disabled):hover { background: var(--pg-tint-ok); }
+}
+.quick:not(:disabled):active { background: var(--pg-tint-ok); }
+
+.fields { display: flex; flex-direction: column; }
+.field-row { display: flex; gap: 16px; align-items: flex-start; padding: 8px 0; }
+.field-icon { display: inline-flex; flex: none; width: 20px; margin-top: 2px; color: var(--pg-muted); }
+.field-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.field-label { font-size: 12px; color: var(--pg-muted); }
+.lines { white-space: pre-wrap; }
+.value-link { display: inline-block; padding: 2px 0; color: var(--pg-on-ok); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; transition: text-decoration-color .15s ease; }
+@media (hover: hover) {
+	.value-link:hover { text-decoration-color: currentColor; }
+}
+.value-link:focus-visible { outline: 2px solid var(--green-500); outline-offset: 2px; border-radius: 2px; }
+/* each value's copy button comes with the pointer or the focus, and is always there on a touch
+   screen; hidden by its colour, which Firefox paints in a frame where it may not paint opacity */
+.field-row .copy { flex: none; width: 32px; height: 32px; min-height: 32px; margin-top: -4px; }
+@media (hover: hover) {
+	.field-row .copy { color: transparent; }
+	.field-row:hover .copy, .field-row .copy:focus-visible { color: var(--pg-muted); }
+}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	max-width: 100%;
+	min-height: 24px;
+	padding: 0 9px;
+	font-size: 13px;
+	background: var(--pg-surface-2);
+	border: 1px solid var(--pg-track);
+	border-radius: 12px;
+	overflow-wrap: anywhere;
+}
 .unreadable {
+	margin: 0;
 	padding: 12px;
 	font-size: 13px;
 	white-space: pre-wrap;
@@ -215,53 +313,223 @@ aside, #list { display: flex; flex-direction: column; min-height: 0; border-righ
 	border-radius: var(--radius-field);
 }
 
-form h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--pg-muted); }
-form .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
-form .row > input, form .row > textarea { flex: 1; }
-form .adr { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-form .adr .wide { grid-column: span 2; }
-/* an address is several fields tall: its kind and its remove button go at the top */
-form .row.address { align-items: flex-start; }
-form select { width: 112px; }
+/* editing, in place: every field named above it, as a placeholder is gone once typed over */
+.edit-bar { padding: 10px 16px; border-bottom: 1px solid var(--pg-track); }
+.edit-bar h1 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 16px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.edit-bar .close { display: none; }
+.unsaved { margin-right: 6px; font-size: 12px; color: var(--pg-muted); }
+.edit-body { display: flex; flex-direction: column; gap: 22px; max-width: 760px; padding: 20px 40px 40px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field-name { font-size: 13px; font-weight: 600; }
+.field.short { max-width: 260px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+fieldset { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
+.item { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; grid-template-areas: "kind value remove"; gap: 8px; align-items: start; }
+.item > select { grid-area: kind; width: 100%; }
+.item > input, .item > textarea { grid-area: value; width: 100%; }
+.item > .remove { grid-area: remove; margin-top: 2px; }
+.item.address { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.address-head { display: flex; justify-content: space-between; gap: 8px; }
+.address-head select { width: 110px; }
+.with-remove { display: flex; gap: 8px; align-items: flex-end; }
+.with-remove .field { flex: 1; }
+.with-remove .remove { margin-bottom: 2px; }
+.field > textarea, .field > input { width: 100%; }
+.add { align-self: flex-start; padding: 0 4px; color: var(--pg-muted); border-color: transparent; }
+.add-field .icon:last-child { width: 14px; height: 14px; }
+.chips-box { display: flex; min-height: 40px; padding: 6px 8px; background: var(--pg-surface-2); border: 1px solid var(--pg-track); border-radius: var(--radius-field); cursor: text; }
+.chips-box:focus-within { border-color: var(--green-500); box-shadow: 0 0 0 3px var(--pg-tint-ok); }
+.chips-box .chips { flex: 1; min-width: 0; align-items: center; }
+.chips-box .chip { background: var(--bg); }
+.chip .icon-button { width: 24px; height: 24px; min-height: 24px; margin: -1px -8px -1px 0; border-radius: 50%; }
+.chip .icon-button .icon { width: 12px; height: 12px; }
+.chip-input { flex: 1 1 120px; width: 120px; min-width: 0; min-height: 26px; padding: 0 4px; background: none; border: none; }
+.chip-input:focus { box-shadow: none; }
+
+/* one menu at a time, by the button that opened it */
+.menu-layer { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; }
+.popover {
+	position: fixed;
+	min-width: 220px;
+	max-width: min(340px, calc(100vw - 16px));
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+	padding: 6px;
+	background: var(--bg);
+	border: 1px solid var(--border-color);
+	border-radius: 12px;
+	box-shadow: 0 12px 32px rgba(0, 0, 0, .18);
+	animation: menu-in .12s ease-out;
+}
+/* moved rather than faded in, as Firefox may not paint opacity in a frame from another origin */
+@keyframes menu-in { from { transform: translateY(-4px) scale(.98); } }
+.menu { display: flex; flex-direction: column; }
+.menu-item {
+	justify-content: flex-start;
+	gap: 12px;
+	width: 100%;
+	min-height: 40px;
+	padding: 0 12px;
+	font-size: 14px;
+	font-weight: 400;
+	text-align: left;
+	border: none;
+}
+.menu-item .icon { color: var(--pg-muted); }
+.menu-item .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.menu-item .note { flex: none; font-size: 12px; color: var(--pg-muted); font-variant-numeric: tabular-nums; }
+.menu-item.danger, .menu-item.danger .icon { color: var(--pg-on-error); }
+.menu-item:disabled .icon, .menu-item.danger:disabled { color: var(--pg-disabled); }
+.menu-item[aria-current="true"] { color: var(--pg-on-ok); background: var(--pg-tint-ok); font-weight: 600; }
+.menu-item[aria-current="true"] .icon, .menu-item[aria-current="true"] .note { color: inherit; }
+.menu-item[aria-checked="true"] .icon { color: var(--pg-on-ok); }
+.separator { height: 1px; margin: 6px 4px; background: var(--border-color); }
+.menu-heading { padding: 8px 12px 4px; font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--pg-muted); }
 
 #status {
 	position: fixed;
+	z-index: 30;
 	bottom: 16px;
-	left: 50%;
+	/* centred, and as wide as the window allows: from left: 50% it could only take half of it */
+	left: 0;
+	right: 0;
 	display: none;
+	/* shown as a row, so a message on two lines doesn't run into its button */
+	align-items: center;
+	width: fit-content;
 	max-width: calc(100% - 32px);
+	margin: 0 auto;
 	padding: 10px 16px;
 	font-size: 14px;
 	color: var(--bg);
 	background: var(--color);
 	border-radius: var(--radius-control);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
-	transform: translateX(-50%);
 }
-.back { display: none; margin-bottom: 12px; }
+.status-action { min-height: 32px; margin: -6px -8px -6px 12px; padding: 0 10px; font-weight: 600; color: inherit; background: none; border-color: currentColor; }
+/* the message is in the theme's colours swapped: the usual fills would hide the word */
+@media (hover: hover) {
+	button.status-action:not(:disabled):hover { color: var(--color); background: var(--bg); }
+}
+button.status-action:not(:disabled):active { color: var(--color); background: var(--bg); }
 
-/* Too narrow for three columns, a contact needs the room more than the list of address books,
-   which goes into the picker above the contacts. */
+/* Too narrow for three columns, a contact needs the room more than the books and labels, which
+   go into a menu over the list. */
 @media (max-width: 1099px) {
-	#app { grid-template-columns: 320px 1fr; }
+	#app { grid-template-columns: 320px minmax(0, 1fr); }
 	aside { display: none; }
-	/* the book's name is in its picker here */
-	#bookTitle { display: none; }
-	#bookSelect { display: block; }
+	.list-title { display: none; }
+	#bookSwitch, #bookMenuButton { display: inline-flex; }
+	#bookSwitch {
+		flex: 1;
+		justify-content: flex-start;
+		min-width: 0;
+		padding: 8px 12px;
+		font-weight: 600;
+		background: var(--pg-surface-2);
+		border-color: var(--pg-track);
+		border-radius: var(--radius-field);
+	}
+	#bookSwitch .icon:first-child { color: var(--pg-muted); }
+	#bookSwitch .icon:last-child { width: 14px; height: 14px; margin-left: auto; }
+	#bookSwitchName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.detail, .edit-body { padding-left: 24px; padding-right: 24px; }
 }
-/* and on a phone, one column at a time */
+
+/* and on a phone, one column at a time, as Android's own Contacts: a book switcher for a title,
+   the letters down the side, New floating at the bottom, and menus as sheets */
 @media (max-width: 760px) {
-	/* as narrow as the phone, rather than as wide as the list's widest row */
 	#app { grid-template-columns: minmax(0, 1fr); }
 	#list { border-right: none; }
 	#app.show-detail #list { display: none; }
 	#app:not(.show-detail) #detail { display: none; }
+	#list > .pane-head { gap: 4px; min-height: 64px; padding: 8px 4px 8px 12px; }
+	#bookSwitch { flex: 0 1 auto; gap: 4px; padding: 0 4px; font-size: 22px; background: none; border-color: transparent; }
+	#bookSwitch .icon:first-child { display: none; }
+	#bookSwitch .icon:last-child { width: 18px; height: 18px; margin-left: 0; }
+	#bookMenuButton { margin-left: auto; }
+	#newContactButton { display: none; }
+	.icon-button { width: 48px; height: 48px; min-height: 48px; }
+	.search { padding: 0 16px 8px; }
+	.search .icon { top: 15px; left: 28px; }
+	input, select, textarea, textarea.wrapping { min-height: 48px; font-size: 16px; }
+	#contacts { padding: 0 24px 88px 4px; }
+	.list-row { min-height: 56px; padding: 8px 12px; font-size: 16px; }
+	#contacts .avatar { width: 42px; height: 42px; }
+	#azIndex:not([hidden]) {
+		position: absolute;
+		top: 4px;
+		right: 0;
+		bottom: 88px;
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		align-items: center;
+		width: 24px;
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--pg-muted);
+		touch-action: none;
+		user-select: none;
+	}
+	#newContactFab {
+		position: fixed;
+		z-index: 3;
+		right: max(16px, env(safe-area-inset-right));
+		bottom: max(16px, env(safe-area-inset-bottom));
+		display: inline-flex;
+		height: 56px;
+		padding: 0 20px;
+		border-radius: 16px;
+		box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
+	}
+	#status { bottom: 88px; }
+
+	.detail-bar { padding: 8px 8px 4px 4px; }
 	.back { display: inline-flex; }
-	.detail { padding: 16px; }
-	.field { grid-template-columns: 96px 1fr; }
-	form .adr { grid-template-columns: 1fr; }
-	form .adr .wide { grid-column: auto; }
-	/* its kind and remove button on a line of their own, the fields below them */
-	form .row.address .adr { order: 3; flex-basis: 100%; }
-	form .row.address > button.link { margin-left: auto; }
+	.detail { align-items: stretch; padding: 4px 16px 32px; }
+	.detail-head { flex-direction: column; gap: 12px; text-align: center; }
+	.detail-head .names { flex: none; width: 100%; }
+	.detail h1 { font-size: 22px; }
+	.avatar.big { width: 88px; height: 88px; font-size: 32px; }
+	.quick { flex: 1; min-width: 0; }
+	.field-row .copy { width: 40px; height: 40px; min-height: 40px; margin-top: -8px; }
+
+	.edit-bar { gap: 4px; padding: 8px 8px 8px 4px; }
+	.edit-bar .close { display: inline-flex; }
+	.edit-bar h1 { padding-left: 4px; font-size: 18px; }
+	.edit-bar .cancel, .unsaved { display: none; }
+	.edit-body { padding: 16px 16px 40px; }
+	/* a label's remove button big enough for a finger, on a chip as tall as Android's own */
+	.chips-box .chip { min-height: 32px; border-radius: 16px; }
+	.chip .icon-button { width: 32px; height: 32px; min-height: 32px; margin-right: -9px; }
+	.pair { grid-template-columns: minmax(0, 1fr); }
+	/* the value keeps the width, and its kind goes under it, as Google's Contacts form has it */
+	.item { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "value remove" "kind ."; gap: 6px 4px; }
+	.item > select { width: 140px; min-height: 36px; padding: 4px 10px; font-size: 14px; }
+	.address-head select { width: 140px; }
+	.field.short { max-width: none; }
+
+	.menu-layer.with-scrim { background: var(--pg-scrim); animation: scrim-in .2s ease-out; }
+	.sheet {
+		position: fixed;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		max-height: 80%;
+		overflow-y: auto;
+		padding: 16px 8px max(20px, env(safe-area-inset-bottom));
+		background: var(--bg);
+		border-radius: 20px 20px 0 0;
+		animation: sheet-in .2s ease-out;
+	}
+	.sheet h2 { margin: 0; padding: 4px 16px 8px; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+	.sheet .menu-item { min-height: 52px; padding: 0 16px; font-size: 16px; }
+}
+@keyframes scrim-in { from { background-color: transparent; } }
+@keyframes sheet-in { from { transform: translateY(100%); } }
+
+@media (prefers-reduced-motion: reduce) {
+	* { transition: none !important; animation: none !important; }
 }

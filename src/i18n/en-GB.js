@@ -659,6 +659,8 @@ module.exports = {
     "ADDRESSBOOK.CONFLICT.BODY":"It was changed on another device or in another app after you opened it. Save your version over that change?",
     "ADDRESSBOOK.CONFLICT.DELETED":"$NAME was deleted elsewhere",
     "ADDRESSBOOK.CONFLICT.DELETED.BODY":"It was deleted on another device or in another app after you opened it. Save it again?",
+    "ADDRESSBOOK.DISCARD":"Discard your changes?",
+    "ADDRESSBOOK.DISCARD.BODY":"What you changed here hasn't been saved.",
     "ADDRESSBOOK.UNAVAILABLE":"Address Book didn't start. If it keeps happening, this Peergos server may need updating.",
     "SANDBOX.APP.DATA":"Can store and read files in a folder private to the app",
     "SANDBOX.EDIT.FILE":"Can modify file chosen by user",

@@ -218,9 +218,9 @@ public class AddressBookFormatsTest {
                 + "\\r\\nNOTE;LANGUAGE=en:first note\\r\\nNOTE:second note"
                 + "\\r\\nitem1.URL;TYPE=WORK:https://example.org/a\\r\\nitem1.X-ABLabel:Blog\\r\\nTEL;TYPE=CELL:+1 555 0111\\r\\nEND:VCARD\\r\\n')");
         AddressBookSafetyTest.openBook(d, "default", "Contacts", "John Quincy Smith");
-        editAndSave(d, "multi-1.vcf", "const f = document.querySelector('#detail input[placeholder=\"Last name\"]'); f.value = 'Smyth'; f.dispatchEvent(new Event('input'));"
-                + " const n = document.querySelector('#detail textarea'); n.value = 'first note, edited'; n.dispatchEvent(new Event('input'));"
-                + " const u = document.querySelector('#detail input[type=url]'); u.value = 'https://example.org/b'; u.dispatchEvent(new Event('input'));");
+        editAndSave(d, "multi-1.vcf", "const f = document.querySelector('#detail [name=family]'); f.value = 'Smyth'; f.dispatchEvent(new Event('input'));"
+                + " const n = document.querySelector('#detail [name=note]'); n.value = 'first note, edited'; n.dispatchEvent(new Event('input'));"
+                + " const u = document.querySelector('#detail [name=url]'); u.value = 'https://example.org/b'; u.dispatchEvent(new Event('input'));");
         String[] wanted = {"FN:Dr. John Quincy Smyth Jr.", "N:Smyth;John;Quincy;Dr.;Jr.", "FN;LANGUAGE=ja:スミス ジョン", "ORG:Acme", "ORG:Night School",
                 "TITLE:Engineer", "TITLE:Tutor", "NOTE;LANGUAGE=en:first note\\, edited", "NOTE:second note",
                 "item1.URL;TYPE=WORK:https://example.org/b", "item1.X-ABLabel:Blog", "TEL;TYPE=CELL:+1 555 0111"};
@@ -248,7 +248,7 @@ public class AddressBookFormatsTest {
         AddressBookSafetyTest.openBook(d, "default", "Contacts", "Bo Mobile");
         editAndSave(d, "uri-1.vcf", "const k = document.querySelector('#detail select'); k.value = 'cell'; k.dispatchEvent(new Event('change'));");
         String uri = storedLine(api, book, "uri-1", "TEL", "TEL;VALUE=uri;TYPE=cell:tel:+44-20-7946-0000");
-        editAndSave(d, "org-1.vcf", "const o = document.querySelector('#detail input[placeholder=\"Company\"]'); o.value = 'Acme Group'; o.dispatchEvent(new Event('input'));");
+        editAndSave(d, "org-1.vcf", "const o = document.querySelector('#detail [name=org]'); o.value = 'Acme Group'; o.dispatchEvent(new Event('input'));");
         String org = storedLine(api, book, "org-1", "ORG", "ORG:Acme Group;Research;Optics");
         editAndSave(d, "wm-1.vcf", "const t = document.querySelector('#detail input[type=tel]'); t.value = '+1 555 0199'; t.dispatchEvent(new Event('input'));");
         String wm = storedLine(api, book, "wm-1", "TEL", "TEL;TYPE=WORK,CELL:+1 555 0199");

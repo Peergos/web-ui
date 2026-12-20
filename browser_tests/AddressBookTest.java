@@ -120,7 +120,7 @@ public class AddressBookTest {
                 if (! (rows instanceof Number) || ((Number) rows).intValue() < 2)
                     throw new AssertionError("Every book and contact row should be a button: " + rows);
                 // read out by their names: the picker and the search are labelled, and a row's initials aren't read
-                Object labelled = inFrame(d, "return !!document.getElementById('search').getAttribute('aria-label') && !!document.getElementById('bookSelect').getAttribute('aria-label')"
+                Object labelled = inFrame(d, "return !!document.getElementById('search').getAttribute('aria-label') && !!document.getElementById('bookMenuButton').getAttribute('aria-label')"
                         + " && [...document.querySelectorAll('#contacts .list-row .avatar')].every(a => a.getAttribute('aria-hidden') === 'true' || a.getAttribute('alt') === '')");
                 if (! Boolean.TRUE.equals(labelled))
                     throw new AssertionError("The search and the book picker should be labelled, and a row read as its name alone");
@@ -129,10 +129,10 @@ public class AddressBookTest {
 
                 // a contact with only a formatted name shows it in the form, and saves with a change
                 inFrame(d, "selectContact('acme-1.vcf'); [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
-                Object first = waitInFrame(d, "the edit form", "const i = document.querySelector('#detail input[placeholder=\"First name\"]'); return i ? i.value : null");
+                Object first = waitInFrame(d, "the edit form", "const i = document.querySelector('#detail [name=given]'); return i ? i.value : null");
                 if (! "Acme Support".equals(String.valueOf(first)))
                     throw new AssertionError("A contact with only a formatted name should show it in the form, not " + first);
-                inFrame(d, "const t = document.querySelector('#detail input[placeholder=\"Job title\"]'); t.value = 'Helpdesk'; t.dispatchEvent(new Event('input'));"
+                inFrame(d, "const t = document.querySelector('#detail [name=title]'); t.value = 'Helpdesk'; t.dispatchEvent(new Event('input'));"
                         + " document.querySelector('#detail button[type=submit]').click(); return 1;");
                 String acme = waitForStored(api, data + "default", "TITLE:Helpdesk");
                 if (! acme.contains("FN:Acme Support"))
@@ -141,8 +141,8 @@ public class AddressBookTest {
 
                 // a new contact, typed in and saved, is stored where everything else reads it
                 inFrame(d, "document.getElementById('newContactButton').click(); return 1;");
-                inFrame(d, "const i = document.querySelector('#detail input[placeholder=\"First name\"]'); i.value = 'Dee'; i.dispatchEvent(new Event('input'));"
-                        + " const f = document.querySelector('#detail input[placeholder=\"Last name\"]'); f.value = 'Saved'; f.dispatchEvent(new Event('input'));"
+                inFrame(d, "const i = document.querySelector('#detail [name=given]'); i.value = 'Dee'; i.dispatchEvent(new Event('input'));"
+                        + " const f = document.querySelector('#detail [name=family]'); f.value = 'Saved'; f.dispatchEvent(new Event('input'));"
                         + " document.querySelector('#detail button[type=submit]').click(); return 1;");
                 String saved = waitForStored(api, data + "default", "FN:Dee Saved");
                 System.out.println("  ok   a new contact is stored in the address book (" + firstLine(saved, "FN:") + ")");
@@ -158,7 +158,7 @@ public class AddressBookTest {
                 System.out.println("  ok   a new address book is named in Peergos' dialog, and stored (" + books + ")");
 
                 // renaming starts from the current name; closing the dialog keeps it
-                inFrame(d, "document.getElementById('renameBookButton').click(); return 1;");
+                inFrame(d, BOOK_MENU + item("Rename") + " return 1;");
                 d.waitForScript("Peergos' rename dialog", "!!document.getElementById('prompt-input')", 30_000);
                 Object offered = d.script("return document.getElementById('prompt-input').value");
                 if (! "Work".equals(offered))
@@ -170,7 +170,7 @@ public class AddressBookTest {
                     throw new AssertionError("Closing the rename dialog should keep the name: " + bookNames(api, data));
                 // a name is the user's own text: stored as typed, and shown as text
                 String renamed = "Work & <b>Home</b> $&";
-                inFrame(d, "document.getElementById('renameBookButton').click(); return 1;");
+                inFrame(d, BOOK_MENU + item("Rename") + " return 1;");
                 d.waitForScript("Peergos' rename dialog", "!!document.getElementById('prompt-input')", 30_000);
                 CustomGroupsTest.setInput(d, "#prompt-input", renamed);
                 d.script("document.getElementById('prompt-button-id').click(); return 1;");
@@ -182,13 +182,13 @@ public class AddressBookTest {
                 System.out.println("  ok   renaming starts from the current name, closing keeps it, and the new one is stored and shown as typed");
 
                 // deleting an address book asks first, naming it; closing the question or No keeps it and its contacts
-                String work = String.valueOf(inFrame(d, "return document.getElementById('bookSelect').value"));
+                String work = String.valueOf(inFrame(d, "return localStorage.getItem('addressbook.book')"));
                 if (work.equals("default"))
                     throw new AssertionError("The new address book should be the one open");
                 // a contact made here goes into the book that's open
                 inFrame(d, "document.getElementById('newContactButton').click(); return 1;");
-                inFrame(d, "const i = document.querySelector('#detail input[placeholder=\"First name\"]'); i.value = 'Wendy'; i.dispatchEvent(new Event('input'));"
-                        + " const f = document.querySelector('#detail input[placeholder=\"Last name\"]'); f.value = 'Work'; f.dispatchEvent(new Event('input'));"
+                inFrame(d, "const i = document.querySelector('#detail [name=given]'); i.value = 'Wendy'; i.dispatchEvent(new Event('input'));"
+                        + " const f = document.querySelector('#detail [name=family]'); f.value = 'Work'; f.dispatchEvent(new Event('input'));"
                         + " document.querySelector('#detail button[type=submit]').click(); return 1;");
                 waitForStored(api, data + work, "FN:Wendy Work");
                 waitInFrame(d, "the book's contact", "return [...document.querySelectorAll('#contacts li')].some(l => l.textContent.includes('Wendy Work')) ? true : null");
@@ -204,7 +204,7 @@ public class AddressBookTest {
                 d.script("[...document.querySelectorAll('.pg-dialog button')].find(b => b.textContent.trim() === 'No').click(); return 1;");
                 d.waitForScript("the confirmation to close", "!document.getElementById('confirm-header-id')", 10_000);
                 for (String answer : new String[] {"close", "No"}) {
-                    inFrame(d, "document.getElementById('deleteBookButton').click(); return 1;");
+                    inFrame(d, BOOK_MENU + item("Delete address book") + " return 1;");
                     d.waitForScript("Peergos' confirmation", "!!document.getElementById('confirm-header-id')", 30_000);
                     // compared in the page, as chromium's driver hands back a < escaped
                     Object asked = d.script("const t = document.getElementById('confirm-header-id').textContent.trim(); return t === arguments[0] ? 'named' : t",
@@ -221,14 +221,15 @@ public class AddressBookTest {
                         throw new AssertionError("Answering the delete question with " + answer + " should keep the address book and its contact");
                 }
                 System.out.println("  ok   deleting an address book asks first, naming it and counting its contacts as stored; closing the question or No keeps it and its contacts");
-                inFrame(d, "document.getElementById('deleteBookButton').click(); return 1;");
+                inFrame(d, BOOK_MENU + item("Delete address book") + " return 1;");
                 d.waitForScript("Peergos' confirmation", "!!document.getElementById('confirm-header-id')", 30_000);
                 d.script("[...document.querySelectorAll('.pg-dialog button')].find(b => b.textContent.trim() === 'Yes').click(); return 1;");
                 waitFor("the address book to be deleted", () -> api.getByPath(data + work).join().isEmpty());
                 if (stored(api, data + "default").stream().noneMatch(c -> c.contains("FN:Carol Current")))
                     throw new AssertionError("Deleting an address book should leave the others");
                 waitInFrame(d, "the default book, with the deleted one gone",
-                        "return document.getElementById('deleteBookButton').disabled"
+                        BOOK_MENU + " const off = [...document.querySelectorAll('.menu-item')].find(b => b.textContent.trim() === 'Delete address book').disabled; closeMenu(false);"
+                                + " return off"
                                 + " && ! [...document.querySelectorAll('#bookList li')].some(l => l.textContent.includes('Work &'))"
                                 + " && [...document.querySelectorAll('#contacts li')].some(l => l.textContent.includes('Carol Current')) ? true : null");
                 System.out.println("  ok   Yes deletes the address book and its contacts, and only it; the default one opens, and can't be deleted");
@@ -237,8 +238,8 @@ public class AddressBookTest {
                 inFrame(d, "document.querySelector('#bookList .list-row').click(); return 1;");
                 waitInFrame(d, "the default book again", "return [...document.querySelectorAll('#contacts li')].some(l => l.textContent.includes('Dee Saved')) ? true : null");
                 inFrame(d, "[...document.querySelectorAll('#contacts .list-row')].find(l => l.textContent.includes('Dee Saved')).click(); return 1;");
-                waitInFrame(d, "the contact's page", "return [...document.querySelectorAll('#detail button')].some(b => b.textContent.trim() === 'Delete') ? true : null");
-                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Delete').click(); return 1;");
+                waitInFrame(d, "the contact's page", "return document.querySelector(" + MORE + ") ? true : null");
+                inFrame(d, DELETE_CONTACT + " return 1;");
                 d.waitForScript("Peergos' confirmation", "!!document.querySelector('.pg-dialog') && document.querySelector('.pg-dialog').textContent.includes('Delete Dee Saved?')", 30_000);
                 d.script("document.querySelector('.pg-dialog .pg-dialog__close').click(); return 1;");
                 d.waitForScript("the confirmation to close", "!document.querySelector('.pg-dialog')", 10_000);
@@ -246,7 +247,7 @@ public class AddressBookTest {
                 if (stored(api, data + "default").stream().noneMatch(c -> c.contains("FN:Dee Saved")))
                     throw new AssertionError("Closing the confirmation should keep the contact");
                 System.out.println("  ok   closing the delete confirmation keeps the contact");
-                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Delete').click(); return 1;");
+                inFrame(d, DELETE_CONTACT + " return 1;");
                 d.waitForScript("Peergos' confirmation", "!!document.querySelector('.pg-dialog')", 30_000);
                 d.script("[...document.querySelectorAll('.pg-dialog button')].find(b => b.textContent.trim() === 'Yes').click(); return 1;");
                 waitFor("the contact to be deleted", () -> stored(api, data + "default").stream().noneMatch(c -> c.contains("FN:Dee Saved")));
@@ -268,34 +269,49 @@ public class AddressBookTest {
                     throw new AssertionError("Clearing the search should show everyone: " + everyone);
                 System.out.println("  ok   search narrows the list by name or phone, and clearing it shows everyone");
 
-                // Cancel leaves a contact as it was
+                // Cancel asks before it drops what was typed; No keeps the form, Yes leaves the contact as it was
                 String carol = stored(api, data + "default").stream().filter(c -> c.contains("UID:carol-1")).findFirst().orElseThrow();
                 inFrame(d, "selectContact('carol-1.vcf'); [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
-                waitInFrame(d, "the edit form", "return document.querySelector('#detail input[placeholder=\"First name\"]') ? true : null");
-                inFrame(d, "const i = document.querySelector('#detail input[placeholder=\"First name\"]'); i.value = 'Changed'; i.dispatchEvent(new Event('input'));"
-                        + " [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
+                waitInFrame(d, "the edit form", "return document.querySelector('#detail [name=given]') ? true : null");
+                String cancelForm = "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;";
+                inFrame(d, "const i = document.querySelector('#detail [name=given]'); i.value = 'Changed'; i.dispatchEvent(new Event('input')); " + cancelForm);
+                AddressBookSafetyTest.answer(d, "Discard your changes?", "No");
+                WebDriver.sleep(500);
+                if (! Boolean.TRUE.equals(inFrame(d, "const i = document.querySelector('#detail [name=given]'); return !! i && i.value === 'Changed'")))
+                    throw new AssertionError("No should keep the form with what was typed in it");
+                inFrame(d, cancelForm);
+                AddressBookSafetyTest.answer(d, "Discard your changes?", "Yes");
                 waitInFrame(d, "the contact's page again", "const h = document.querySelector('#detail h1'); return h && h.textContent === 'Carol Current' ? true : null");
                 WebDriver.sleep(1500);
                 if (! stored(api, data + "default").contains(carol))
                     throw new AssertionError("Cancel should leave the contact as it was: " + stored(api, data + "default"));
-                System.out.println("  ok   Cancel leaves a contact as it was");
+                // a form nothing was typed in, or only a row added and left blank, closes without asking
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
+                waitInFrame(d, "the edit form", "return document.querySelector('#detail [name=given]') ? true : null");
+                inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Add phone').click(); return 1;");
+                Object unsaved = inFrame(d, "return document.querySelector('#detail .unsaved').hidden");
+                inFrame(d, cancelForm);
+                waitInFrame(d, "the contact's page, with no question", "const h = document.querySelector('#detail h1'); return h && h.textContent === 'Carol Current' ? true : null");
+                if (! Boolean.TRUE.equals(unsaved) || Boolean.TRUE.equals(d.script("return !! document.querySelector('.pg-dialog')")))
+                    throw new AssertionError("A blank row added should not count as a change");
+                System.out.println("  ok   Cancel asks before dropping what was typed, and leaves the contact as it was");
 
                 // on a phone, as narrow as many Android ones: a contact on its own page with Back, and the
-                // address books in a picker
+                // address books in a menu
                 d.setWindowRect(360, 844);
                 String visible = "const shown = id => document.getElementById(id).getClientRects().length > 0; ";
                 waitInFrame(d, "the contact on its own", visible + "return ! shown('list') && ! shown('books')"
                         + " && document.querySelector('#detail .back').getClientRects().length > 0 ? true : null");
                 inFrame(d, "document.querySelector('#detail .back').click(); return 1;");
-                waitInFrame(d, "the list, with the picker", visible + "return shown('list') && ! shown('detail') && shown('bookSelect') ? true : null");
-                // picking "+ New address book" asks for a name; closing that leaves the picker on the open book
-                inFrame(d, "const s = document.getElementById('bookSelect'); s.value = '__new__'; s.dispatchEvent(new Event('change')); return 1;");
+                waitInFrame(d, "the list, with the book switcher", visible + "return shown('list') && ! shown('detail') && shown('bookSwitch') ? true : null");
+                // New address book in the books' menu asks for a name; closing that leaves the open book open
+                inFrame(d, "document.getElementById('bookSwitch').click();" + item("New address book") + " return 1;");
                 d.waitForScript("Peergos' name dialog", "!!document.getElementById('prompt-input')", 30_000);
                 d.script("document.querySelector('.app-prompt .pg-dialog__close').click(); return 1;");
                 d.waitForScript("the name dialog to close", "!document.getElementById('prompt-input')", 10_000);
-                Object picked = inFrame(d, "return document.getElementById('bookSelect').value");
-                if (! "default".equals(picked))
-                    throw new AssertionError("The picker should stay on the open address book, not: " + picked);
+                Object picked = inFrame(d, "return localStorage.getItem('addressbook.book') + ' ' + document.getElementById('bookSwitchName').textContent");
+                if (! "default Contacts".equals(picked))
+                    throw new AssertionError("The open address book should stay open, not: " + picked);
                 Object width = inFrame(d, "return innerWidth");
                 if (Boolean.TRUE.equals(inFrame(d, "return document.documentElement.scrollWidth > innerWidth + 1")))
                     throw new AssertionError("Nothing should scroll sideways at " + width + "px");
@@ -416,6 +432,15 @@ public class AddressBookTest {
     static void handFiles(WebDriver d, List<List<String>> files) {
         inFrame(d, "importFiles({files: arguments[0].map(f => new File([f[1]], f[0])), value: ''}); return 1;", files);
     }
+
+    // the open contact's menu, the open book's, and an item in the menu that is open, clicked
+    static final String MORE = "'.detail-bar [aria-label=\"Export, move or delete\"]'";
+    static final String CONTACT_MENU = "document.querySelector(" + MORE + ").click();";
+    static final String BOOK_MENU = "document.querySelector('#bookList .row-menu').click();";
+    static String item(String label) {
+        return " [...document.querySelectorAll('.menu-item')].find(b => b.textContent.trim().startsWith('" + label + "')).click();";
+    }
+    static final String DELETE_CONTACT = CONTACT_MENU + item("Delete contact");
 
     /** A script run in the app's own page, inside its frame. */
     static Object inFrame(WebDriver d, String body, Object... args) {

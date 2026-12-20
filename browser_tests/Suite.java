@@ -89,6 +89,7 @@ public class Suite {
             t("Address Book keeps contacts where they belong when Peergos is slow", () -> AddressBookSafetyTest.run(args1));
             t("Address Book reads and writes vCards as other apps write them", () -> AddressBookFormatsTest.run(args1));
             t("Address Book installed from Custom Apps, after it came with Peergos", () -> AddressBookTransitionTest.run(args1));
+            t("Address Book's card: labels, quick actions, export, copy and added fields", () -> AddressBookCardTest.run(args1));
             t("the contacts api an app with MANAGE_CONTACTS gets", () -> ContactsApiTest.run(args1));
             t("an admin inviting new users", () -> AdminInviteTest.run(args1));
             t("inviting new users on a paid instance", () -> AdminInvitePaidTest.run(args1));

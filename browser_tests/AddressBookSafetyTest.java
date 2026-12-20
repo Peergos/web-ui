@@ -23,9 +23,8 @@ public class AddressBookSafetyTest {
             + " window.host = (t, p) => t === arguments[0] && (arguments[1] == null || p.book === arguments[1])"
             + "   ? new Promise(r => setTimeout(r, arguments[2])).then(() => window.__real(t, p)) : window.__real(t, p); return 1;";
     static final String RELEASE = "if (window.__real) window.host = window.__real; return 1;";
-    // the open contact moved to Big as a person moves it: the book picked, then Move pressed
-    static final String MOVE_TO_BIG = "const m = document.querySelector('#detail .move select'); m.value = 'big'; m.dispatchEvent(new Event('change'));"
-            + " document.querySelector('#detail .move button').click();";
+    // the open contact moved to Big as a person moves it: in its menu, Move to another book, then Big
+    static final String MOVE_TO_BIG = AddressBookTest.CONTACT_MENU + AddressBookTest.item("Move to another book") + AddressBookTest.item("Big");
     // lets the next named request through at once and holds back only its answer, for the given
     // time, as a slow answer from Peergos would be: once
     static final String HOLD_ANSWER_ONCE = "window.__real = window.__real || host; let once = true;"
@@ -111,15 +110,16 @@ public class AddressBookSafetyTest {
         AddressBookTest.inFrame(d, HOLD, "saveCard", "default", 2500);
         AddressBookTest.inFrame(d, "document.getElementById('status').textContent = ''; document.querySelector('#detail button[type=submit]').click();"
                 + " document.getElementById('newContactButton').click();"
-                + " const i = document.querySelector('#detail input[placeholder=\"First name\"]'); i.value = 'Typing'; i.dispatchEvent(new Event('input')); return 1;");
+                + " const i = document.querySelector('#detail [name=given]'); i.value = 'Typing'; i.dispatchEvent(new Event('input')); return 1;");
         AddressBookTest.waitInFrame(d, "the save", "return document.getElementById('status').textContent === 'Saved' ? true : null");
         AddressBookTest.inFrame(d, RELEASE);
-        Object pane = AddressBookTest.inFrame(d, "const h = document.querySelector('#detail h1'), i = document.querySelector('#detail input[placeholder=\"First name\"]');"
+        Object pane = AddressBookTest.inFrame(d, "const h = document.querySelector('#detail h1'), i = document.querySelector('#detail [name=given]');"
                 + " return (h ? h.textContent : '') + ' / ' + (i ? i.value : '')");
         if (! "New contact / Typing".equals(String.valueOf(pane)))
             throw new AssertionError("A save finishing after a new contact was begun should leave that as it is: " + pane);
         AddressBookTest.waitFor("the save", () -> card(api, data, "imp-2.vcf").contains("TITLE:Conductor"));
         AddressBookTest.inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
+        answer(d, "Discard your changes?", "Yes");
         System.out.println("  ok   a save finishing after a new contact was begun leaves that as it is, typing and all");
     }
 
@@ -215,8 +215,8 @@ public class AddressBookSafetyTest {
         AddressBookTest.inFrame(d, HOLD, "saveCard", null, 2000);
         AddressBookTest.inFrame(d, "selectContact('carol-1.vcf');"
                 + " [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;");
-        AddressBookTest.waitInFrame(d, "the edit form", "return document.querySelector('#detail input[placeholder=\"Job title\"]') ? true : null");
-        AddressBookTest.inFrame(d, "const t = document.querySelector('#detail input[placeholder=\"Job title\"]'); t.value = 'Engineer'; t.dispatchEvent(new Event('input'));"
+        AddressBookTest.waitInFrame(d, "the edit form", "return document.querySelector('#detail [name=title]') ? true : null");
+        AddressBookTest.inFrame(d, "const t = document.querySelector('#detail [name=title]'); t.value = 'Engineer'; t.dispatchEvent(new Event('input'));"
                 + " document.querySelector('#detail button[type=submit]').click(); setTimeout(() => openBook('big'), 200); return 1;");
         WebDriver.sleep(4000);
         AddressBookTest.inFrame(d, RELEASE);
@@ -256,7 +256,7 @@ public class AddressBookSafetyTest {
     static void moveIntoOpenedBook(WebDriver d, UserContext api, String data) {
         openBook(d, "default", "Contacts", "Carol Current");
         AddressBookTest.inFrame(d, "selectContact('carol-1.vcf'); return 1;");
-        AddressBookTest.waitInFrame(d, "the contact's move menu", "return document.querySelector('#detail select') ? true : null");
+        AddressBookTest.waitInFrame(d, "the contact's menu", "return document.querySelector(" + AddressBookTest.MORE + ") ? true : null");
         AddressBookTest.inFrame(d, HOLD, "saveCard", null, 1500);
         // the way a person moves it: the book picked, then Move
         AddressBookTest.inFrame(d, MOVE_TO_BIG + " setTimeout(() => openBook('big'), 300); return 1;");
@@ -291,8 +291,8 @@ public class AddressBookSafetyTest {
     static void doubleSave(WebDriver d, UserContext api, String data) {
         AddressBookTest.inFrame(d, HOLD, "saveCard", null, 1500);
         AddressBookTest.inFrame(d, "document.getElementById('newContactButton').click(); return 1;");
-        AddressBookTest.waitInFrame(d, "the new contact form", "return document.querySelector('#detail input[placeholder=\"First name\"]') ? true : null");
-        AddressBookTest.inFrame(d, "const i = document.querySelector('#detail input[placeholder=\"First name\"]'); i.value = 'Twice'; i.dispatchEvent(new Event('input'));"
+        AddressBookTest.waitInFrame(d, "the new contact form", "return document.querySelector('#detail [name=given]') ? true : null");
+        AddressBookTest.inFrame(d, "const i = document.querySelector('#detail [name=given]'); i.value = 'Twice'; i.dispatchEvent(new Event('input'));"
                 + " const save = document.querySelector('#detail button[type=submit]'); save.click(); setTimeout(() => save.click(), 300); return 1;");
         AddressBookTest.waitInFrame(d, "the save to finish", "return document.getElementById('status').textContent === 'Saved' ? true : null");
         WebDriver.sleep(3000);
@@ -314,8 +314,8 @@ public class AddressBookSafetyTest {
 
     static void edit(WebDriver d, String file, String title) {
         AddressBookTest.inFrame(d, "selectContact(arguments[0]); [...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Edit').click(); return 1;", file);
-        AddressBookTest.waitInFrame(d, "the edit form", "return document.querySelector('#detail input[placeholder=\"Job title\"]') ? true : null");
-        AddressBookTest.inFrame(d, "const t = document.querySelector('#detail input[placeholder=\"Job title\"]'); t.value = arguments[0]; t.dispatchEvent(new Event('input')); return 1;", title);
+        AddressBookTest.waitInFrame(d, "the edit form", "return document.querySelector('#detail [name=title]') ? true : null");
+        AddressBookTest.inFrame(d, "const t = document.querySelector('#detail [name=title]'); t.value = arguments[0]; t.dispatchEvent(new Event('input')); return 1;", title);
     }
 
     static void answer(WebDriver d, String question, String button) {
@@ -387,9 +387,9 @@ public class AddressBookSafetyTest {
     // deleting a contact that changed elsewhere since it was opened leaves it, and shows the change
     static void deleteChangedElsewhere(WebDriver d, UserContext api, String data) {
         AddressBookTest.inFrame(d, "selectContact('imp-1.vcf'); return 1;");
-        AddressBookTest.waitInFrame(d, "the contact", "return [...document.querySelectorAll('#detail button')].some(b => b.textContent.trim() === 'Delete') ? true : null");
+        AddressBookTest.waitInFrame(d, "the contact", "return document.querySelector(" + AddressBookTest.MORE + ") ? true : null");
         elsewhere(d, "window.__addressBook.writeContactCard('default', 'imp-1.vcf', 'BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:imp-1\\r\\nFN:Imp One\\r\\nN:One;Imp;;;\\r\\nNOTE:keep me\\r\\nEND:VCARD\\r\\n')");
-        AddressBookTest.inFrame(d, "[...document.querySelectorAll('#detail button')].find(b => b.textContent.trim() === 'Delete').click(); return 1;");
+        AddressBookTest.inFrame(d, AddressBookTest.DELETE_CONTACT + " return 1;");
         answer(d, "Delete Imp One?", "Yes");
         AddressBookTest.waitInFrame(d, "the refusal", "return document.getElementById('status').textContent.startsWith('Not deleted')"
                 + " && document.getElementById('detail').textContent.includes('keep me') ? true : null");
@@ -431,7 +431,7 @@ public class AddressBookSafetyTest {
                 + ".then(() => window.__addressBook.writeContactCard('big', 'twin-1.vcf', 'BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:twin-1\\r\\nFN:Twin There\\r\\nN:There;Twin;;;\\r\\nEND:VCARD\\r\\n'))");
         openBook(d, "default", "Contacts", "Twin Here");
         AddressBookTest.inFrame(d, "selectContact('twin-1.vcf'); return 1;");
-        AddressBookTest.waitInFrame(d, "the contact's move menu", "return document.querySelector('#detail select') ? true : null");
+        AddressBookTest.waitInFrame(d, "the contact's menu", "return document.querySelector(" + AddressBookTest.MORE + ") ? true : null");
         AddressBookTest.inFrame(d, "document.getElementById('status').textContent = ''; " + MOVE_TO_BIG + " return 1;");
         Object said = AddressBookTest.waitInFrame(d, "the move", "const t = document.getElementById('status').textContent; return t.startsWith('Moved') ? t : null");
         AddressBookTest.waitFor("both in the target", () -> count(api, data + "big", "FN:Twin") == 2);
@@ -482,30 +482,31 @@ public class AddressBookSafetyTest {
             throw new IllegalStateException("Could not write " + file + ": " + d.script("return window.__wrote"));
     }
 
-    // Move moves once, on a press of Move: picking a book alone - as the arrow keys do on a
-    // select in some browsers - moves nothing, and while a move is on its way neither the picker
-    // nor the button takes another go, so the contact can't end up in two books
+    // A move is made once, when a book is picked in the move menu: opening the menu moves
+    // nothing, and while a move is on its way the contact's menu offers no other, so it can't end
+    // up in two books
     static void moveOnPressOnce(WebDriver d, UserContext api, String data) {
         elsewhere(d, "window.__addressBook.writeContactCard('default', 'mover-1.vcf', 'BEGIN:VCARD\\r\\nVERSION:3.0\\r\\nUID:mover-1\\r\\nFN:Mover One\\r\\nN:One;Mover;;;\\r\\nEND:VCARD\\r\\n')");
         openBook(d, "default", "Contacts", "Mover One");
         AddressBookTest.inFrame(d, "selectContact('mover-1.vcf'); return 1;");
-        AddressBookTest.waitInFrame(d, "the move picker", "return document.querySelector('#detail .move select') ? true : null");
-        AddressBookTest.inFrame(d, "const m = document.querySelector('#detail .move select'); m.value = 'big'; m.dispatchEvent(new Event('change')); return 1;");
+        AddressBookTest.waitInFrame(d, "the contact's menu", "return document.querySelector(" + AddressBookTest.MORE + ") ? true : null");
+        AddressBookTest.inFrame(d, AddressBookTest.CONTACT_MENU + AddressBookTest.item("Move to another book") + " return 1;");
         WebDriver.sleep(2000);
         if (count(api, data + "big", "FN:Mover One") != 0)
-            throw new AssertionError("Picking a book alone should move nothing");
+            throw new AssertionError("Opening the move menu alone should move nothing");
         AddressBookTest.inFrame(d, HOLD, "saveCard", "big", 2000);
-        Object busy = AddressBookTest.inFrame(d, "document.getElementById('status').textContent = ''; const b = document.querySelector('#detail .move button'); b.click(); b.click();"
-                + " return document.querySelector('#detail .move select').disabled && b.disabled");
+        Object busy = AddressBookTest.inFrame(d, "document.getElementById('status').textContent = '';" + AddressBookTest.item("Big")
+                + AddressBookTest.CONTACT_MENU + " const m = [...document.querySelectorAll('.menu-item')].find(b => b.textContent.startsWith('Move to another book'));"
+                + " const off = m.disabled; m.click(); closeMenu(false); return off");
         AddressBookTest.waitInFrame(d, "the move", "return document.getElementById('status').textContent.startsWith('Moved') ? true : null");
         AddressBookTest.inFrame(d, RELEASE);
         AddressBookTest.waitFor("the contact in Big", () -> count(api, data + "big", "FN:Mover One") == 1);
         WebDriver.sleep(1500);
         if (! Boolean.TRUE.equals(busy) || count(api, data + "big", "FN:Mover One") != 1)
-            throw new AssertionError("A move should be made once, the picker and Move taking no other go while it is on its way: "
+            throw new AssertionError("A move should be made once, the menu offering no other while it is on its way: "
                     + busy + ", " + count(api, data + "big", "FN:Mover One") + " in Big");
         AddressBookTest.waitFor("none left behind", () -> count(api, data + "default", "FN:Mover One") == 0);
-        System.out.println("  ok   picking a book moves nothing until Move is pressed, and a move is made once");
+        System.out.println("  ok   opening the move menu moves nothing until a book is picked, and a move is made once");
     }
 
     // a Yes is to saving over the change it asked about: another made while the question was
@@ -537,10 +538,12 @@ public class AddressBookSafetyTest {
                 + " && document.getElementById('contacts').textContent.includes('No contacts yet') ? true : null");
         elsewhere(d, "window.__addressBook.deleteAddressBook('gone')");
         AddressBookTest.inFrame(d, "document.getElementById('newContactButton').click();"
-                + " const i = document.querySelector('#detail input[placeholder=\"First name\"]'); i.value = 'Ghost'; i.dispatchEvent(new Event('input'));"
+                + " const i = document.querySelector('#detail [name=given]'); i.value = 'Ghost'; i.dispatchEvent(new Event('input'));"
                 + " document.querySelector('#detail button[type=submit]').click(); return 1;");
         AddressBookTest.waitInFrame(d, "the save to be refused", "return document.getElementById('status').textContent === 'Could not save the contact' ? true : null");
+        // what was typed and couldn't be saved is asked about before it is left
         AddressBookTest.inFrame(d, "openBook('gone'); return 1;");
+        answer(d, "Discard your changes?", "Yes");
         AddressBookTest.waitInFrame(d, "the book to say it can't be loaded", "return document.getElementById('contacts').textContent.includes(\"Couldn't load\") ? true : null");
         AddressBookTest.waitFor("the book to stay gone", () -> api.getByPath(data + "gone").join().isEmpty());
         AddressBookTest.inFrame(d, "loadBooks().then(() => openBook('default')); return 1;");

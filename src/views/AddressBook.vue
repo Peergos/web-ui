@@ -8,7 +8,7 @@
 		<main>
 			<p v-if="frameFailed" class="pg-note address-book-view__failed">{{ translate("ADDRESSBOOK.UNAVAILABLE") }}</p>
 			<iframe id="address-book-iframe" ref="frame" :src="frameSrc" :title="translate('APPNAV.ADDRESSBOOK')"
-				@load="ping()" frameBorder="0"></iframe>
+				allow="clipboard-write" @load="ping()" frameBorder="0"></iframe>
 			<AppPrompt
 				v-if="showPrompt"
 				v-on:hide-prompt="showPrompt = false"
@@ -70,6 +70,8 @@ module.exports = {
 			confirm_body: '',
 			confirm_consumer_func: () => {},
 			confirm_cancel_func: () => {},
+			// when the frame last had a number or an email address opened: see openLink
+			lastOpened: 0,
 		};
 	},
 	computed: {
@@ -144,6 +146,9 @@ module.exports = {
 				newBook: data => that.answer(data, () => that.newBook()),
 				renameBook: data => that.answer(data, () => that.renameBook(data)),
 				deleteBook: data => that.answer(data, () => that.deleteBook(data)),
+				discardChanges: data => that.answer(data, async () => ({discard: await that.confirm(that.translate('ADDRESSBOOK.DISCARD'), that.translate('ADDRESSBOOK.DISCARD.BODY'))})),
+				openLink: data => that.openLink(data.kind, data.value),
+				downloadVcf: data => that.downloadVcf(data.filename, data.vcard),
 			});
 			// Only the frame's own window, from its own origin, is listened to. Everything past
 			// here is untrusted input and is checked before it reaches a path.
@@ -272,6 +277,67 @@ module.exports = {
 			if (await this.addressBookExists(data.book))
 				await this.deleteAddressBook(data.book);
 			return {deleted: true};
+		},
+		// The frame's sandbox opens neither another app nor a window, so a contact's number, email
+		// address or website is opened from here, built here from the value: a number as only the
+		// characters a dialler takes, RFC 3966's and the pause and wait of Android's and Apple's
+		// diallers, its # escaped, an address with nothing after it, and a website, http or https,
+		// once the user has read where it goes, as Calendar's links are. A mail or phone link asks
+		// for a tab of its own where a web page can be the handler, for the reason Calendar's mail
+		// drafts do. A question on screen is the one being answered, and a second tap within two
+		// seconds is not a second call or draft.
+		async openLink(kind, value) {
+			if (typeof value != 'string' || this.showConfirm || Date.now() - this.lastOpened < 2000)
+				return;
+			if (kind == 'tel' || kind == 'mailto') {
+				let target;
+				try {
+					target = kind == 'tel' ? value.replace(/[^0-9+*#,;]/g, '').replace(/#/g, '%23')
+						: encodeURIComponent(value.trim()).replace(/%40/g, '@');
+				} catch (e) {
+					return;
+				}
+				if (target == '')
+					return;
+				let link = document.createElement('a');
+				link.href = kind + ':' + target;
+				if (typeof navigator.registerProtocolHandler === 'function') {
+					link.target = '_blank';
+					link.rel = 'noopener noreferrer';
+				}
+				this.lastOpened = Date.now();
+				link.click();
+			} else if (kind == 'web') {
+				let target;
+				try { target = new URL(value.trim()); } catch (e) { return; }
+				if ((target.protocol != 'http:' && target.protocol != 'https:') || target.username || target.password)
+					return;
+				if (await this.confirm(this.translate('CALENDAR.LINK.CONFIRM'), target.href))
+					window.open(target.href, '_blank', 'noopener,noreferrer');
+			}
+		},
+		// Saved from here, as Calendar's exports are: a link to the text made in the frame would
+		// not reach the Android app, which saves it to Downloads itself, and says so.
+		downloadVcf(filename, text) {
+			if (typeof text != 'string')
+				return;
+			let name = String(filename == null ? '' : filename).replace(/[\\\/\u0000-\u001f]/g, '_').slice(0, 120);
+			if (name == '' || name == '.' || name == '..')
+				name = 'contacts';
+			if (! name.toLowerCase().endsWith('.vcf'))
+				name += '.vcf';
+			if (typeof window.Android !== "undefined" && window.Android && typeof window.Android.saveToDownloads === "function") {
+				window.Android.saveToDownloads(name, "text/vcard", text);
+				return;
+			}
+			let url = URL.createObjectURL(new Blob([text], {type: "text/vcard;charset=utf-8"}));
+			let link = document.createElement("a");
+			link.href = url;
+			link.download = name;
+			document.body.appendChild(link);
+			link.click();
+			document.body.removeChild(link);
+			URL.revokeObjectURL(url);
 		},
 		// A message with a name in it. The name is the user's, and could hold a $& that replace
 		// would otherwise read as a pattern.
