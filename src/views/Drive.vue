@@ -3960,7 +3960,8 @@ module.exports = {
 		// menu's Select. With nothing being picked, a click opens - unless it closed a file's menu,
 		// which the press it began with does, a bottom sheet on a phone with nothing else to tap.
 		openOrSelect(file, event) {
-			if (this.menuAtPress)
+			// Enter has no press
+			if (this.menuAtPress && ! (event != null && event.type == "keydown"))
 				return;
 			if (this.picking)
 				this.toggleSelection(file, event != null && event.shiftKey);
@@ -3971,7 +3972,8 @@ module.exports = {
 		navigateDrive(file, event) {
 			this.closeMenu();
             // console.log(file, 'navigateDrive' )
-			let touch = this.isTouch(event);
+			// Enter opens at once, as a tap does: a key has no double press
+			let touch = this.isTouch(event) || (event != null && event.type == "keydown");
 			// a quick second tap - which UI Events counts as detail 2, where the browser counts taps -
 			// is one open, not two
 			if (touch && event != null && event.detail > 1)

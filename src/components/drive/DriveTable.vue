@@ -11,8 +11,9 @@
             </tr>
 		</thead>
 		<tbody role="presentation">
-			<tr v-for="file in files" tabindex="1" role="row" class="table__item" :class="{ 'is-selected': selectedSet.has(file), 'is-menu-target': file === menuTarget }"
-                :id="file.getFileProperties().name"
+			<!-- Enter on the row opens it, as a click on its name does; not on the checkbox or menu inside it -->
+			<tr v-for="file in files" tabindex="0" role="row" class="table__item" :class="{ 'is-selected': selectedSet.has(file), 'is-menu-target': file === menuTarget }"
+                :id="file.getFileProperties().name" @keydown.enter.self="$event.repeat || $emit('navigateDrive', file, $event)"
                 :draggable="! isTouchLayout" @dragover.prevent @dragstart="dragstartFunc($event, file)" @drop="dropFunc($event, file)">
                 <td class="select">
                     <label class="checkbox__group">
@@ -52,7 +53,7 @@
 						v-if="! menuStandsDown(file)"
 						class="table__menu"
 						icon="dot-menu"
-						aria-label="menu"
+						:aria-label="translate('DRIVE.MENU.FOR').replace('$NAME', () => file.getFileProperties().name)"
 						aria-haspopup="menu"
 						:aria-expanded="file === menuTarget ? 'true' : 'false'"
 						@click.stop="showMenu($event, file)"

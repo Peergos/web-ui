@@ -115,7 +115,7 @@ public class AppFromZipTest {
             d.script("window.__drive.closeMenu();"
                     + " const card = [...document.querySelectorAll('.grid-card, .drive-table tbody tr')]"
                     + ".find(c => c.textContent.includes('peergos-app.json'));"
-                    + " card.querySelector('[aria-label=menu]').click(); return 1;");
+                    + " card.querySelector('.card__menu, .table__menu').click(); return 1;");
             WebDriver.sleep(2000);
             return d.scriptQuiet("const e = document.querySelector('#app-install');"
                     + " return !!e && e.getClientRects().length > 0 ? true : null;");

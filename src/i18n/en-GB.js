@@ -700,6 +700,7 @@ module.exports = {
     "DRIVE.TRASHED.ONE":"Moved to the trash",
     "DRIVE.TRASHED":"$COUNT items moved to the trash",
     "DRIVE.TRASHED.UNDO":"Undo",
+    "DRIVE.MENU.FOR":"More actions for $NAME",
     "DRIVE.UNTRASHED":"$COUNT items restored",
     "TRASH.DAYS":"Delete permanently after",
     "TRASH.DAYS.N":"$N days",
