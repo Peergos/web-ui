@@ -3,7 +3,7 @@
 		<p class="storage">{{ usage }} / {{ quota }}</p>
 		<div class="navigation-storage__bar">
 			<meter min="0" low="0" high="90" max="100" v-bind:value="percentage"></meter>
-			<p class="trash-size" v-if="trashBytes > 0">{{ translate("APPNAV.TRASH.SIZE").replace("$SIZE", convertBytesToHumanReadable(trashBytes)) }}</p>
+			<p class="trash-size">{{ translate("APPNAV.TRASH.SIZE").replace("$SIZE", convertBytesToHumanReadable(trashBytes)) }}</p>
 		</div>
 
 		<AppButton class="upgrade" size="small" v-if="!isPro" @click="showRequestStorage()">
@@ -107,9 +107,9 @@ module.exports = {
 	color: var(--pg-on-ok);
 }
 
-/* how much of that the trash holds, on a line of its own under the bar. It takes the
-   bar's width rather than adding its own, or the panel, as wide as its content up to
-   1024px, would widen as soon as the trash held anything */
+/* how much of that the trash holds, on a line of its own under the bar, shown even when
+   it is empty so the section keeps one height. It takes the bar's width rather than
+   adding its own, or the panel, as wide as its content up to 1024px, would widen with it */
 .app-navigation .navigation-storage .trash-size {
 	width: 0;
 	min-width: 100%;
@@ -179,20 +179,24 @@ module.exports = {
 }
 
 /* a 72px rail cannot take the sidebar's gutter and the link, so it keeps a narrow gutter
-   and drops the column gap. Both are lengths, so collapsing tweens rather than jumps */
+   and drops the column gap. The gutter tweens rather than jumps; the gap, and the label's
+   margins, change at once, as the label takes the full width at once and anything still
+   closing pushes it onto a line of its own */
 @media (min-width: 1025px) {
 	.app-navigation:not(.expanded) .navigation-storage {
 		column-gap: 0;
 		padding-left: 4px;
 		padding-right: 4px;
+		transition-property: padding;
 	}
 
 	.app-navigation:not(.expanded) .navigation-storage .storage {
 		flex-grow: 0;
 	}
 
+	/* faded as the figure is, but still laid out, so opening and closing keep the height */
 	.app-navigation:not(.expanded) .navigation-storage .trash-size {
-		display: none;
+		opacity: 0;
 	}
 
 	/* "Upgrade" fits the rail and a longer label ("Αναβάθμιση", "Mettre à niveau", "Zmień
@@ -205,6 +209,7 @@ module.exports = {
 		width: calc(100% + 8px);
 		max-width: none;
 		margin: -7px -4px;
+		transition-property: font-size;
 		white-space: normal;
 		overflow-wrap: anywhere;
 		text-align: center;

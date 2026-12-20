@@ -1,10 +1,10 @@
 <template>
-	<li class="menu-item" :class="{ 'active': isCurrentView }">
+	<li class="menu-item" :class="{ 'active': isCurrentView }" @mouseenter="placeTooltip">
 		<AppButton @click="setView(view)" :disabled="disabled">
 			<AppIcon class="menu__icon" :icon="icon"></AppIcon>
 			<span class="menu__name">{{ label }} </span>
 		</AppButton>
-		<span class="menu__tooltip">{{ label }}</span>
+		<span class="menu__tooltip" ref="tooltip">{{ label }}</span>
 	</li>
 </template>
 
@@ -56,6 +56,10 @@ module.exports = {
 				this.$store.commit("SET_SIDEBAR", false);
 			}
 			this.openFileOrDir(view, this.context.username, {filename:""});
+		},
+		placeTooltip() {
+			const row = this.$el.getBoundingClientRect();
+			this.$refs.tooltip.style.top = (row.top + row.height / 2) + "px";
 		},
 	},
 };
@@ -109,7 +113,13 @@ module.exports = {
 	margin-left: 4px;
 }
 
+/* fixed, so the list's scrolling doesn't cut it off: placeTooltip puts it level with the row.
+   Beside the rail from the start, not over the list until first placed, which Chromium
+   then fails to repaint */
 .app-navigation .menu__tooltip {
+	position: fixed;
+	left: 72px;
+	transform: translateY(-50%);
 	display: block;
 	border-radius: 4px;
 	padding: 8px 8px;
@@ -132,9 +142,10 @@ module.exports = {
 }
 
 .app-navigation .menu-item:hover .menu__tooltip {
-	transition: all 0.5s ease;
+	/* not top: a label moved to its row would glide there from the last one */
+	transition: opacity 0.5s ease, transform 0.5s ease;
 	opacity: 1;
-	transform: translateX(16px);
+	transform: translate(16px, -50%);
 }
 
 @media (max-width: 1024px) {

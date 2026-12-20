@@ -140,9 +140,8 @@ module.exports = {
 }
 
 /* Ten rows of 64px with the storage under them are taller than a laptop's window once the
-   browser's own bars are off it, and the rail can't scroll without cutting off the labels shown
-   beside it: on a short window the rows give up height instead, down to the menu item's
-   minimum */
+   browser's own bars are off it: on a short window the rows give up height, down to the menu
+   item's minimum, and then scroll between the crest and the storage, which both stay put */
 .app-navigation .nav-list {
 	margin-top: var(--app-margin);
 	margin-bottom: auto;
@@ -183,9 +182,13 @@ module.exports = {
 		display: block;
 	}
 
-	/* open, there are no tooltips beside the rows to cut off, so rows at their minimum scroll */
-	.app-navigation.expanded .nav-list {
+	/* the rail's labels are placed beside it from outside the list, so the list can scroll;
+	   only up and down, or the rows, wider than the rail while it opens, show a sideways bar.
+	   A thin bar leaves the 72px rail room for its icons */
+	.app-navigation .nav-list {
 		overflow-y: auto;
+		overflow-x: hidden;
+		scrollbar-width: thin;
 	}
 }
 
