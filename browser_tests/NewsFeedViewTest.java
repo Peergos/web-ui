@@ -86,6 +86,15 @@ public class NewsFeedViewTest {
             d.waitForScript("the post to edit", "document.querySelector('#social-post-text') && document.querySelector('#social-post-text').value === " + js(mine), 30_000);
             d.script("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
             d.waitForScript("the editor closed", "!document.querySelector('#social-post-text')", 30_000);
+            // a post whose sharing can't be read says so, rather than leave Post greyed out for good
+            d.script("const c = " + Page.VUE + ".root().$store.state.context, real = c.sharedWith;"
+                    + " c.sharedWith = function() { c.sharedWith = real; const f = peergos.shared.util.Futures.incomplete();"
+                    + "  f.completeExceptionally({detailMessage: 'refused', getMessage: () => 'refused', toString: () => 'refused'}); return f; }; return 1;");
+            openPostMenu(d, mine);
+            menuItem(d, "Edit");
+            d.waitForScript("the failed lookup's error", "[...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('refused'))", 30_000);
+            d.script("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
+            d.waitForScript("the editor closed", "!document.querySelector('#social-post-text')", 30_000);
             // the composer is a dialog like the others: escape closes it too
             d.script("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'New Post').click(); return 1;");
             d.waitForScript("the composer", "!!document.querySelector('#social-post-text')", 30_000);
@@ -215,7 +224,8 @@ public class NewsFeedViewTest {
         d.script("document.querySelectorAll('.Vue-Toastification__close-button').forEach(b => b.click()); return 1;");
         d.waitForScript("no toasts left", "!document.querySelector('.Vue-Toastification__toast')", 10_000);
         d.script("const t = document.querySelector('#social-post-text'); t.value = 'Sent offline';"
-                + " t.dispatchEvent(new Event('input', {bubbles: true})); return 1;");
+                + " t.dispatchEvent(new Event('input', {bubbles: true}));"
+                + " const files = document.querySelector('.social-post__files'); window.__attached = files ? files.textContent : ''; return 1;");
         d.waitForScript("posting allowed", "!document.querySelector('.social-post #prompt-button-id').disabled", 30_000);
         d.script("if (! window.__online) { const open = window.__online = XMLHttpRequest.prototype.open;"
                 + "   XMLHttpRequest.prototype.open = function(method, u, ...rest) {"
@@ -226,7 +236,9 @@ public class NewsFeedViewTest {
             d.waitForScript(what + ", sent offline, to say so and give the composer back",
                     "!!document.querySelector('.Vue-Toastification__toast--error')"
                             + " && !document.querySelector('.social-post #prompt-button-id').disabled"
-                            + " && ![...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('feed-offline.bin'))", 60_000);
+                            + " && ![...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('feed-offline.bin'))"
+                            // still attached, to send again
+                            + " && (document.querySelector('.social-post__files') ? document.querySelector('.social-post__files').textContent : '') === window.__attached", 60_000);
         } finally {
             d.script("window.__offline = false; return 1;");
         }

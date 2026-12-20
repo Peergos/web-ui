@@ -127,6 +127,9 @@ module.exports = {
                     that.shareWithSharerOnly = true;
                 }
                 that.isReady = true;
+            }).exceptionally(function(throwable) {
+                // Post waits for this, so say why it stays greyed out
+                that.showMessage(throwable.getMessage());
             });
         } else if (this.socialPostAction == 'add') {
             this.isReady = true;
@@ -251,8 +254,6 @@ module.exports = {
                  }
                  that.$toast.dismiss(progress.name);
              });
-             document.getElementById('uploadInput').value = "";
-             this.mediaFilenames = "";
         },
         reduceAllMediaUpload: function(index, accumulator, progressStore, future) {
             let that = this;
