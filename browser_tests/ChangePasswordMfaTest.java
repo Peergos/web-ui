@@ -14,7 +14,7 @@ import java.time.*;
 import java.util.*;
 
 /** Changing the password of an account with an authenticator app: the second factor prompt has to
- *  be usable, not sat under the change password spinner (web-ui#816).
+ *  be usable, not sat under the change password spinner (web-ui#816), and a kept sign-in keeps working.
  *
  *  Usage: java -cp ../server/Peergos.jar ChangePasswordMfaTest.java [engine] [peergos url]
  */
@@ -40,7 +40,11 @@ public class ChangePasswordMfaTest {
             UserContext.signUp(me, PASSWORD, "", network.clear(), crypto).join();
 
             d.setWindowRect(1280, 900);
-            NewsFeedViewTest.signIn(d, url, me);
+            // kept signed in, with Stay logged in ticked
+            d.navigate(url + "/");
+            d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);
+            d.script("document.querySelector('input[name=stayLoggedIn]').click(); return 1;");
+            Page.login(d, me, PASSWORD);
 
             // enabled after the browser has signed in, so only the password change meets it
             UserContext api = NewsFeedViewTest.signInApi(url, me, crypto);
@@ -75,6 +79,16 @@ public class ChangePasswordMfaTest {
             UserContext.signIn(me, NEW_PASSWORD, req -> Futures.of(new MultiFactorAuthResponse(key.credentialId,
                     Either.a(code(totp, key)))), network.clear(), crypto).join();
             System.out.println("  ok   the new password signs in");
+
+            // the kept sign-in has the new password's keys, so opening Peergos again goes straight in
+            d.navigate(url + "/");
+            String toasts = "[...document.querySelectorAll('.Vue-Toastification__toast')].map(t => t.textContent.trim()).join(' | ')";
+            d.waitForScript("signed in again, or an error", Page.VUE + ".find('showChangePassword')"
+                    + " || document.querySelector('.Vue-Toastification__toast--error')", 120_000);
+            Object reopened = d.script("return " + Page.VUE + ".find('showChangePassword') ? 'signed in' : 'not signed in: ' + " + toasts);
+            if (! "signed in".equals(reopened))
+                throw new AssertionError("A kept sign-in should open with the new password's keys: " + reopened);
+            System.out.println("  ok   a kept sign-in opens again after the change");
             System.out.println("PASS");
         } finally {
             if (own != null)
