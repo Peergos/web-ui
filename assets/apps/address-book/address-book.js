@@ -340,8 +340,9 @@ function letterOf(key) {
 	let first = key ? String.fromCodePoint(key.codePointAt(0)).toLocaleUpperCase() : '';
 	if (! /\p{L}/u.test(first))
 		return '#';
-	let plain = first.normalize('NFD')[0];
-	return sameLetter.compare(plain, first) == 0 ? plain : first;
+	// Æ and Œ under A and O where the language has them as two letters
+	let plain = {'Æ': 'AE', 'Œ': 'OE'}[first] || first.normalize('NFD')[0];
+	return sameLetter.compare(plain, first) == 0 ? plain[0] : first;
 }
 
 function photoUrl(card) {
@@ -1315,8 +1316,11 @@ function entryMatches(entry, query) {
 // the ids apps keep; a letter with or without its accent; a number with or without its spaces.
 const UNSEARCHED = ['VERSION', 'UID', 'REV', 'PRODID', 'KIND', 'PHOTO', 'LOGO', 'SOUND', 'KEY'];
 
+// letters typed without their accents, strokes or ligatures still find them: Lodz finds Łódź,
+// strasse Straße, and full-width letters their plain ones
 function searchable(s) {
-	return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+	return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+		.replace(/[łøđħŧıßæœ]/g, c => ({ł: 'l', ø: 'o', đ: 'd', ħ: 'h', ŧ: 't', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe'})[c]);
 }
 
 function matches(card, query) {
@@ -1324,7 +1328,9 @@ function matches(card, query) {
 	let digits = query.replace(/\D/g, '');
 	if (digits.length >= 3 && /^[\d\s()+.\/-]+$/.test(query) && props(card, 'TEL').some(p => p.value.replace(/\D/g, '').includes(digits)))
 		return true;
-	let haystack = searchable([displayName(card)].concat(card.props.filter(p => ! UNSEARCHED.includes(p.name)).map(p => unescapeText(p.value))).join(' '));
+	// not another app's own X- properties, ids and labels, other than a name's spoken form
+	let haystack = searchable([displayName(card)].concat(card.props.filter(p => ! UNSEARCHED.includes(p.name)
+		&& (! p.name.startsWith('X-') || p.name.startsWith('X-PHONETIC'))).map(p => unescapeText(p.value))).join(' '));
 	return searchable(query).split(/[\s,]+/).every(q => haystack.includes(q));
 }
 
