@@ -20,7 +20,7 @@
 					<button v-if="isReady" type="button" class="pg-btn pg-btn--quiet" @click="enterCodeManually()">Enter code manually</button>
 					<label class="totp__field">
 						<span>Verification code from app:</span>
-						<input ref="totp" class="pg-input" type="text" name="totp" v-model="totp"
+						<input ref="totp" class="pg-input" type="text" name="totp" v-model="totp" inputmode="numeric"
 							autocomplete="one-time-code" :disabled="!isReady" v-on:keyup.enter="confirm">
 					</label>
 				</div>

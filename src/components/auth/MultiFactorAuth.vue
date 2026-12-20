@@ -14,7 +14,9 @@
 					</div>
 					<label v-if="showCodeEntry" class="mfa__field">
 						<span>{{ codeLabel }}</span>
+						<!-- a phone's number pad for an app's code; a backup code is typed as text -->
 						<input ref="code" class="pg-input" type="text" name="mfaCode" v-model="mfaCode"
+							:inputmode="codeCredentialId === totpCredentialId ? 'numeric' : 'text'"
 							autocomplete="one-time-code" v-on:keyup.enter="confirmCode">
 					</label>
 					<p v-if="!showChooser && !showCodeEntry && !webauthnFailed" class="pg-note">Waiting for your security key</p>
