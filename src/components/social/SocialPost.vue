@@ -425,6 +425,12 @@ module.exports = {
 	width: 480px;
 }
 
+/* out of the mask's row, which its full width would share with the dialog; the wheel
+   inside is fixed over the page whatever its box does */
+.social-post > .pg-spinner {
+	position: absolute;
+}
+
 .social-post__body {
 	display: flex;
 	flex-direction: column;
