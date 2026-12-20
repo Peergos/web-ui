@@ -13,6 +13,9 @@ let loadFailed = false;
 let loading = false;
 // counts each opening of a book, so a load that answers after a later one began is passed over
 let loadToken = 0;
+// the open book's list being read again behind what is shown, which an action finishing meanwhile
+// can't rely on either
+let relisting = 0;
 // counts what the user opens in the detail pane, so an action that finishes later redraws the
 // pane only if it still shows what the action started from, and leaves alone what they opened
 let paneVersion = 0;
@@ -761,9 +764,13 @@ async function reload(book, file, pane) {
 	}
 	let token = ++loadToken;
 	let loaded = null;
+	relisting++;
 	try {
 		loaded = await loadCards(book);
-	} catch (e) {}
+	} catch (e) {
+	} finally {
+		relisting--;
+	}
 	if (token != loadToken)
 		return;
 	loading = false;
@@ -876,7 +883,7 @@ async function saveContact(form, entry, picking) {
 		return;
 	}
 	// the book is being read again, maybe from before this was saved: read once more after it
-	if (loading) {
+	if (loading || relisting) {
 		status('Saved');
 		await reload(book, file, pane);
 		return;
@@ -909,11 +916,10 @@ async function deleteContact(entry) {
 	}
 	if (currentBook != book)
 		return;
-	if (loading) {
+	if (loading || relisting)
 		await reload(book, null, pane);
-		return;
-	}
-	cards = cards.filter(c => c.file != entry.file);
+	else
+		cards = cards.filter(c => c.file != entry.file);
 	if (paneVersion == pane) {
 		selectedFile = null;
 		renderDetail();
@@ -939,7 +945,22 @@ async function restoreContact(book, entry, pane) {
 		status('Could not restore the contact');
 		return;
 	}
-	await reload(book, entry.file, pane);
+	// back in the list as it was, rather than the book read again, which empties the list, drops
+	// the label it is filtered by and scrolls it to the top
+	if (currentBook == book && ! loading && ! relisting && ! cards.some(c => c.file == entry.file)) {
+		cards.push(entry);
+		if (paneVersion == pane) {
+			selectedFile = entry.file;
+			renderDetail();
+		}
+		renderBooks();
+		renderContacts();
+	} else
+		await reload(book, entry.file, pane);
+	// the Undo button had the focus, and is gone: the contact's row has it, where it is on screen
+	let row = document.querySelector('#contacts .list-row[aria-current="true"]');
+	if (selectedFile == entry.file && document.hasFocus() && document.activeElement == document.body && row && row.offsetParent)
+		row.focus();
 	status('Restored ' + displayName(entry.card));
 }
 
@@ -995,7 +1016,7 @@ async function moveContact(entry, target) {
 		return;
 	}
 	status('Moved to ' + (book ? book.name : target) + (placed.how == 'beside' ? ', beside a different version of it there' : ''));
-	if (currentBook == from && loading) {
+	if (currentBook == from && (loading || relisting)) {
 		await reload(from, null, pane);
 	} else if (currentBook == from) {
 		cards = cards.filter(c => c.file != entry.file);
@@ -1006,8 +1027,9 @@ async function moveContact(entry, target) {
 		renderBooks();
 		renderContacts();
 	} else if (currentBook == target) {
-		// opened while the contact was on its way, so it may have been read without it
-		openBook(target);
+		// opened while the contact was on its way, so it may have been read without it: the list
+		// read again, leaving a form open in the meantime as it is
+		reload(target, null, null);
 	}
 }
 
@@ -1060,7 +1082,7 @@ async function importCards(textContent, book, count) {
 		try {
 			let placed = await addCard(book, card);
 			count[placed.how]++;
-			if (currentBook == book && loading)
+			if (currentBook == book && (loading || relisting))
 				count.missed = true;
 			else if (currentBook == book && placed.how != 'there')
 				cards = cards.filter(c => c.file != placed.file).concat([{file: placed.file, card: placed.card, text: placed.text}]);
@@ -1077,8 +1099,8 @@ function finishImport(book, count) {
 	}
 	if (currentBook == book) {
 		// read again while the import went on: once more, now that it is in
-		if (loading || count.missed) {
-			openBook(book);
+		if (loading || relisting || count.missed) {
+			reload(book, null, null);
 		} else {
 			renderBooks();
 			renderContacts();
