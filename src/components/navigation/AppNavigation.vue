@@ -13,7 +13,7 @@
 			aria-label="Toggle themes"
 		/>
 
-		<ul class="nav-list">
+		<ul class="nav-list" @scroll.passive="placeHoveredTooltip">
             <MenuItem :label="translate('APPNAV.LAUNCHER')" icon="launcher" view="Launcher" />
 			<MenuItem :label="translate('APPNAV.DRIVE')" icon="folder" view="Drive" />
             <MenuItem :label="translate('APPNAV.SHAREDWITH')" icon="shared" view="SharedWith" />
@@ -90,6 +90,11 @@ module.exports = {
 		},
 	},
 	methods: {
+		// a row scrolled under a pointer that stays still gets no mouseenter to place its label
+		placeHoveredTooltip(e) {
+			const row = e.target.querySelector(".menu-item:hover");
+			if (row) row.dispatchEvent(new MouseEvent("mouseenter"));
+		},
 		toggleSidebar() {
 			this.$store.commit("TOGGLE_SIDEBAR");
 			// only a desktop's rail is a preference worth keeping: a phone's panel opens
