@@ -1509,7 +1509,7 @@ function renderDetail() {
 // Call, Email and the website, as under a name in a phone's own contacts: each opens the first
 // of its kind, and one the contact has none of is there, unavailable, so they don't move about.
 function quickActions(form, entry) {
-	let tel = form.tels.find(t => t.value.trim());
+	let tel = form.tels.find(t => /\d/.test(dialString(t.value)));
 	let mail = form.emails.find(m => m.value.trim());
 	let site = form.urls.find(u => webAddress(u.value));
 	let quick = (iconName, label, available, onclick, title) => {
@@ -1558,7 +1558,7 @@ function fieldRows(form) {
 	]));
 	form.tels.filter(t => t.value.trim()).forEach((t, i) => {
 		let kind = labelOf(t.kind, TEL_TYPES);
-		add(i == 0 ? 'phone' : null, kind, outsideLink('tel', t.value), t.value, 'Copy ' + kind.toLowerCase() + ' number');
+		add(i == 0 ? 'phone' : null, kind, /\d/.test(dialString(t.value)) ? outsideLink('tel', t.value) : el('div', {text: t.value}), t.value, 'Copy ' + kind.toLowerCase() + ' number');
 	});
 	form.emails.filter(m => m.value.trim()).forEach((m, i) => {
 		let kind = labelOf(m.kind, PLACE_TYPES);
@@ -1600,12 +1600,22 @@ function outsideLink(kind, value) {
 }
 
 // A number as a dialler takes it: the digits, +, * and # of a tel: link (RFC 3966), and the pause
-// (,) and wait (;) of Android's and Apple's diallers, which RFC 3966 doesn't have. A trunk prefix
-// written (0) after the country code is left out, as it isn't dialled from abroad (ITU-T E.123); an
-// extension, "ext. 12", "(ext 12)", "x12" or RFC 3966's ";ext=12", follows a pause; and a note
-// after the number, "or 555 0199", is left out.
+// (,) and wait (;) of Android's and Apple's diallers, which RFC 3966 doesn't have, also written p and
+// w (RFC 3601). Digits of any script are dialled as 0-9, and a vanity number's capitals, 1-800-FLOWERS,
+// as the keys they are on (ITU-T E.161), when there are four or more: fewer, "555-0100 H", are a
+// label. A trunk prefix written (0) after the country code is left out, as it isn't dialled from
+// abroad (ITU-T E.123); an extension, "ext. 12", "(extn 12)", "x12" or RFC 3966's ";ext=12",
+// follows a pause; and a note after the number, "or 555 0199", is left out.
 function dialString(value) {
-	return value.replace(/^\s*\(?(\+\d{1,3})\)?[\s./\u2010-\u2015-]*\(0\)/, '$1').replace(/(\d)[\s(,;]*(?:extension|ext\.?|x)[\s.:=]*(?=\d)/gi, '$1,')
+	return value.replace(/\p{Nd}/gu, d => {
+		// Unicode puts every script's digits in runs of ten from 0, some runs end to end
+		let c = d.codePointAt(0), zero = c;
+		while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1)))
+			zero--;
+		return String((c - zero) % 10);
+	}).replace(/^\s*\(?((?:\+|00)\d{1,3})\)?[\s./\u2010-\u2015-]*\(0\)/, '$1').replace(/(\d)[\s(,;.-]*(?:extension|extn?\.?|x)[\s.:=]*(?=\d)/gi, '$1,')
+		.replace(/(\d)\s*([pw])\s*(?=[\d*#])/gi, (m, d, c) => d + (c.toLowerCase() == 'p' ? ',' : ';'))
+		.replace(/(\d[-.]?)((?:[A-Z]+[-.]?)+)(?!\p{L})/gu, (m, d, word) => word.replace(/[^A-Z]/g, '').length < 4 ? m : d + word.replace(/[A-Z]/g, c => '22233344455566677778889999'[c.charCodeAt(0) - 65]))
 		.replace(/^(\D*\d[^\p{L}]*)\p{L}.*/su, '$1').replace(/[^0-9+*#,;]/g, '').replace(/[,;]+$/, '');
 }
 

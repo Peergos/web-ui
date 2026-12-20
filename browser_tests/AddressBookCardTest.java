@@ -204,11 +204,14 @@ public class AddressBookCardTest {
                 d.waitForScript("the number from abroad to be dialled", "window.__links.length > 5", 10_000);
                 Object dialled = d.script("return window.__links.slice(3).join('|')") + " " + inFrame(d, "return [outsideLink('tel', '*31# 0123').getAttribute('href'),"
                         + " dialString('+1 555 0100 x12'), dialString('Fax 555 0123'), dialString('555-1234 or 555-9999'), dialString('555-1234 (ext 12)'),"
-                        + " dialString('555 0100, ext 12'), dialString('+1-555-555-5555;ext=5555'), dialString('+49-(0)30-123456')].join(' ')");
+                        + " dialString('555 0100, ext 12'), dialString('+1-555-555-5555;ext=5555'), dialString('+49-(0)30-123456'),"
+                        + " dialString('0171 / 1234567'), dialString('1-800-FLOWERS'), dialString('555-0100H'), dialString('555 0100 p 12'), dialString('555.1234.EXT12'),"
+                        + " dialString('\u0660\u0661\u0662\ud835\udfd8')].join(' ')");
                 if (! ("tel:*31%230123" + tab + "|tel:+15550100,12" + tab + "|tel:+442079460958" + tab
-                        + " tel:*31%230123 +15550100,12 5550123 5551234 5551234,12 5550100,12 +15555555555,5555 +4930123456").equals(dialled))
-                    throw new AssertionError("A # should be escaped, an extension follow a pause, and a (0) or a note be left out: '" + dialled + "'");
-                System.out.println("  ok   a number's # is escaped, an extension follows a pause, and a (0) after the country code or a note after the number is left out");
+                        + " tel:*31%230123 +15550100,12 5550123 5551234 5551234,12 5550100,12 +15555555555,5555 +4930123456"
+                        + " 01711234567 18003569377 5550100 5550100,12 5551234,12 0120").equals(dialled))
+                    throw new AssertionError("A # should be escaped, an extension or a p follow a pause, a (0) or a note be left out, a vanity number's letters and other scripts' digits be dialled: '" + dialled + "'");
+                System.out.println("  ok   a number's # is escaped, an extension or a p follows a pause, a (0) after the country code or a note after the number is left out, and a vanity number's letters and other scripts' digits are dialled");
 
                 // the card and the book exported as stored, under their names
                 inFrame(d, AddressBookTest.CONTACT_MENU + AddressBookTest.item("Export as .vcf") + " return 1;");
