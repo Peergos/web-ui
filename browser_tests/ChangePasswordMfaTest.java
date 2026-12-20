@@ -89,6 +89,12 @@ public class ChangePasswordMfaTest {
             if (! "signed in".equals(reopened))
                 throw new AssertionError("A kept sign-in should open with the new password's keys: " + reopened);
             System.out.println("  ok   a kept sign-in opens again after the change");
+            String salt = UserContext.getLoginSalt(me, network.clear()).join();
+            d.script("window.__kept = null; getRootKeyEntryFromCacheProm().thenApply(k => window.__kept = k == null ? null : String(k.salt)); return 1;");
+            d.waitForScript("the kept sign-in", "window.__kept !== null", 30_000);
+            if (! salt.equals(d.script("return window.__kept")))
+                throw new AssertionError("A kept sign-in should have the new password's salt: " + d.script("return window.__kept"));
+            System.out.println("  ok   with the new password's salt, so a change on another device still ends it");
             System.out.println("PASS");
         } finally {
             if (own != null)

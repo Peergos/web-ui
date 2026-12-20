@@ -103,7 +103,7 @@ module.exports = {
 		    if (!devLogin) {
                 const creationStart = Date.now();
                 const that = this;
-                getRootKeyEntryFromCacheProm().thenApply(function (rootKeyPair) {
+                getRootKeyEntryFromCacheProm().thenCompose(rootKeyPair => that.forgetIfPasswordChanged(rootKeyPair)).thenApply(function (rootKeyPair) {
                     if (rootKeyPair != null) {
                         let loginRoot = peergos.shared.crypto.symmetric.SymmetricKey.fromByteArray(rootKeyPair.rootKey);
                         directGetEntryDataFromCacheProm(rootKeyPair.username).thenApply(function (entryPoints) {
@@ -117,7 +117,10 @@ module.exports = {
                                 peergos.shared.user.UserContext.restoreContext(rootKeyPair.username, loginRoot, entryData,
                                     that.network, that.crypto, { accept: (x) => (that.$toast.info(x,{ id: 'login' })) }
                                 ).thenApply(function (context) {
-                                      that.postLogin(creationStart, context);
+                                      // kept without its salt (from before salts were kept, or when it couldn't be read), it takes it now
+                                      if (rootKeyPair.salt == null)
+                                          setRootKeyIntoCacheProm(context.username, rootKeyPair.rootKey, context.network);
+                                      that.postLogin(creationStart, context, true);
                                 })
                                 .exceptionally(function (throwable) {
                                     loginReads.cancel();
@@ -140,6 +143,25 @@ module.exports = {
                     }
                 });
             }
+		},
+		// A password change gives the account a new salt. A sign-in kept from before then still holds the
+		// account's keys and would go on working, so it is forgotten.
+		forgetIfPasswordChanged(rootKeyPair) {
+		    if (rootKeyPair == null || rootKeyPair.salt == null)
+		        return peergos.shared.util.Futures.of(rootKeyPair);
+		    const that = this;
+		    this.autoLoggingIn = true;
+		    this.$toast.info(this.translate('LOGIN.SIGNING_IN'), {id: 'login', timeout: false});
+		    // with no answer, or a cached one on a slow link, it opens as before, and a later start ends it
+		    return peergos.shared.user.UserContext.getLoginSalt(rootKeyPair.username, this.network)
+		        .exceptionally(t => rootKeyPair.salt)
+		        .thenApply(function (salt) {
+		            if (salt == rootKeyPair.salt)
+		                return rootKeyPair;
+		            clearRootKeyCacheFully(() => {});
+		            that.$toast.error("Your password was changed - please sign in again", {timeout:false, id: 'login'});
+		            return null;
+		        });
 		},
 		login() {
 		    if (this.isLoggingIn) {
@@ -204,7 +226,7 @@ module.exports = {
 					}
 				});
 		},
-		postLogin(creationStart, context) {
+		postLogin(creationStart, context, restored) {
 			const that = this;
 			this.isLoggingIn = false;
             that.$toast.dismiss('login');
@@ -228,9 +250,10 @@ module.exports = {
             // that.$store.commit('CURRENT_MODAL', 'ModalTour');
 
             console.log("Signing in/up took " + (Date.now()-creationStart)+" mS from function call");
-            if (that.stayLoggedIn) {
+            // a restored sign-in is kept already
+            if (that.stayLoggedIn && ! restored) {
                 let rootKey = context.rootKey.toByteArray();
-                setRootKeyIntoCacheProm(context.username, rootKey).thenApply(function (isSupported) {
+                setRootKeyIntoCacheProm(context.username, rootKey, context.network).thenApply(function (isSupported) {
                     if (isSupported) {
                         console.log("Offline support enabled");
                     } else {
