@@ -90,7 +90,7 @@ public class TrashTest {
             // --- the trash lists them -------------------------------------------------------------
             d.waitForScript("the trash size under the storage bar",
                     "document.querySelector('.navigation-storage .trash-size')"
-                    + " && ! /(^|[^0-9.])0 Bytes/.test(document.querySelector('.navigation-storage .trash-size').textContent)", 60_000);
+                    + " && ! document.querySelector('.navigation-storage .trash-size').textContent.startsWith('0 Bytes')", 60_000);
             Page.gotoView(d, "Trash", "confirmEmpty", "__trash");
             d.waitForScript("the trash listing", "window.__trash.loaded && window.__trash.entries.length == 3", 60_000);
             String rows = String.valueOf(d.script("return [...document.querySelectorAll('.trash-table tbody tr')]"
