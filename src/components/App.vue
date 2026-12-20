@@ -307,6 +307,13 @@ module.exports = {
 		if (meta != null)
 		    meta.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 	    },
+	    // the tab, the history and a screen reader name the view, not only the app (WCAG 2.4.2)
+	    currentView(view) {
+		const label = {Launcher: "LAUNCHER", Drive: "DRIVE", SharedWith: "SHAREDWITH", Sync: "SYNC", Mount: "MOUNT",
+			       NewsFeed: "NEWSFEED", Social: "SOCIAL", Calendar: "CAL", AddressBook: "ADDRESSBOOK",
+			       Email: "EMAIL", Trash: "TRASH"}[view];
+		document.title = label == null ? "Peergos" : this.translate("APPNAV." + label) + " - Peergos";
+	    },
 	    offline(isOffline) {
 		clearTimeout(this.offlineProbeTimer);
 		if (! isOffline)

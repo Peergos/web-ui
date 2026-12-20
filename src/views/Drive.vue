@@ -1,5 +1,5 @@
 <template>
-  <article class="drive-view" :class="{ 'drive-view--selecting': selectionBarShown }">
+  <article class="drive-view" role="main" :class="{ 'drive-view--selecting': selectionBarShown }">
     <input
       type="file"
       id="uploadFileInput"
