@@ -59,9 +59,9 @@ to (see below) - unless the calendar has been touched or the phone turned by
 then. Details the host opened meanwhile, from a link or a reminder, are opened
 again.
 
-After the first time, the calendar opens on the view it was last left on, kept
-in the frame's `localStorage` (`calendar.view`) and so per device: Week and 3
-days stand for each other across the 700px line.
+Once the calendar has been used, it opens on the view it was last left on,
+kept in the frame's `localStorage` (`calendar.view`) and so per device: Week
+and 3 days stand for each other across the 700px line.
 
 On a screen at most 480px tall - a phone on its side, a short window - the bars
 and a grid do not fit at once. The view is then one screen tall, Month at least

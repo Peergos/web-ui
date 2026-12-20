@@ -4388,6 +4388,12 @@ let VIEW_NAMES = { multiMonthYear: 'Year', dayGridMonth: 'Month', timeGridWeek: 
 // Address Book does with its book. A week is 3 days on a phone (see below).
 let rememberedView = null;
 try { rememberedView = localStorage.getItem('calendar.view'); } catch (e) {}
+// Not the one the width picks by itself, at the start or as a narrow frame widens: kept is a view
+// shown once the calendar has been used.
+let viewChosen = rememberedView != null;
+['pointerdown', 'keydown', 'click'].forEach(function (type) {
+    window.addEventListener(type, function () { viewChosen = true; }, { capture: true, once: true });
+});
 if (!VIEW_NAMES.hasOwnProperty(rememberedView)) rememberedView = null;
 else if (rememberedView === 'timeGridWeek' && PHONE_QUERY.matches) rememberedView = 'timeGrid3Day';
 else if (rememberedView === 'timeGrid3Day' && !PHONE_QUERY.matches) rememberedView = 'timeGridWeek';
@@ -4527,7 +4533,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
         // them - the week-number gutter is Month's alone, since Year draws
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
-        try { localStorage.setItem('calendar.view', arg.view.type); } catch (e) {}
+        if (viewChosen) try { localStorage.setItem('calendar.view', arg.view.type); } catch (e) {}
         phoneTitle.textContent = phoneTitleText(arg.view);
         phoneTitle.setAttribute('aria-label', phoneTitle.textContent + ', go to date');
         viewMenuLabel.textContent = VIEW_NAMES[arg.view.type] || '';
