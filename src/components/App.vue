@@ -823,7 +823,7 @@ module.exports = {
 }
 
 .login-register__home:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 4px;
 }
 
@@ -865,7 +865,7 @@ module.exports = {
 }
 
 .desktop-server-bar__gear:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 

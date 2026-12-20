@@ -174,7 +174,7 @@ module.exports = {
 }
 
 .app-grid-flex-container > #appMenu:focus-visible {
-  outline: 2px solid var(--green-500);
+  outline: 2px solid var(--pg-focus);
   outline-offset: 2px;
 }
 
@@ -220,7 +220,7 @@ module.exports = {
 }
 
 .app-grid-item:focus-visible {
-  outline: 2px solid var(--green-500);
+  outline: 2px solid var(--pg-focus);
   outline-offset: 2px;
   border-radius: var(--radius-container);
 }
@@ -300,7 +300,7 @@ module.exports = {
 }
 
 .app-tile__menu:focus-visible {
-  outline: 2px solid var(--green-500);
+  outline: 2px solid var(--pg-focus);
   outline-offset: 2px;
 }
 

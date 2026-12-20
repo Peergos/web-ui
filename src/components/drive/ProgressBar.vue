@@ -189,7 +189,7 @@ module.exports = {
 }
 
 .progress-toast .Vue-Toastification__close-button:focus-visible{
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 

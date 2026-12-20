@@ -662,7 +662,7 @@ module.exports = {
     color: var(--color);
 }
 .link-member__remove:focus-visible {
-    outline: 2px solid var(--green-500);
+    outline: 2px solid var(--pg-focus);
     outline-offset: 2px;
 }
 .link-member__remove:disabled {

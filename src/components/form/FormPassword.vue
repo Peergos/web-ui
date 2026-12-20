@@ -138,7 +138,7 @@ module.exports = {
 .pg-dialog .password__wrapper input:focus,
 .pg-auth .password__wrapper input:focus {
 	outline: none;
-	border-color: var(--green-500);
+	border-color: var(--pg-focus);
 	box-shadow: 0 0 0 3px var(--pg-tint-ok);
 }
 /* a saved password the browser filled in keeps the field's colour, as input.pg-input does */

@@ -27,6 +27,8 @@
 :root {
   --pg-green: #26b99a;
   --pg-green-hover: #63e3bd;
+  /* web-ui's --pg-focus: a focus ring needs 3:1 (WCAG 1.4.11), which the green on white is not */
+  --pg-focus: #146b57;
   --pg-alert: #f15151;
   --blue-accent: #3495f5;
   --pg-muted: #566571;
@@ -458,6 +460,7 @@
    restated in full here: the vendored palette carries its own dark block,
    so anything left out of this one falls back to the theme's indigo. */
 [data-color-scheme=dark] {
+  --pg-focus: #63e3bd;
   --pg-muted: #a7b6c2;
   --pg-surface-2: #22303c;
   --pg-tint-ok: #1d4a41;
@@ -825,7 +828,7 @@ body {
 #goto-date-menu input:focus,
 #goto-date-menu select:focus {
   outline: none;
-  border-color: var(--pg-green);
+  border-color: var(--pg-focus);
   box-shadow: 0 0 0 3px var(--pg-tint-ok);
 }
 
@@ -1258,7 +1261,7 @@ body > #view-menu-wrap {
 }
 
 #search-input:focus {
-  border-color: var(--pg-green);
+  border-color: var(--pg-focus);
   box-shadow: 0 0 0 3px var(--pg-tint-ok);
 }
 
@@ -1848,7 +1851,7 @@ body > #view-menu-wrap {
 .event-modal select:focus,
 .event-modal textarea:focus {
   outline: none;
-  border-color: var(--pg-green);
+  border-color: var(--pg-focus);
   box-shadow: 0 0 0 3px var(--pg-tint-ok);
 }
 
@@ -2208,7 +2211,7 @@ body > #view-menu-wrap {
 #search-button:focus-visible,
 #search-clear-button:focus-visible,
 #goto-date-year-stepper button:focus-visible {
-  outline: 2px solid var(--pg-green);
+  outline: 2px solid var(--pg-focus);
   outline-offset: 2px;
 }
 

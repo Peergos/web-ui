@@ -656,7 +656,7 @@ module.exports = {
 }
 
 .mount-device__more summary:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 	border-radius: 4px;
 }

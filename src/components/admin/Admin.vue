@@ -309,7 +309,7 @@ module.exports = {
     overflow: hidden;
 }
 .admin-invites__stepper:focus-within {
-    border-color: var(--green-500);
+    border-color: var(--pg-focus);
     box-shadow: 0 0 0 3px var(--pg-tint-ok);
 }
 .admin-invites__stepper input[type=number] {
@@ -398,7 +398,7 @@ module.exports = {
 }
 .admin-invites__cancel:focus-visible,
 .admin-invites__step:focus-visible {
-    outline: 2px solid var(--green-500);
+    outline: 2px solid var(--pg-focus);
     outline-offset: -2px;
 }
 @media (pointer: coarse) {
