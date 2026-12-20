@@ -73,6 +73,17 @@ public class CalendarEventTest {
                             + CalendarApp.setField("event-end-date", date)
                             + CalendarApp.setField("event-end-time", "11:00")
                             + "return 1;");
+            // leaving a changed form asks first, over the form, and Cancel goes back to it
+            CalendarApp.inFrame(d, CalendarApp.click("event-cancel") + "return 1;");
+            CalendarApp.waitInFrame(d, "the question over the form, where Discard is",
+                    "(() => { let ok = document.getElementById('confirm-ok'), r = ok.getBoundingClientRect();"
+                            + " return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === ok; })()", 10_000);
+            CalendarApp.inFrame(d, CalendarApp.click("confirm-cancel") + "return 1;");
+            CalendarApp.waitInFrame(d, "the form again, as it was",
+                    "!document.getElementById('confirm-modal-backdrop').classList.contains('open')"
+                            + " && document.getElementById('event-modal-backdrop').classList.contains('open')"
+                            + " && document.getElementById('event-title').value === " + CalendarApp.quote(TITLE), 10_000);
+            System.out.println("  ok   leaving a changed form asks first, over the form");
             CalendarApp.save(d, "event-save", "event-modal-backdrop");
 
             String calendar = CalendarApp.directoryOf(d, me.name());

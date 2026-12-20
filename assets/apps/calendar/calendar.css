@@ -1699,6 +1699,11 @@ body > #view-menu-wrap {
   display: flex;
 }
 
+/* asked over a form being left, which comes later in the page */
+#confirm-modal-backdrop {
+  z-index: 1001;
+}
+
 .event-modal {
   display: flex;
   flex-direction: column;

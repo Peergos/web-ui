@@ -2897,8 +2897,9 @@ function closeCalendarModal() {
 // Generic confirm dialog, not scoped to calendar deletion specifically.
 let pendingConfirmAction = null;
 
-function openConfirmModal(message, onConfirm) {
+function openConfirmModal(message, onConfirm, okLabel) {
     confirmModalMessage.textContent = message;
+    confirmOkButton.textContent = okLabel || 'Delete';
     pendingConfirmAction = onConfirm;
     openDialog(confirmModalBackdrop);
 }
@@ -3091,6 +3092,22 @@ function openModal(mode, opts) {
 
     armModalTapGuard();
     openDialog(modalBackdrop, titleInput);
+    formOpenedWith = formState(modalBackdrop);
+}
+
+// What a form holds, as it was opened: leaving it by Cancel, Escape, Back or a tap beside it,
+// with something changed, asks first, as the Address Book does. Save and Delete don't.
+let formOpenedWith = null;
+
+function formState(backdrop) {
+    return JSON.stringify(Array.from(backdrop.querySelectorAll('input, select, textarea, .weekday-toggle'), function (el) {
+        return el.matches('.weekday-toggle') ? el.classList.contains('selected') : el.matches('[type=checkbox], [type=radio]') ? el.checked : el.value;
+    }));
+}
+
+function leaveForm(backdrop, close) {
+    if (formState(backdrop) === formOpenedWith) close();
+    else openConfirmModal('Discard your changes?', close, 'Discard');
 }
 
 function closeModal() {
@@ -3150,10 +3167,10 @@ startDateInput.addEventListener('change', function () {
     applyFormSpan();
 });
 
-cancelButton.addEventListener('click', closeModal);
+cancelButton.addEventListener('click', function () { leaveForm(modalBackdrop, closeModal); });
 
 modalBackdrop.addEventListener('click', function (e) {
-    if (e.target === modalBackdrop) closeModal();
+    if (e.target === modalBackdrop) leaveForm(modalBackdrop, closeModal);
 });
 
 scopeConfirmButton.addEventListener('click', function () {
@@ -4021,8 +4038,8 @@ function closeTopmostOverlay() {
     else if (confirmModalBackdrop.classList.contains('open')) closeConfirmModal();
     else if (importModalBackdrop.classList.contains('open')) closeImportModal();
     else if (importSummaryModalBackdrop.classList.contains('open')) closeImportSummaryModal();
-    else if (modalBackdrop.classList.contains('open')) closeModal();
-    else if (taskModalBackdrop.classList.contains('open')) closeTaskModal();
+    else if (modalBackdrop.classList.contains('open')) leaveForm(modalBackdrop, closeModal);
+    else if (taskModalBackdrop.classList.contains('open')) leaveForm(taskModalBackdrop, closeTaskModal);
     else if (emailChoiceBackdrop.classList.contains('open')) closeEmailChoice();
     else if (scopeModalBackdrop.classList.contains('open')) closeScopeModal();
     else if (gotoDateBackdrop.classList.contains('open')) closeGotoDatePicker();
@@ -5140,6 +5157,7 @@ function openTaskModal(mode, task) {
     // drawer above the modal, and this dialog is opened from inside it.
     closeSidebar();
     openDialog(taskModalBackdrop, writable ? taskTitleInput : null);
+    formOpenedWith = formState(taskModalBackdrop);
 }
 
 function closeTaskModal() {
@@ -5192,12 +5210,12 @@ taskDeleteButton.addEventListener('click', function () {
     openConfirmModal('Delete task "' + task.title + '"?', function () { deleteTask(task); });
 });
 
-taskCancelButton.addEventListener('click', closeTaskModal);
+taskCancelButton.addEventListener('click', function () { leaveForm(taskModalBackdrop, closeTaskModal); });
 taskRepeatFreqInput.addEventListener('change', updateTaskRepeatVisibility);
 taskHasDueInput.addEventListener('change', applyTaskDueVisibility);
 taskDueAllDayInput.addEventListener('change', applyTaskDueVisibility);
 taskModalBackdrop.addEventListener('click', function (e) {
-    if (e.target === taskModalBackdrop) closeTaskModal();
+    if (e.target === taskModalBackdrop) leaveForm(taskModalBackdrop, closeTaskModal);
 });
 
 // The panel is on screen before the host's load arrives; without this it
@@ -5635,7 +5653,11 @@ function applyHostCalendars(hostCalendars) {
     calendars = (hostCalendars || []).map(calendarFromHost);
     applyReadOnlyMode();
     renderCalendarList();
-    renderCalendarSelectOptions();
+    // an open form keeps the calendar picked in it, while it is there, and one untouched still is
+    let untouched = formState(modalBackdrop) === formOpenedWith;
+    let picked = calendarSelectInput.value;
+    renderCalendarSelectOptions(calendars.some(function (cal) { return cal.id === picked; }) ? picked : null);
+    if (untouched) formOpenedWith = formState(modalBackdrop);
 }
 
 // Both host buckets arrive as one .ics document per entry, and a file that
