@@ -671,6 +671,7 @@ module.exports = {
     "SANDBOX.PROFILE.PHOTO":"Can retrieve profile photos of your friends",
     "SANDBOX.UNSAFE":"Allow app to modify its own code",
     "SANDBOX.UNKNOWN":"Unknown permission",
+    "SANDBOX.APPS.UNREAD":"Your apps couldn't be read. Sign in again to retry.",
     "FOLDER.PICKER.NO.FOLDERS":"No folders selected...",
     "FOLDER.PICKER.NO.FOLDER":"No folder selected...",
     "FOLDER.PICKER.MULTIPLE.SELECTION.NOT.SUPPORTED":"Multiple folder selection not supported!",
