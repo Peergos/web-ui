@@ -190,10 +190,8 @@ input:where(:not([type=checkbox], [type=radio])):focus-visible{
 	transform: rotate(45deg);
 }
 
-/* Select */
+/* Select. The browser's own arrow is kept: without it a select reads as a text field */
 select{
-	appearance: none;
-
 	color:var(--color);
 	background-color: transparent;
 	border: none;
