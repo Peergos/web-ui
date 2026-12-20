@@ -457,11 +457,13 @@ module.exports = {
 	white-space: nowrap;
 }
 
+/* a long name or folder is cut short rather than pushing the buttons out of the window */
 .shared-table td.shared-table__name {
 	font-size: 15px;
 	color: var(--color);
 	cursor: pointer;
-	max-width: 420px;
+	width: 35%;
+	max-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -469,7 +471,8 @@ module.exports = {
 .shared-table td.shared-table__path {
 	color: var(--pg-link);
 	cursor: pointer;
-	max-width: 280px;
+	width: 25%;
+	max-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -578,6 +581,18 @@ module.exports = {
 		max-width: none;
 		white-space: normal;
 		overflow-wrap: anywhere;
+	}
+
+	/* as specific as the desktop rules they undo */
+	.shared-table td.shared-table__name,
+	.shared-table td.shared-table__path {
+		width: auto;
+		max-width: none;
+	}
+
+	/* centred, and clear of the edges of a phone */
+	.shared-list .pg-empty {
+		width: calc(100% - 24px);
 	}
 
 	/* the folder, the date and the access read as one line about this file, with the
