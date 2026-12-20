@@ -1866,7 +1866,16 @@ function renderForm(entry) {
 		return area;
 	};
 	let field = (label, control, cls) => el('label', {class: 'field' + (cls ? ' ' + cls : '')}, [el('span', {class: 'field-name', text: label}), control]);
-	let remove = (list, item, label) => iconButton('close', label, () => { list.splice(list.indexOf(item), 1); draw(); changed(); }, 'remove');
+	// the focus goes to the next row's remove, or the last one left, or to where another is added,
+	// rather than to the page
+	let remove = (list, item, label) => iconButton('close', label, e => {
+		let group = '[data-group="' + e.currentTarget.closest('[data-group]').dataset.group + '"]', at = list.indexOf(item);
+		list.splice(at, 1);
+		draw();
+		changed();
+		let left = body.querySelectorAll(group + ' .remove');
+		(left[Math.min(at, left.length - 1)] || body.querySelector(group + ' .add') || body.querySelector('.add-field')).focus();
+	}, 'remove');
 	let addButton = (label, onclick) => button(label, 'plus', {class: 'link add', onclick: onclick});
 	// a new row's first field takes the focus, so it can be typed into straight away
 	let addTo = (list, item, group) => () => {
