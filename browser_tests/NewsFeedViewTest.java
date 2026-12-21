@@ -262,11 +262,20 @@ public class NewsFeedViewTest {
                 + " hit(n).click(); return 1;", text, label);
     }
 
-    /** The item's own control where it has one - the old menu put its handler on a link
-     *  inside the item - and the item itself otherwise. */
+    /** A mouse click at the row's end, in its padding and away from its word: the old menu put its
+     *  handler on a link around the word, so such a click did nothing. */
     static void menuItem(WebDriver d, String label) {
-        d.script("const items = [...document.querySelectorAll('#editMenu a, #editMenu button')].concat([...document.querySelectorAll('#editMenu li')]);"
-                + " items.find(e => e.textContent.trim() === arguments[0]).click(); return 1;", label);
+        List<?> at = (List<?>) d.script("const li = [...document.querySelectorAll('#editMenu li')].find(e => e.textContent.trim() === arguments[0]);"
+                + " li.scrollIntoView({block: 'nearest'}); const r = li.getBoundingClientRect(), word = document.createRange();"
+                + " word.selectNodeContents(li);"
+                + " if (r.right - 4 <= word.getBoundingClientRect().right) throw new Error('no room beside ' + arguments[0]);"
+                + " return [r.right - 4, r.top + r.height / 2];", label);
+        d.performActions(List.of(Map.of("type", "pointer", "id", "mouse", "parameters", Map.of("pointerType", "mouse"),
+                "actions", List.of(
+                        Map.of("type", "pointerMove", "origin", "viewport", "duration", 0,
+                                "x", Math.round(((Number) at.get(0)).doubleValue()), "y", Math.round(((Number) at.get(1)).doubleValue())),
+                        Map.of("type", "pointerDown", "button", 0),
+                        Map.of("type", "pointerUp", "button", 0)))));
     }
 
     static void openPostMenu(WebDriver d, String text) {
