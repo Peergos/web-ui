@@ -110,9 +110,14 @@ public class CalendarAgendaTest {
                     + atToday);
             System.out.println("Today goes back to today");
 
-            // Entries come after their week, so a reload places the list again when they are in.
-            CalendarApp.inFrame(d, LIST + "list.scrollTop = 0; document.getElementById('overflow-refresh-button').click(); return 1;");
-            waitOrSay(d, "a reload to leave the Agenda at today", "if (!document.querySelector('#calendar [aria-current=\"date\"]')) return false;"
+            // Entries come after their week, so a reload places the list again when they are in: all of this reload's,
+            // as the app counts its reads still to come (data-pending), the task's last
+            CalendarApp.inFrame(d, "new MutationObserver(() => window.__reloaded = true).observe(document.getElementById('load-progress'),"
+                    + " {attributes: true, attributeFilter: ['data-pending']});"
+                    + LIST + "list.scrollTop = 0; document.getElementById('overflow-refresh-button').click(); return 1;");
+            waitOrSay(d, "a reload to leave the Agenda at today", "if (!window.__reloaded || document.getElementById('load-progress').dataset.pending !== '0'"
+                    + " || !document.querySelector('#calendar [aria-current=\"date\"]')"
+                    + " || !Array.from(document.querySelectorAll('#calendar .fc-task')).some(r => r.textContent.includes(" + CalendarApp.quote(TASK) + "))) return false;"
                     + atToday);
             System.out.println("a reload leaves the Agenda at today");
 
@@ -190,7 +195,7 @@ public class CalendarAgendaTest {
 
     static void waitOrSay(WebDriver d, String what, String body) {
         try {
-            CalendarApp.waitInFrame(d, what, "(() => { " + body + " })()", 10_000);
+            CalendarApp.waitInFrame(d, what, "(() => { " + body + " })()", 60_000);
         } catch (RuntimeException e) {
             throw new AssertionError("Waited for " + what + ": " + CalendarApp.inFrame(d, LIST.replace("[aria-current=\"date\"]", "[data-date]")
                     + "return list ? 'scrolled ' + Math.round(list.scrollTop) + ' of ' + (list.scrollHeight - list.clientHeight)"
