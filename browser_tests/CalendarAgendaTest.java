@@ -110,8 +110,10 @@ public class CalendarAgendaTest {
                     + atToday);
             System.out.println("Today goes back to today");
 
-            // Entries come after their week, so a reload places the list again when they are in: all of this reload's,
-            // as the app counts its reads still to come (data-pending), the task's last
+            // A reload reads what is stored, so the entries saved above have to be written by then
+            d.waitForScript("the host to finish writing", "Object.keys(window.__cal.pendingWrites).length === 0", 60_000);
+            // Entries come after their week, so a reload places the list again when they are all in: the app counts
+            // its reads still to come (data-pending), and the task is one of them
             CalendarApp.inFrame(d, "new MutationObserver(() => window.__reloaded = true).observe(document.getElementById('load-progress'),"
                     + " {attributes: true, attributeFilter: ['data-pending']});"
                     + LIST + "list.scrollTop = 0; document.getElementById('overflow-refresh-button').click(); return 1;");
