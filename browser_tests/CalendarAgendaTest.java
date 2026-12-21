@@ -162,8 +162,24 @@ public class CalendarAgendaTest {
         }
     }
 
-    /** Opens the entry from a search, and waits for its details with it in view in what it scrolls in. */
+    /** Opens the entry from a search, and waits for its details with it in view in what it scrolls in.
+     *  Losing the window closes the search's list and the details, as a click beside them does: on a
+     *  runner another test's window can take it, and then the search goes again. */
     static void openFromSearch(WebDriver d) {
+        CalendarApp.inFrame(d, "if (window.__blurs == null) { window.__blurs = 0; window.addEventListener('blur', () => window.__blurs++); } return 1;");
+        for (int tries = 1; ; tries++) {
+            String blurs = String.valueOf(CalendarApp.inFrame(d, "return window.__blurs;"));
+            try {
+                searchAndOpen(d);
+                return;
+            } catch (AssertionError | RuntimeException e) {
+                if (tries == 3 || blurs.equals(String.valueOf(CalendarApp.inFrame(d, "return window.__blurs;"))))
+                    throw e;
+            }
+        }
+    }
+
+    static void searchAndOpen(WebDriver d) {
         CalendarApp.inFrame(d, "const i = document.getElementById('search-input'); i.value = arguments[0];"
                 + " i.dispatchEvent(new Event('input', {bubbles: true})); return 1;", FIRST);
         CalendarApp.waitInFrame(d, "the search to find " + FIRST, "Array.from(document.querySelectorAll('#search-results .search-result-item'))"
