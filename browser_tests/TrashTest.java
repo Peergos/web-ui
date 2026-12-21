@@ -291,6 +291,7 @@ public class TrashTest {
             d.waitForScript("the toast's Undo in place", "(b => b != null && ! b.closest('.Vue-Toastification__toast')"
                     + ".classList.contains('Vue-Toastification__bounce-enter-active'))(document.querySelector('.toast-action__button'))", 30_000);
             // pressed while the Drive is still busy, Undo waits for it rather than running beside it
+            awaitSpinnerDown(d);
             d.script("window.__drive.showSpinner = true; return 1;");
             d.click(d.find(".toast-action__button"));
             WebDriver.sleep(3000);
