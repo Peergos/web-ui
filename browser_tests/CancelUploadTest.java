@@ -62,10 +62,20 @@ public class CancelUploadTest {
                             + " return bar != null && parseFloat(bar.style.width) >= 10"
                             + "   && !!document.querySelector('.progress__cancel'); })()", 300_000);
             System.out.println("  progress " + d.script("return document.querySelector('.progress__bar span').style.width"));
-            d.script("document.querySelector('.progress__cancel').click(); return 1;");
+            // with the page's spinner up, as a move or a delete started meanwhile puts it, Cancel is still a mouse click away
+            d.script("window.__drive.showSpinner = true; return 1;");
+            d.waitForScript("the spinner", "!!document.querySelector('.spinner-fixed-position')", 10_000);
+            List<?> at = (List<?>) d.script("const r = document.querySelector('.progress__cancel').getBoundingClientRect();"
+                    + " return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)];");
+            d.performActions(List.of(Map.of("type", "pointer", "id", "mouse", "parameters", Map.of("pointerType", "mouse"),
+                    "actions", List.of(
+                            Map.of("type", "pointerMove", "origin", "viewport", "duration", 0, "x", at.get(0), "y", at.get(1)),
+                            Map.of("type", "pointerDown", "button", 0),
+                            Map.of("type", "pointerUp", "button", 0)))));
 
             d.waitForScript("the cancelled message",
                     "[...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.innerText.includes('Upload cancelled'))", 30_000);
+            d.script("window.__drive.showSpinner = false; return 1;");
             try {
                 // the toast leaves with a transition
                 d.waitForScript("the progress toast to go", "!document.querySelector('.app-progressbar')", 10_000);
