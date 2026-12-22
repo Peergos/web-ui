@@ -238,7 +238,7 @@ select:active{
 		white-space: nowrap;
 	}
 }
-@media (min-width: 1024px) {
+@media (min-width: 1025px) {
 	.desktop-hidden{
 		display: none!important;
 	}

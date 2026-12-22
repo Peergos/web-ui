@@ -213,6 +213,13 @@ public class AuthFormsTest {
         if (((Number) shown).doubleValue() > 1)
             throw new AssertionError("The username should be out of sight on a narrow screen, not " + shown + "px wide");
         System.out.println("  ok   on a narrow screen the account button is named " + name);
+        // the widest narrow page, an iPad's width in landscape
+        d.setWindowRect(1024, 768);
+        d.waitForScript("the page at 1024px", "innerWidth > 600", 15_000);
+        d.waitForScript("a button to open the navigation on a narrow page and none on a wide one",
+                "(document.querySelector('.mobile-menu--trigger').offsetParent != null)"
+                + " === matchMedia('(max-width: 1024px)').matches", 15_000);
+        System.out.println("  ok   at " + d.script("return innerWidth") + "px wide the navigation can be opened");
         d.setWindowRect(1280, 900);
         // what Safari does once it has lost its database, until the page is loaded again
         d.script("window.__transaction = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction ="
@@ -223,6 +230,8 @@ public class AuthFormsTest {
         d.waitForScript("being told the sign out failed", "[...document.querySelectorAll('.Vue-Toastification__toast')]"
                 + ".some(t => t.textContent.includes(\"Couldn't sign out\"))", 15_000);
         d.script("IDBDatabase.prototype.transaction = window.__transaction; return 1;");
+        if (! Boolean.TRUE.equals(d.script("return !! " + button)))
+            throw new AssertionError("A sign out that failed should leave the user signed in");
         System.out.println("  ok   a sign out that can't clear the kept sign-in says so");
     }
 
