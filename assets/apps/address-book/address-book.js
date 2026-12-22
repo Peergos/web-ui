@@ -13,6 +13,9 @@ let loadFailed = false;
 let loading = false;
 // counts each opening of a book, so a load that answers after a later one began is passed over
 let loadToken = 0;
+// the open book's list being read again behind what is shown, which an action finishing meanwhile
+// can't rely on either
+let relisting = 0;
 // counts what the user opens in the detail pane, so an action that finishes later redraws the
 // pane only if it still shows what the action started from, and leaves alone what they opened
 let paneVersion = 0;
@@ -337,8 +340,9 @@ function letterOf(key) {
 	let first = key ? String.fromCodePoint(key.codePointAt(0)).toLocaleUpperCase() : '';
 	if (! /\p{L}/u.test(first))
 		return '#';
-	let plain = first.normalize('NFD')[0];
-	return sameLetter.compare(plain, first) == 0 ? plain : first;
+	// Æ and Œ under A and O where the language has them as two letters
+	let plain = {'Æ': 'AE', 'Œ': 'OE'}[first] || first.normalize('NFD')[0];
+	return sameLetter.compare(plain, first) == 0 ? plain[0] : first;
 }
 
 function photoUrl(card) {
@@ -530,12 +534,15 @@ function formToCard(form, card) {
 		&& before.prefix == form.prefix && before.suffix == form.suffix;
 	let n = card && prop(card, 'N');
 	let parts = n ? splitStructured(n.value) : [];
+	// a part the form left as it was keeps its own escaping: the additional names are a list,
+	// whose commas aren't escaped (RFC 6350 6.2.2)
+	let stored = parts.slice(), raw = n ? splitUnescaped(n.value, ';') : [];
 	while (parts.length < 5) parts.push('');
 	if (namesSame && n) {
 		lines.push(n.raw);
 	} else if (n || ver == '3.0' || ! namesSame && [form.given, form.family, form.prefix, form.suffix].some(x => x.trim())) {
 		parts[0] = form.family; parts[1] = form.given; parts[3] = form.prefix; parts[4] = form.suffix;
-		lines.push(line(n ? n.group : '', 'N', n ? n.params : [], parts.map(escapeText).join(';')));
+		lines.push(line(n ? n.group : '', 'N', n ? n.params : [], parts.map((x, i) => x == stored[i] ? raw[i] : escapeText(x)).join(';')));
 	}
 	rest('N');
 	let fn = card && prop(card, 'FN');
@@ -545,7 +552,7 @@ function formToCard(form, card) {
 		// the whole name, with the parts of it the form doesn't show: Dr. John Q. Smith Jr.
 		let name = [parts[3], form.given, parts[2], form.family, parts[4]].filter(x => x && x.trim()).join(' ') || form.org
 			|| (form.emails[0] || {}).value || (form.tels[0] || {}).value || '';
-		lines.push(line(fn ? fn.group : '', 'FN', [], escapeText(name)));
+		lines.push(line(fn ? fn.group : '', 'FN', fn ? fn.params : [], escapeText(name)));
 	}
 	rest('FN');
 	// A changed value keeps its group, which a label another app gave it hangs on, and its
@@ -561,10 +568,13 @@ function formToCard(form, card) {
 	single('ORG', form.org, before && before.org, v => [v].concat(units).map(escapeText).join(';'));
 	single('TITLE', form.title, before && before.title, v => escapeText(v));
 	// a birthday picked as a date is one now, whatever kind of value it was before
-	single('BDAY', form.bday, before && before.bday, v => ver == '4.0' ? v.replace(/-/g, '') : v, x => x.key != 'VALUE');
+	single('BDAY', form.bday, form.bdayRemoved ? null : before && before.bday, v => ver == '4.0' ? v.replace(/-/g, '') : v, x => x.key != 'VALUE');
 	single('NOTE', form.note, before && before.note, v => escapeText(v));
-	// several nicknames are one list, split on the commas between them (RFC 6350 6.2.3)
-	single('NICKNAME', form.nick, before && before.nick, v => v.split(',').map(x => x.trim()).filter(x => x).map(escapeText).join(','));
+	// several nicknames are one list, split on the commas between them (RFC 6350 6.2.3); one with a
+	// comma of its own that is still there stays whole
+	let whole = card && prop(card, 'NICKNAME') ? listValues(prop(card, 'NICKNAME')).filter(x => x.includes(',')) : [];
+	single('NICKNAME', form.nick, before && before.nick, v => whole.reduce((t, x, i) => t.split(x).join('\u0000' + i + '\u0000'), v)
+		.split(',').map(x => x.replace(/\u0000(\d+)\u0000/g, (m, i) => whole[i]).trim()).filter(x => x).map(escapeText).join(','));
 
 	let clean = s => s.replace(/[\r\n]+/g, ' ').trim();
 	form.tels.filter(t => clean(t.value)).forEach(t => {
@@ -761,9 +771,13 @@ async function reload(book, file, pane) {
 	}
 	let token = ++loadToken;
 	let loaded = null;
+	relisting++;
 	try {
 		loaded = await loadCards(book);
-	} catch (e) {}
+	} catch (e) {
+	} finally {
+		relisting--;
+	}
 	if (token != loadToken)
 		return;
 	loading = false;
@@ -853,8 +867,8 @@ async function selectContact(file) {
 async function saveContact(form, entry, picking) {
 	let book = currentBook;
 	let pane = paneVersion;
-	// a photo still being read is in what is saved
-	await picking;
+	// a photo still being read is in what is saved, and one that couldn't be is said to be left out
+	let saved = await picking === false ? "Saved, without the new picture: it couldn't be read" : 'Saved';
 	let vcard = formToCard(form, entry ? entry.card : null);
 	let file = entry ? entry.file : fileFor(parseCards(vcard)[0]);
 	let answer;
@@ -872,12 +886,12 @@ async function saveContact(form, entry, picking) {
 		return;
 	}
 	if (currentBook != book) {
-		status('Saved');
+		status(saved);
 		return;
 	}
 	// the book is being read again, maybe from before this was saved: read once more after it
-	if (loading) {
-		status('Saved');
+	if (loading || relisting) {
+		status(saved);
 		await reload(book, file, pane);
 		return;
 	}
@@ -889,7 +903,7 @@ async function saveContact(form, entry, picking) {
 	}
 	renderBooks();
 	renderContacts();
-	status('Saved');
+	status(saved);
 }
 
 async function deleteContact(entry) {
@@ -909,11 +923,10 @@ async function deleteContact(entry) {
 	}
 	if (currentBook != book)
 		return;
-	if (loading) {
+	if (loading || relisting)
 		await reload(book, null, pane);
-		return;
-	}
-	cards = cards.filter(c => c.file != entry.file);
+	else
+		cards = cards.filter(c => c.file != entry.file);
 	if (paneVersion == pane) {
 		selectedFile = null;
 		renderDetail();
@@ -939,7 +952,22 @@ async function restoreContact(book, entry, pane) {
 		status('Could not restore the contact');
 		return;
 	}
-	await reload(book, entry.file, pane);
+	// back in the list as it was, rather than the book read again, which empties the list, drops
+	// the label it is filtered by and scrolls it to the top
+	if (currentBook == book && ! loading && ! relisting && ! cards.some(c => c.file == entry.file)) {
+		cards.push(entry);
+		if (paneVersion == pane) {
+			selectedFile = entry.file;
+			renderDetail();
+		}
+		renderBooks();
+		renderContacts();
+	} else
+		await reload(book, entry.file, pane);
+	// the Undo button had the focus, and is gone: the contact's row has it, where it is on screen
+	let row = document.querySelector('#contacts .list-row[aria-current="true"]');
+	if (selectedFile == entry.file && document.hasFocus() && document.activeElement == document.body && row && row.offsetParent)
+		row.focus();
 	status('Restored ' + displayName(entry.card));
 }
 
@@ -995,7 +1023,7 @@ async function moveContact(entry, target) {
 		return;
 	}
 	status('Moved to ' + (book ? book.name : target) + (placed.how == 'beside' ? ', beside a different version of it there' : ''));
-	if (currentBook == from && loading) {
+	if (currentBook == from && (loading || relisting)) {
 		await reload(from, null, pane);
 	} else if (currentBook == from) {
 		cards = cards.filter(c => c.file != entry.file);
@@ -1006,8 +1034,9 @@ async function moveContact(entry, target) {
 		renderBooks();
 		renderContacts();
 	} else if (currentBook == target) {
-		// opened while the contact was on its way, so it may have been read without it
-		openBook(target);
+		// opened while the contact was on its way, so it may have been read without it: the list
+		// read again, leaving a form open in the meantime as it is
+		reload(target, null, null);
 	}
 }
 
@@ -1060,7 +1089,7 @@ async function importCards(textContent, book, count) {
 		try {
 			let placed = await addCard(book, card);
 			count[placed.how]++;
-			if (currentBook == book && loading)
+			if (currentBook == book && (loading || relisting))
 				count.missed = true;
 			else if (currentBook == book && placed.how != 'there')
 				cards = cards.filter(c => c.file != placed.file).concat([{file: placed.file, card: placed.card, text: placed.text}]);
@@ -1077,8 +1106,8 @@ function finishImport(book, count) {
 	}
 	if (currentBook == book) {
 		// read again while the import went on: once more, now that it is in
-		if (loading || count.missed) {
-			openBook(book);
+		if (loading || relisting || count.missed) {
+			reload(book, null, null);
 		} else {
 			renderBooks();
 			renderContacts();
@@ -1287,8 +1316,11 @@ function entryMatches(entry, query) {
 // the ids apps keep; a letter with or without its accent; a number with or without its spaces.
 const UNSEARCHED = ['VERSION', 'UID', 'REV', 'PRODID', 'KIND', 'PHOTO', 'LOGO', 'SOUND', 'KEY'];
 
+// letters typed without their accents, strokes or ligatures still find them: Lodz finds Łódź,
+// strasse Straße, and full-width letters their plain ones
 function searchable(s) {
-	return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+	return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+		.replace(/[łøđħŧıßæœ]/g, c => ({ł: 'l', ø: 'o', đ: 'd', ħ: 'h', ŧ: 't', ı: 'i', ß: 'ss', æ: 'ae', œ: 'oe'})[c]);
 }
 
 function matches(card, query) {
@@ -1296,7 +1328,9 @@ function matches(card, query) {
 	let digits = query.replace(/\D/g, '');
 	if (digits.length >= 3 && /^[\d\s()+.\/-]+$/.test(query) && props(card, 'TEL').some(p => p.value.replace(/\D/g, '').includes(digits)))
 		return true;
-	let haystack = searchable([displayName(card)].concat(card.props.filter(p => ! UNSEARCHED.includes(p.name)).map(p => unescapeText(p.value))).join(' '));
+	// not another app's own X- properties, ids and labels, other than a name's spoken form
+	let haystack = searchable([displayName(card)].concat(card.props.filter(p => ! UNSEARCHED.includes(p.name)
+		&& (! p.name.startsWith('X-') || p.name.startsWith('X-PHONETIC'))).map(p => unescapeText(p.value))).join(' '));
 	return searchable(query).split(/[\s,]+/).every(q => haystack.includes(q));
 }
 
@@ -1475,7 +1509,7 @@ function renderDetail() {
 // Call, Email and the website, as under a name in a phone's own contacts: each opens the first
 // of its kind, and one the contact has none of is there, unavailable, so they don't move about.
 function quickActions(form, entry) {
-	let tel = form.tels.find(t => t.value.trim());
+	let tel = form.tels.find(t => /\d/.test(dialString(t.value)));
 	let mail = form.emails.find(m => m.value.trim());
 	let site = form.urls.find(u => webAddress(u.value));
 	let quick = (iconName, label, available, onclick, title) => {
@@ -1524,7 +1558,7 @@ function fieldRows(form) {
 	]));
 	form.tels.filter(t => t.value.trim()).forEach((t, i) => {
 		let kind = labelOf(t.kind, TEL_TYPES);
-		add(i == 0 ? 'phone' : null, kind, outsideLink('tel', t.value), t.value, 'Copy ' + kind.toLowerCase() + ' number');
+		add(i == 0 ? 'phone' : null, kind, /\d/.test(dialString(t.value)) ? outsideLink('tel', t.value) : el('div', {text: t.value}), t.value, 'Copy ' + kind.toLowerCase() + ' number');
 	});
 	form.emails.filter(m => m.value.trim()).forEach((m, i) => {
 		let kind = labelOf(m.kind, PLACE_TYPES);
@@ -1566,12 +1600,22 @@ function outsideLink(kind, value) {
 }
 
 // A number as a dialler takes it: the digits, +, * and # of a tel: link (RFC 3966), and the pause
-// (,) and wait (;) of Android's and Apple's diallers, which RFC 3966 doesn't have. A trunk prefix
-// written (0) after the country code is left out, as it isn't dialled from abroad (ITU-T E.123); an
-// extension, "ext. 12", "(ext 12)", "x12" or RFC 3966's ";ext=12", follows a pause; and a note
-// after the number, "or 555 0199", is left out.
+// (,) and wait (;) of Android's and Apple's diallers, which RFC 3966 doesn't have, also written p and
+// w (RFC 3601). Digits of any script are dialled as 0-9, and a vanity number's capitals, 1-800-FLOWERS,
+// as the keys they are on (ITU-T E.161), when there are four or more: fewer, "555-0100 H", are a
+// label. A trunk prefix written (0) after the country code is left out, as it isn't dialled from
+// abroad (ITU-T E.123); an extension, "ext. 12", "(extn 12)", "x12" or RFC 3966's ";ext=12",
+// follows a pause; and a note after the number, "or 555 0199", is left out.
 function dialString(value) {
-	return value.replace(/^\s*\(?(\+\d{1,3})\)?[\s./\u2010-\u2015-]*\(0\)/, '$1').replace(/(\d)[\s(,;]*(?:extension|ext\.?|x)[\s.:=]*(?=\d)/gi, '$1,')
+	return value.replace(/\p{Nd}/gu, d => {
+		// Unicode puts every script's digits in runs of ten from 0, some runs end to end
+		let c = d.codePointAt(0), zero = c;
+		while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1)))
+			zero--;
+		return String((c - zero) % 10);
+	}).replace(/^\s*\(?((?:\+|00)\d{1,3})\)?[\s./\u2010-\u2015-]*\(0\)/, '$1').replace(/(\d)[\s(,;.-]*(?:extension|extn?\.?|x)[\s.:=]*(?=\d)/gi, '$1,')
+		.replace(/(\d)\s*([pw])\s*(?=[\d*#])/gi, (m, d, c) => d + (c.toLowerCase() == 'p' ? ',' : ';'))
+		.replace(/(\d[-.]?)((?:[A-Z]+[-.]?)+)(?!\p{L})/gu, (m, d, word) => word.replace(/[^A-Z]/g, '').length < 4 ? m : d + word.replace(/[A-Z]/g, c => '22233344455566677778889999'[c.charCodeAt(0) - 65]))
 		.replace(/^(\D*\d[^\p{L}]*)\p{L}.*/su, '$1').replace(/[^0-9+*#,;]/g, '').replace(/[,;]+$/, '');
 }
 
@@ -1831,6 +1875,8 @@ function renderForm(entry) {
 	let snapshot = () => JSON.stringify(form, (k, v) => k == 'orig' ? undefined : Array.isArray(v)
 		? v.filter(x => typeof x != 'object' || Object.keys(x).some(f => f != 'kind' && f != 'orig' && String(x[f]).trim())) : v);
 	let unedited = snapshot();
+	// a birthday the date box can't show (below), as the form opens: not one cleared in the box
+	let bdayUnshown = form.bdayRaw && ! form.bday;
 	// what else a contact can have, shown once it has it or it is added
 	let extra = new Set(['nick', 'prefix', 'bday', 'url', 'cats', 'note'].filter(k =>
 		k == 'prefix' ? form.prefix || form.suffix : k == 'bday' ? form.bdayRaw : k == 'url' ? form.urls.length : k == 'cats' ? form.cats.length : form[k]));
@@ -1839,7 +1885,7 @@ function renderForm(entry) {
 	let unsaved = el('span', {class: 'unsaved', text: 'Unsaved changes'});
 	unsaved.hidden = true;
 	let changed = () => unsaved.hidden = snapshot() == unedited;
-	editing = {changed: () => ! save.disabled && snapshot() != unedited};
+	editing = {changed: () => ! save.disabled && snapshot() != unedited, cancel: () => cancel()};
 
 	let input = (obj, key, attrs) => {
 		let i = el('input', Object.assign({type: 'text', autocomplete: 'off', oninput: e => { obj[key] = e.target.value; changed(); }}, attrs));
@@ -1881,15 +1927,24 @@ function renderForm(entry) {
 	let body = el('div', {class: 'edit-body'});
 	let labelInput = null, commitLabel = null;
 	// the picture: form.photo is left out until one is picked, or the card's is removed
-	let stored = entry ? photoUrl(entry.card) : null, picking = Promise.resolve();
+	// the last picked is the one kept, however long the one before takes to read
+	let stored = entry ? photoUrl(entry.card) : null, picking = Promise.resolve(), picked = 0;
 	let photoInput = el('input', {type: 'file', accept: 'image/*', hidden: '', onchange: () => {
 		let file = photoInput.files[0];
 		photoInput.value = '';
-		if (file)
-			picking = contactPicture(file).then(setPhoto, () => status("Couldn't read that picture. Try a JPEG or PNG"));
+		if (! file)
+			return;
+		let mine = ++picked;
+		picking = contactPicture(file).then(url => { if (mine == picked) setPhoto(url); }, () => {
+			if (mine != picked)
+				return;
+			status("Couldn't read that picture. Try a JPEG or PNG");
+			return false;
+		});
 	}});
 	// only the picture is drawn again, and its button takes the focus unless a field has it by then
 	let setPhoto = url => {
+		picking = Promise.resolve();
 		form.photo = url == stored ? undefined : url;
 		let field = body.querySelector('.photo-field'), active = document.activeElement;
 		let elsewhere = active && active != document.body && ! field.contains(active);
@@ -1904,7 +1959,7 @@ function renderForm(entry) {
 			shown ? el('img', {class: 'avatar big', src: shown, alt: ''}) : el('div', {class: 'avatar big no-photo', 'aria-hidden': 'true'}, [icon('camera')]),
 			el('div', {class: 'photo-actions'}, [
 				button(shown ? 'Change photo' : 'Add photo', 'camera', {class: 'link', onclick: () => photoInput.click()}),
-				shown ? button('Remove photo', 'trash', {class: 'link', onclick: () => setPhoto(null)}) : null
+				shown ? button('Remove photo', 'trash', {class: 'link', onclick: () => { picked++; setPhoto(null); }}) : null
 			])
 		]);
 	};
@@ -1943,7 +1998,12 @@ function renderForm(entry) {
 				el('div', {class: 'pair'}, [field('Region', input(a, 'region')), field('Country', input(a, 'country'))])])),
 			[addButton('Add address', addTo(form.adrs, () => ({kind: 'home', street: '', city: '', region: '', code: '', country: ''}), 'adr'))])));
 
-		if (extra.has('bday'))
+		// one the date box can't show, as without a year, is shown as it is, to keep or remove
+		if (extra.has('bday') && bdayUnshown && ! form.bdayRemoved)
+			body.appendChild(el('div', {class: 'with-remove', 'data-group': 'bday'}, [
+				field('Birthday', el('input', {type: 'text', readonly: '', value: birthdayText(form), name: 'bday'}), 'short'),
+				iconButton('close', 'Remove birthday', () => { form.bdayRemoved = true; draw(); changed(); }, 'remove')]));
+		else if (extra.has('bday'))
 			body.appendChild(field('Birthday', input(form, 'bday', {type: 'date', name: 'bday'}), 'short'));
 		if (extra.has('url'))
 			form.urls.forEach(u => body.appendChild(el('div', {class: 'with-remove', 'data-group': 'url'}, [
@@ -2082,6 +2142,8 @@ window.addEventListener('resize', () => {
 	fitIndex();
 	if (menu != null && menu.sheet != phoneWidth())
 		closeMenu(false);
+	// a turn to or from a phone's width changes what Back closes
+	armBack();
 });
 
 let statusTimer = null, statusDelay = 0;
@@ -2112,6 +2174,43 @@ function hideStatusLater() {
 ['mouseleave', 'focusout'].forEach(type => document.getElementById('status').addEventListener(type, () => {
 	if (document.querySelector('#status button')) hideStatusLater();
 }));
+
+// ------------------------------------------------------------------ Back
+
+// Android's Back, as a browser's, goes back through the page's history, and with no entry of the
+// app's there leaves it. So a menu, or on a phone a contact or its form over the list, puts one
+// there as it opens, and Back closes it, as in the Calendar, rather than leaving the app. One closed
+// some other way takes its entry back, or the next Back would do nothing. Android skips an entry
+// pushed with no tap behind it, as the one put back after a Back for what is still open is, so
+// a second Back in a row can still leave, as in the Calendar.
+function backCloses() {
+	if (menu != null)
+		return () => closeMenu(true);
+	if (! phoneWidth() || ! document.getElementById('app').classList.contains('show-detail'))
+		return null;
+	return editing ? editing.cancel : closeDetail;
+}
+
+let unarming = false;
+
+function armBack() {
+	let ours = history.state && history.state.addressBookBack;
+	if (backCloses() && ! ours)
+		history.pushState({addressBookBack: true}, '');
+	else if (! backCloses() && ours && ! unarming) {
+		unarming = true;
+		history.back();
+	}
+}
+
+new MutationObserver(armBack).observe(document.body, {attributes: true, attributeFilter: ['class'], subtree: true, childList: true});
+window.addEventListener('popstate', () => {
+	let close = ! unarming && backCloses();
+	unarming = false;
+	if (close)
+		close();
+	armBack();
+});
 
 // ------------------------------------------------------------------ start
 
