@@ -489,15 +489,25 @@ module.exports = {
             refresh: function(data) {
                 let now = new Date();
                 let when = that.requestedMonth(data) || {year: now.getFullYear(), month: now.getMonth() + 1};
+                // A save still being written would be read back as missing, so it is waited for, under
+                // the spinner, which keeps the pointer off the calendar: an entry opened meanwhile
+                // would have the load land under its form.
                 that.displaySpinner();
-                that.getPropertiesFile(calendar).thenApply(function(props) {
-                    that.calendarProperties = props;
-                    that.load(calendar, when.year, when.month);
-                }).exceptionally(function(t) {
-                    // A refresh reads; a failure here is not a save that went wrong.
-                    that.removeSpinner();
-                    that.showMessage(true, that.translate('CALENDAR.ERROR.LOAD'));
-                    return null;
+                that.afterWritesSettle(function() {
+                    // the view was left while it waited
+                    if (that.messageListener == null)
+                        return;
+                    // a save that lands takes its spinner down
+                    that.displaySpinner();
+                    that.getPropertiesFile(calendar).thenApply(function(props) {
+                        that.calendarProperties = props;
+                        that.load(calendar, when.year, when.month);
+                    }).exceptionally(function(t) {
+                        // A refresh reads; a failure here is not a save that went wrong.
+                        that.removeSpinner();
+                        that.showMessage(true, that.translate('CALENDAR.ERROR.LOAD'));
+                        return null;
+                    });
                 });
             },
             requestAddCalendar: function(data) { that.addCalendarRequest(calendar, data.newColor, data.newName, data.requestId); },
@@ -1415,8 +1425,8 @@ module.exports = {
     },
     // Runs `next` once nothing is writing: a save still queued for an entry, or an import
     // still uploading, would otherwise put a file back into the folders being cleared - or
-    // fail half way because its folder went from under it. Whatever queued meanwhile is
-    // waited for too.
+    // fail half way because its folder went from under it - or be read back as missing by
+    // a refresh. Whatever queued meanwhile is waited for too.
     afterWritesSettle: function(next) {
         let that = this;
         let pending = Object.values(this.pendingWrites).concat(this.bulkImports);
@@ -2276,7 +2286,7 @@ module.exports = {
         }
         items.forEach(function(item) { that.prepareImportCalendarEvent(item, uploads); });
         // Kept while it runs, so emptying a calendar can wait for it rather than delete a
-        // folder this is still writing into.
+        // folder this is still writing into, and a refresh rather than miss what it writes.
         let upload = this.bulkUpload(uploads);
         this.bulkImports.push(upload);
         let settled = function() {

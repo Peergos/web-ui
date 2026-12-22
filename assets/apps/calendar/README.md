@@ -139,7 +139,7 @@ App to host:
 | `delete` | remove `Id`'s `.ics` from that same placement |
 | `loadAdditional` | fetch a month scrolled into view |
 | `reminders` | the upcoming reminder list, replacing whatever was scheduled |
-| `refresh` | read the whole store again - another client may have written |
+| `refresh` | read the whole store again - another client may have written; the host waits for writes in flight first |
 | `sweep` | walk every stored month of one calendar (`calendarName`) or all of them, for `reason` `search` or `export`; carries a `requestId` |
 | `saveAll` | write every item of one import in a single batched upload, with a progress bar that can cancel it; with a `requestId`, answered once as `savedAll`: `done`, `cancelled` or `failed`, and how many files were already stored and `kept` |
 | `listCalendarIds` | every entry id stored in one calendar - its months, `recurring` and `tasks`, names only - for the import question to count what is already there; answered once as `calendarIds` |

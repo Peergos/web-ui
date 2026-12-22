@@ -452,6 +452,26 @@ public class CalendarEventTest {
                     "window.innerWidth > 700 && document.getElementById('calendar').dataset.view === 'dayGridMonth' && " + shown, 20_000);
             CalendarApp.inFrame(d, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;");
             System.out.println("  ok   an entry the host shows before it has sized the frame is shown again once it has");
+            CalendarApp.waitInFrame(d, "the details closed", "!document.getElementById('event-popover').classList.contains('open')", 10_000);
+            // A refresh pressed while a save is still on its way reads the store once it has landed:
+            // read before, the entry is gone until the refresh after. The save is held 3 s here.
+            d.script("const vm = window.__cal, write = vm.updateCalendarEvent;"
+                    + " vm.updateCalendarEvent = function(c, item) { vm.updateCalendarEvent = write; const f = peergos.shared.util.Futures.incomplete();"
+                    + " setTimeout(() => write.call(vm, c, item).thenApply(r => { f.complete(r); return null; })"
+                    + ".exceptionally(t => { f.completeExceptionally(t); return null; }), 3000); return f; }; return 1;");
+            String refreshed = "Saved just before a refresh";
+            CalendarApp.newEntry(d, "add-menu-event", "event-modal-backdrop");
+            CalendarApp.inFrame(d, CalendarApp.setField("event-title", refreshed)
+                    + CalendarApp.setField("event-start-date", date) + CalendarApp.setField("event-end-date", date) + "return 1;");
+            CalendarApp.save(d, "event-save", "event-modal-backdrop");
+            CalendarApp.inFrame(d, "window.__reloaded = false; new MutationObserver(() => window.__reloaded = true)"
+                    + ".observe(document.getElementById('load-progress'), {attributes: true, attributeFilter: ['data-pending']});"
+                    + " document.getElementById('overflow-refresh-button').click(); return 1;");
+            CalendarApp.waitInFrame(d, "the refresh", "window.__reloaded && document.getElementById('load-progress').dataset.pending === '0'", 60_000);
+            if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return Array.from(document.querySelectorAll('[data-search-event-id]'))"
+                    + ".some(e => e.textContent.indexOf(" + CalendarApp.quote(refreshed) + ") !== -1);")))
+                throw new AssertionError("An entry saved just before a refresh is gone after it");
+            System.out.println("  ok   a refresh waits for a save still on its way");
             System.out.println("PASS");
         } finally {
             if (own != null)
