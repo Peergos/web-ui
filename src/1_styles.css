@@ -228,8 +228,14 @@ select:active{
 
 
 @media (max-width: 1024px) {
+	/* out of sight, but still read out: it names the account button, which then shows only a picture */
 	.mobile-hidden{
-		display: none!important;
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 }
 @media (min-width: 1024px) {
