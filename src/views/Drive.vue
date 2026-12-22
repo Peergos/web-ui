@@ -4509,6 +4509,9 @@ module.exports = {
 
 		// back where they were, as Restore puts them, for the toast's Undo, which says where they went
 		async undoTrash(ids) {
+			// the toasts are above the spinner, so Undo can be pressed while the Drive is still busy: it waits its turn
+			while (this.showSpinner)
+				await new Promise(done => { const stop = this.$watch('showSpinner', on => { if (! on) { stop(); done(); } }); });
 			this.showSpinner = true;
 			try {
 				let paths = await this.restoreTrashed(ids);

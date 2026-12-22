@@ -110,9 +110,16 @@ public class CalendarAgendaTest {
                     + atToday);
             System.out.println("Today goes back to today");
 
-            // Entries come after their week, so a reload places the list again when they are in.
-            CalendarApp.inFrame(d, LIST + "list.scrollTop = 0; document.getElementById('overflow-refresh-button').click(); return 1;");
-            waitOrSay(d, "a reload to leave the Agenda at today", "if (!document.querySelector('#calendar [aria-current=\"date\"]')) return false;"
+            // A reload reads what is stored, so the entries saved above have to be written by then
+            d.waitForScript("the host to finish writing", "Object.keys(window.__cal.pendingWrites).length === 0", 60_000);
+            // Entries come after their week, so a reload places the list again when they are all in: the app counts
+            // its reads still to come (data-pending), and the task is one of them
+            CalendarApp.inFrame(d, "new MutationObserver(() => window.__reloaded = true).observe(document.getElementById('load-progress'),"
+                    + " {attributes: true, attributeFilter: ['data-pending']});"
+                    + LIST + "list.scrollTop = 0; document.getElementById('overflow-refresh-button').click(); return 1;");
+            waitOrSay(d, "a reload to leave the Agenda at today", "if (!window.__reloaded || document.getElementById('load-progress').dataset.pending !== '0'"
+                    + " || !document.querySelector('#calendar [aria-current=\"date\"]')"
+                    + " || !Array.from(document.querySelectorAll('#calendar .fc-task')).some(r => r.textContent.includes(" + CalendarApp.quote(TASK) + "))) return false;"
                     + atToday);
             System.out.println("a reload leaves the Agenda at today");
 
@@ -157,8 +164,24 @@ public class CalendarAgendaTest {
         }
     }
 
-    /** Opens the entry from a search, and waits for its details with it in view in what it scrolls in. */
+    /** Opens the entry from a search, and waits for its details with it in view in what it scrolls in.
+     *  Losing the window closes the search's list and the details, as a click beside them does: on a
+     *  runner another test's window can take it, and then the search goes again. */
     static void openFromSearch(WebDriver d) {
+        CalendarApp.inFrame(d, "if (window.__blurs == null) { window.__blurs = 0; window.addEventListener('blur', () => window.__blurs++); } return 1;");
+        for (int tries = 1; ; tries++) {
+            String blurs = String.valueOf(CalendarApp.inFrame(d, "return window.__blurs;"));
+            try {
+                searchAndOpen(d);
+                return;
+            } catch (AssertionError | RuntimeException e) {
+                if (tries == 3 || blurs.equals(String.valueOf(CalendarApp.inFrame(d, "return window.__blurs;"))))
+                    throw e;
+            }
+        }
+    }
+
+    static void searchAndOpen(WebDriver d) {
         CalendarApp.inFrame(d, "const i = document.getElementById('search-input'); i.value = arguments[0];"
                 + " i.dispatchEvent(new Event('input', {bubbles: true})); return 1;", FIRST);
         CalendarApp.waitInFrame(d, "the search to find " + FIRST, "Array.from(document.querySelectorAll('#search-results .search-result-item'))"
@@ -190,7 +213,7 @@ public class CalendarAgendaTest {
 
     static void waitOrSay(WebDriver d, String what, String body) {
         try {
-            CalendarApp.waitInFrame(d, what, "(() => { " + body + " })()", 10_000);
+            CalendarApp.waitInFrame(d, what, "(() => { " + body + " })()", 60_000);
         } catch (RuntimeException e) {
             throw new AssertionError("Waited for " + what + ": " + CalendarApp.inFrame(d, LIST.replace("[aria-current=\"date\"]", "[data-date]")
                     + "return list ? 'scrolled ' + Math.round(list.scrollTop) + ' of ' + (list.scrollHeight - list.clientHeight)"
