@@ -137,6 +137,9 @@ module.exports = {
             pendingWrites: Object.create(null),
             // the imports still uploading - see saveAllEvents and afterWritesSettle
             bulkImports: [],
+            // each shared calendar's folder as resolveCalendarWritability found it, for the
+            // load that follows - see updateCalendarList
+            writabilityProbes: Object.create(null),
             listenerRetry: null,
             // the start failed (offline, say) and is to be tried again when the connection is back
             startRetry: false,
@@ -429,7 +432,7 @@ module.exports = {
             }else {
                 let that = this;
                 this.sendPing(iframe);
-                window.setTimeout(function() {that.initialiseIFrameCommunication(iframe, callback, retryCount - 1);}, 100);
+                window.setTimeout(function() {that.initialiseIFrameCommunication(iframe, callback, retryCount - 1);}, 20);
             }
         }
     },
@@ -561,7 +564,7 @@ module.exports = {
             } else {
                 that.load(calendar, year, month);
             }
-        }, 100);
+        }, 500);
 	},
     // The same rules wherever a calendar's name is entered. It is only ever shown - its folder
     // is a random id - so any language will do, up to 64 characters: see names.shownName for
@@ -1120,6 +1123,8 @@ module.exports = {
         } else {
             this.readCalendarFile(calendar, this.owner, calendarDirectory).thenApply(function(json) {
                that.removeSpinner();
+               // the answer can take any time: the load after it asks again
+               that.writabilityProbes = Object.create(null);
                that.confirmImportCalendar(json.name,
                    () => {
                         that.showConfirm = false;
@@ -1195,6 +1200,8 @@ module.exports = {
     loadCalendars: function(calendar, year, month, importCalendarEventParams, onReset) {
         let that = this;
         let token = ++this.loadToken;
+        // made for the load that has now happened: a later one asks again
+        this.writabilityProbes = Object.create(null);
         this.lastLoad = {year: year, month: month};
         // asked for by the frame this load replaces
         this.additionalQueue = [];
@@ -1703,8 +1710,10 @@ module.exports = {
         let that = this;
         let filePath = peergos.client.PathUtils.directoryToPath([this.CONFIG_FILENAME]);
         let future = peergos.shared.util.Futures.incomplete();
+        // listed while the file is read: see includeUnlistedCalendars
+        let listing = calendar.dirInternal(null, null);
         calendar.readInternal(filePath).thenApply(data => {
-            that.loadCalendarProperties(calendar, JSON.parse(new TextDecoder().decode(data)), future);
+            that.loadCalendarProperties(calendar, JSON.parse(new TextDecoder().decode(data)), future, listing);
             return null;
         }).exceptionally(function(throwable) {
             if (throwable.detailMessage.startsWith("File not found")) {
@@ -1712,7 +1721,7 @@ module.exports = {
                 let props = new Object();
                 props.calendars = [];
                 props.calendars.push({name: 'My Calendar', directory: 'default', color: '#00a9ff'});
-                that.loadCalendarProperties(calendar, props, future);
+                that.loadCalendarProperties(calendar, props, future, listing);
             } else {
                 // Any other failure - the server out of reach, a block missing - is the read's,
                 // not the list's. Answered with an empty list it would be taken for the list:
@@ -1730,10 +1739,10 @@ module.exports = {
     // in an open tab. Adopting the directories found on disk is what makes a calendar made
     // over CalDAV visible here, without either side having to write the other's file.
     // Discovery first, then writability, then the caller gets its properties.
-    loadCalendarProperties: function(calendar, props, future) {
+    loadCalendarProperties: function(calendar, props, future, listing) {
         let that = this;
         let discovered = peergos.shared.util.Futures.incomplete();
-        this.includeUnlistedCalendars(calendar, props, discovered);
+        this.includeUnlistedCalendars(calendar, props, discovered, listing);
         discovered.thenApply(function(loaded) {
             that.resolveCalendarWritability(loaded, future);
             return null;
@@ -1766,7 +1775,9 @@ module.exports = {
         shared.forEach(function(c) {
             // One count per calendar, whichever way the probe ends.
             let settleOnce = that.onceOnly(settle);
-            that.calendarDirectory(c).thenApply(function(dirOpt) {
+            let probe = that.calendarDirectory(c);
+            that.writabilityProbes[c.owner + "/" + c.directory] = probe;
+            probe.thenApply(function(dirOpt) {
                 c.writable = dirOpt.isPresent() && dirOpt.get().isWritable();
                 settleOnce();
             }).exceptionally(function(t) {
@@ -1778,11 +1789,11 @@ module.exports = {
         });
     },
 
-    includeUnlistedCalendars: function(calendar, props, future) {
+    includeUnlistedCalendars: function(calendar, props, future, listing) {
         let that = this;
         if (props.calendars == null)
             props.calendars = [];
-        calendar.dirInternal(null, null).thenApply(function(filenames) {
+        listing.thenApply(function(filenames) {
             // Ours alone: this lists our own app directory, and somebody else's calendar
             // in a directory of the same name says nothing about it.
             let listed = props.calendars
@@ -2995,7 +3006,10 @@ module.exports = {
                 // and the grant can change after the import, so it is read on every load.
                 let path = currentCalendar.owner + "/.apps/" + that.CALENDAR_DIR_NAME + "/" + that.DATA_DIR_NAME
                     + "/" + currentCalendar.directory;
-                that.context.getByPath(path).thenApply(dirOpt => {
+                // the one made when the list was read, if this load is the one that read it
+                let probe = that.writabilityProbes[currentCalendar.owner + "/" + currentCalendar.directory]
+                    || that.context.getByPath(path);
+                probe.thenApply(dirOpt => {
                     settle(currentCalendar, dirOpt.isPresent(), dirOpt.isPresent() && dirOpt.get().isWritable());
                 }).exceptionally(t => {
                     settle(currentCalendar, true, false);
@@ -3003,9 +3017,14 @@ module.exports = {
                 });
                 return;
             }
+            // ours is kept whatever its listing says, so it is not listed
+            if (currentCalendar.owner == null) {
+                settle(currentCalendar, true, true);
+                return;
+            }
             let directoryPath = peergos.client.PathUtils.directoryToPath(currentCalendar.directory.split('/'));
             calendar.dirInternal(directoryPath, currentCalendar.owner).thenApply(filenames => {
-                settle(currentCalendar, !filenames.isEmpty() || currentCalendar.owner == null, true);
+                settle(currentCalendar, !filenames.isEmpty(), true);
             }).exceptionally(t => {
                 // One of our own, and a listing that failed is no reason to drop it. Without
                 // this the count below never comes in, the future never completes, and the
