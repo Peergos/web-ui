@@ -117,6 +117,10 @@ module.exports = {
             // Bumped for every load, so buckets read for a load the app has
             // already replaced are dropped rather than posted into it.
             loadToken: 0,
+            // Year asks for a dozen months at once: read two at a time, or the month on screen,
+            // read with the load, is drawn behind them
+            additionalQueue: [],
+            additionalReading: 0,
             // What the frame was last sent, so a frame that comes up after it can be given
             // the same thing rather than nothing at all.
             lastLoad: null,
@@ -133,6 +137,9 @@ module.exports = {
             pendingWrites: Object.create(null),
             // the imports still uploading - see saveAllEvents and afterWritesSettle
             bulkImports: [],
+            // each shared calendar's folder as resolveCalendarWritability found it, for the
+            // load that follows - see updateCalendarList
+            writabilityProbes: Object.create(null),
             listenerRetry: null,
             // the start failed (offline, say) and is to be tried again when the connection is back
             startRetry: false,
@@ -425,7 +432,7 @@ module.exports = {
             }else {
                 let that = this;
                 this.sendPing(iframe);
-                window.setTimeout(function() {that.initialiseIFrameCommunication(iframe, callback, retryCount - 1);}, 100);
+                window.setTimeout(function() {that.initialiseIFrameCommunication(iframe, callback, retryCount - 1);}, 20);
             }
         }
     },
@@ -485,15 +492,25 @@ module.exports = {
             refresh: function(data) {
                 let now = new Date();
                 let when = that.requestedMonth(data) || {year: now.getFullYear(), month: now.getMonth() + 1};
+                // A save still being written would be read back as missing, so it is waited for, under
+                // the spinner, which keeps the pointer off the calendar: an entry opened meanwhile
+                // would have the load land under its form.
                 that.displaySpinner();
-                that.getPropertiesFile(calendar).thenApply(function(props) {
-                    that.calendarProperties = props;
-                    that.load(calendar, when.year, when.month);
-                }).exceptionally(function(t) {
-                    // A refresh reads; a failure here is not a save that went wrong.
-                    that.removeSpinner();
-                    that.showMessage(true, that.translate('CALENDAR.ERROR.LOAD'));
-                    return null;
+                that.afterWritesSettle(function() {
+                    // the view was left while it waited
+                    if (that.messageListener == null)
+                        return;
+                    // a save that lands takes its spinner down
+                    that.displaySpinner();
+                    that.getPropertiesFile(calendar).thenApply(function(props) {
+                        that.calendarProperties = props;
+                        that.load(calendar, when.year, when.month);
+                    }).exceptionally(function(t) {
+                        // A refresh reads; a failure here is not a save that went wrong.
+                        that.removeSpinner();
+                        that.showMessage(true, that.translate('CALENDAR.ERROR.LOAD'));
+                        return null;
+                    });
                 });
             },
             requestAddCalendar: function(data) { that.addCalendarRequest(calendar, data.newColor, data.newName, data.requestId); },
@@ -547,7 +564,7 @@ module.exports = {
             } else {
                 that.load(calendar, year, month);
             }
-        }, 100);
+        }, 500);
 	},
     // The same rules wherever a calendar's name is entered. It is only ever shown - its folder
     // is a random id - so any language will do, up to 64 characters: see names.shownName for
@@ -1067,9 +1084,28 @@ module.exports = {
 
     loadAdditional: function(calendar, year, month) {
         let that = this;
-        this.getCalendarEventsForMonth(year, month).thenApply(function(events) {
-            that.postMonthEvents(year, month, events, false);
-        });
+        this.additionalQueue.push({year: year, month: month});
+        let next = function() {
+            while (that.additionalReading < 2 && that.additionalQueue.length > 0) {
+                // the latest asked for first: a year paged to is read before the ones paged past
+                let each = that.additionalQueue.pop();
+                // one read for a load since replaced is dropped, rather than putting back what that
+                // load read again; the load starts the count again
+                let token = that.loadToken;
+                let reading = that.getCalendarEventsForMonth(each.year, each.month);
+                that.additionalReading++;
+                reading.exceptionally(function(t) { return null; }).thenApply(function(events) {
+                    if (token !== that.loadToken)
+                        return null;
+                    that.additionalReading--;
+                    if (events != null)
+                        that.postMonthEvents(each.year, each.month, events, false);
+                    next();
+                    return null;
+                });
+            }
+        };
+        next();
     },
     postMonthEvents: function(year, month, eventsThisMonth, isLoadBucket) {
         this.postMessage({type: 'loadAdditional', currentMonth: eventsThisMonth,
@@ -1087,6 +1123,8 @@ module.exports = {
         } else {
             this.readCalendarFile(calendar, this.owner, calendarDirectory).thenApply(function(json) {
                that.removeSpinner();
+               // the answer can take any time: the load after it asks again
+               that.writabilityProbes = Object.create(null);
                that.confirmImportCalendar(json.name,
                    () => {
                         that.showConfirm = false;
@@ -1162,7 +1200,12 @@ module.exports = {
     loadCalendars: function(calendar, year, month, importCalendarEventParams, onReset) {
         let that = this;
         let token = ++this.loadToken;
+        // made for the load that has now happened: a later one asks again
+        this.writabilityProbes = Object.create(null);
         this.lastLoad = {year: year, month: month};
+        // asked for by the frame this load replaces
+        this.additionalQueue = [];
+        this.additionalReading = 0;
         let months = this.monthsAroundMonth(year, month);
         Vue.nextTick(function() {
             // Posted before the reads start, so no bucket can arrive at the
@@ -1389,8 +1432,8 @@ module.exports = {
     },
     // Runs `next` once nothing is writing: a save still queued for an entry, or an import
     // still uploading, would otherwise put a file back into the folders being cleared - or
-    // fail half way because its folder went from under it. Whatever queued meanwhile is
-    // waited for too.
+    // fail half way because its folder went from under it - or be read back as missing by
+    // a refresh. Whatever queued meanwhile is waited for too.
     afterWritesSettle: function(next) {
         let that = this;
         let pending = Object.values(this.pendingWrites).concat(this.bulkImports);
@@ -1667,8 +1710,10 @@ module.exports = {
         let that = this;
         let filePath = peergos.client.PathUtils.directoryToPath([this.CONFIG_FILENAME]);
         let future = peergos.shared.util.Futures.incomplete();
+        // listed while the file is read: see includeUnlistedCalendars
+        let listing = calendar.dirInternal(null, null);
         calendar.readInternal(filePath).thenApply(data => {
-            that.loadCalendarProperties(calendar, JSON.parse(new TextDecoder().decode(data)), future);
+            that.loadCalendarProperties(calendar, JSON.parse(new TextDecoder().decode(data)), future, listing);
             return null;
         }).exceptionally(function(throwable) {
             if (throwable.detailMessage.startsWith("File not found")) {
@@ -1676,7 +1721,7 @@ module.exports = {
                 let props = new Object();
                 props.calendars = [];
                 props.calendars.push({name: 'My Calendar', directory: 'default', color: '#00a9ff'});
-                that.loadCalendarProperties(calendar, props, future);
+                that.loadCalendarProperties(calendar, props, future, listing);
             } else {
                 // Any other failure - the server out of reach, a block missing - is the read's,
                 // not the list's. Answered with an empty list it would be taken for the list:
@@ -1694,10 +1739,10 @@ module.exports = {
     // in an open tab. Adopting the directories found on disk is what makes a calendar made
     // over CalDAV visible here, without either side having to write the other's file.
     // Discovery first, then writability, then the caller gets its properties.
-    loadCalendarProperties: function(calendar, props, future) {
+    loadCalendarProperties: function(calendar, props, future, listing) {
         let that = this;
         let discovered = peergos.shared.util.Futures.incomplete();
-        this.includeUnlistedCalendars(calendar, props, discovered);
+        this.includeUnlistedCalendars(calendar, props, discovered, listing);
         discovered.thenApply(function(loaded) {
             that.resolveCalendarWritability(loaded, future);
             return null;
@@ -1730,7 +1775,9 @@ module.exports = {
         shared.forEach(function(c) {
             // One count per calendar, whichever way the probe ends.
             let settleOnce = that.onceOnly(settle);
-            that.calendarDirectory(c).thenApply(function(dirOpt) {
+            let probe = that.calendarDirectory(c);
+            that.writabilityProbes[c.owner + "/" + c.directory] = probe;
+            probe.thenApply(function(dirOpt) {
                 c.writable = dirOpt.isPresent() && dirOpt.get().isWritable();
                 settleOnce();
             }).exceptionally(function(t) {
@@ -1742,11 +1789,11 @@ module.exports = {
         });
     },
 
-    includeUnlistedCalendars: function(calendar, props, future) {
+    includeUnlistedCalendars: function(calendar, props, future, listing) {
         let that = this;
         if (props.calendars == null)
             props.calendars = [];
-        calendar.dirInternal(null, null).thenApply(function(filenames) {
+        listing.thenApply(function(filenames) {
             // Ours alone: this lists our own app directory, and somebody else's calendar
             // in a directory of the same name says nothing about it.
             let listed = props.calendars
@@ -2250,7 +2297,7 @@ module.exports = {
         }
         items.forEach(function(item) { that.prepareImportCalendarEvent(item, uploads); });
         // Kept while it runs, so emptying a calendar can wait for it rather than delete a
-        // folder this is still writing into.
+        // folder this is still writing into, and a refresh rather than miss what it writes.
         let upload = this.bulkUpload(uploads);
         this.bulkImports.push(upload);
         let settled = function() {
@@ -2959,7 +3006,10 @@ module.exports = {
                 // and the grant can change after the import, so it is read on every load.
                 let path = currentCalendar.owner + "/.apps/" + that.CALENDAR_DIR_NAME + "/" + that.DATA_DIR_NAME
                     + "/" + currentCalendar.directory;
-                that.context.getByPath(path).thenApply(dirOpt => {
+                // the one made when the list was read, if this load is the one that read it
+                let probe = that.writabilityProbes[currentCalendar.owner + "/" + currentCalendar.directory]
+                    || that.context.getByPath(path);
+                probe.thenApply(dirOpt => {
                     settle(currentCalendar, dirOpt.isPresent(), dirOpt.isPresent() && dirOpt.get().isWritable());
                 }).exceptionally(t => {
                     settle(currentCalendar, true, false);
@@ -2967,9 +3017,14 @@ module.exports = {
                 });
                 return;
             }
+            // ours is kept whatever its listing says, so it is not listed
+            if (currentCalendar.owner == null) {
+                settle(currentCalendar, true, true);
+                return;
+            }
             let directoryPath = peergos.client.PathUtils.directoryToPath(currentCalendar.directory.split('/'));
             calendar.dirInternal(directoryPath, currentCalendar.owner).thenApply(filenames => {
-                settle(currentCalendar, !filenames.isEmpty() || currentCalendar.owner == null, true);
+                settle(currentCalendar, !filenames.isEmpty(), true);
             }).exceptionally(t => {
                 // One of our own, and a listing that failed is no reason to drop it. Without
                 // this the count below never comes in, the future never completes, and the

@@ -92,13 +92,6 @@
   border-radius: 3px;
 }
 
-/* Month and Year paint the week number over the last column, where the day
-   number and events already compete for room. FullCalendar offers no mount
-   hook for it here (weekNumberDidMount never fires in this build) and
-   ignores weekNumbersWithinDays, so it is moved with CSS: the row opens a
-   gutter at its start edge, and the number - absolutely positioned, with an
-   inline offset FullCalendar recomputes for every row - is pinned into it.
-   Week and Day views already place theirs in the top-left corner. */
 /* The week number rides in the corner of the row's first day rather than in
    a column of its own: a gutter has to be opened in the header row too or
    every column sits right of its heading, and it costs 30px that seven
@@ -179,14 +172,16 @@
    The block is the size container, and 37px is what the theme takes above
    and around the title: 4px of padding either end of the block, the 21px
    time line, and 4px either side of the title. A browser without round()
-   keeps the clip at the block's edge. The skeleton sets every box's sizing
-   with !important, so this one's has to say so too. */
+   keeps the clip at the block's edge, and one without container units the
+   theme's one line. The skeleton sets every box's sizing with !important, so
+   this one's has to say so too. */
 #calendar[data-view^="timeGrid"] [data-event-all-day="0"]:not(.pg-short) {
   container-type: size;
 }
 
 #calendar[data-view^="timeGrid"] [data-event-all-day="0"]:not(.pg-short) .pg-event-title {
   box-sizing: content-box !important;
+  max-height: 17px;
   max-height: calc(100cqh - 37px);
   max-height: round(down, 100cqh - 37px, 17px);
   overflow: hidden;
@@ -1699,6 +1694,11 @@ body > #view-menu-wrap {
   display: flex;
 }
 
+/* asked over a form being left, which comes later in the page */
+#confirm-modal-backdrop {
+  z-index: 1001;
+}
+
 .event-modal {
   display: flex;
   flex-direction: column;
@@ -2473,9 +2473,15 @@ body > #view-menu-wrap {
 
 /* FullCalendar sizes the "+N" list to its longest title, which can run it and
    its close button past the right edge. At most as wide as the details, a
-   long title ends in an ellipsis, as it does in the grid. */
+   long title ends in an ellipsis, as it does in the grid. A long list scrolls
+   rather than running past the window's foot (moreLinkClick). */
 .pg-more-list {
   max-width: 340px;
+  max-height: calc(100vh - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  /* its end doesn't scroll the column, which would close it */
+  overscroll-behavior: contain;
 }
 
 /* FullCalendar opens its "+N" list at the link and lets it run past the end

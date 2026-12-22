@@ -73,6 +73,17 @@ public class CalendarEventTest {
                             + CalendarApp.setField("event-end-date", date)
                             + CalendarApp.setField("event-end-time", "11:00")
                             + "return 1;");
+            // leaving a changed form asks first, over the form, and Cancel goes back to it
+            CalendarApp.inFrame(d, CalendarApp.click("event-cancel") + "return 1;");
+            CalendarApp.waitInFrame(d, "the question over the form, where Discard is",
+                    "(() => { let ok = document.getElementById('confirm-ok'), r = ok.getBoundingClientRect();"
+                            + " return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === ok; })()", 10_000);
+            CalendarApp.inFrame(d, CalendarApp.click("confirm-cancel") + "return 1;");
+            CalendarApp.waitInFrame(d, "the form again, as it was",
+                    "!document.getElementById('confirm-modal-backdrop').classList.contains('open')"
+                            + " && document.getElementById('event-modal-backdrop').classList.contains('open')"
+                            + " && document.getElementById('event-title').value === " + CalendarApp.quote(TITLE), 10_000);
+            System.out.println("  ok   leaving a changed form asks first, over the form");
             CalendarApp.save(d, "event-save", "event-modal-backdrop");
 
             String calendar = CalendarApp.directoryOf(d, me.name());
@@ -441,6 +452,42 @@ public class CalendarEventTest {
                     "window.innerWidth > 700 && document.getElementById('calendar').dataset.view === 'dayGridMonth' && " + shown, 20_000);
             CalendarApp.inFrame(d, "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;");
             System.out.println("  ok   an entry the host shows before it has sized the frame is shown again once it has");
+            CalendarApp.waitInFrame(d, "the details closed", "!document.getElementById('event-popover').classList.contains('open')", 10_000);
+            // A refresh pressed while a save is still on its way reads the store once it has landed:
+            // read before, the entry is gone until the refresh after. The save is held 3 s here.
+            d.script("const vm = window.__cal, write = vm.updateCalendarEvent;"
+                    + " vm.updateCalendarEvent = function(c, item) { vm.updateCalendarEvent = write; const f = peergos.shared.util.Futures.incomplete();"
+                    + " setTimeout(() => write.call(vm, c, item).thenApply(r => { f.complete(r); return null; })"
+                    + ".exceptionally(t => { f.completeExceptionally(t); return null; }), 3000); return f; }; return 1;");
+            String refreshed = "Saved just before a refresh";
+            CalendarApp.newEntry(d, "add-menu-event", "event-modal-backdrop");
+            CalendarApp.inFrame(d, CalendarApp.setField("event-title", refreshed)
+                    + CalendarApp.setField("event-start-date", date) + CalendarApp.setField("event-end-date", date) + "return 1;");
+            CalendarApp.save(d, "event-save", "event-modal-backdrop");
+            CalendarApp.inFrame(d, "window.__reloaded = false; new MutationObserver(() => window.__reloaded = true)"
+                    + ".observe(document.getElementById('load-progress'), {attributes: true, attributeFilter: ['data-pending']});"
+                    + " document.getElementById('overflow-refresh-button').click(); return 1;");
+            CalendarApp.waitInFrame(d, "the refresh", "window.__reloaded && document.getElementById('load-progress').dataset.pending === '0'", 60_000);
+            if (! Boolean.TRUE.equals(CalendarApp.inFrame(d, "return Array.from(document.querySelectorAll('[data-search-event-id]'))"
+                    + ".some(e => e.textContent.indexOf(" + CalendarApp.quote(refreshed) + ") !== -1);")))
+                throw new AssertionError("An entry saved just before a refresh is gone after it");
+            System.out.println("  ok   a refresh waits for a save still on its way");
+
+            // A load can land under an open form, as when an import that was cancelled ends: the save
+            // replaces the entry it drew again, rather than leaving that one beside the edited one.
+            CalendarApp.openPopover(d, refreshed);
+            CalendarApp.inFrame(d, CalendarApp.click("popover-edit") + "return 1;");
+            CalendarApp.waitInFrame(d, "the form", "document.getElementById('event-modal-backdrop').classList.contains('open')", 10_000);
+            String edited = "Edited across a load";
+            CalendarApp.inFrame(d, CalendarApp.setField("event-title", edited) + "window.__reloaded = false;"
+                    + " document.getElementById('overflow-refresh-button').click(); return 1;");
+            CalendarApp.waitInFrame(d, "the load under the form", "window.__reloaded && document.getElementById('load-progress').dataset.pending === '0'", 60_000);
+            CalendarApp.save(d, "event-save", "event-modal-backdrop");
+            Object left = CalendarApp.inFrame(d, "let shown = Array.from(document.querySelectorAll('[data-search-event-id]')).map(e => e.textContent);"
+                    + " return [" + CalendarApp.quote(refreshed) + ", " + CalendarApp.quote(edited) + "].map(t => shown.filter(s => s.indexOf(t) !== -1).length).join();");
+            if (! "0,1".equals(left))
+                throw new AssertionError("Saving a form a load landed under should leave the edited entry alone, not (old,edited) " + left);
+            System.out.println("  ok   an entry saved from a form that a load landed under is there once");
             System.out.println("PASS");
         } finally {
             if (own != null)

@@ -294,6 +294,21 @@ public class CalendarLegacyTest {
             if (! CalendarApp.occurrenceDates(d, DOOMED).isEmpty())
                 throw new AssertionError("The deleted occurrence came back after a reload");
             System.out.println("  ok   deleting an occurrence still inside its series file sticks");
+
+            // The first series' changed occurrence has had a file of its own since that series was
+            // saved, and the calendar has been read again since. Deleting it deletes that file.
+            CalendarApp.waitInFrame(d, "the changed occurrence back on the grid",
+                    "Array.from(document.querySelectorAll('[data-search-event-id]'))"
+                            + ".some(el => el.textContent.indexOf(" + CalendarApp.quote(OVERRIDE) + ") !== -1)",
+                    60_000);
+            CalendarApp.openPopover(d, OVERRIDE);
+            CalendarApp.inFrame(d, CalendarApp.click("popover-delete") + "return 1;");
+            CalendarApp.waitInFrame(d, "the delete confirmation",
+                    "document.getElementById('confirm-modal-backdrop').classList.contains('open')", 30_000);
+            CalendarApp.inFrame(d, CalendarApp.click("confirm-ok") + "return 1;");
+            d.waitUntil("the changed occurrence's own file deleted",
+                    () -> ! CalendarApp.list(d, january).contains(overrideFile), 60_000);
+            System.out.println("  ok   deleting an occurrence with a file of its own deletes that file");
             System.out.println("PASS");
         } finally {
             if (own != null)
