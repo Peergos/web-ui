@@ -1528,8 +1528,15 @@ function replaceMasterSeries(master, masterRecur) {
     let durationMs = wallClockMs(master.start, master.end || master.start, master.allDay);
     let payload = buildRecurringEventPayload(master.id, master.title, master.allDay,
         extraPropsOf(master), masterRecur, durationMs);
-    master.remove();
+    removeFromGrid(master);
     addAndPersist(payload);
+}
+
+// By its id: a load that lands under an open form or question draws every entry
+// again, and the one it was opened on is no longer the one on the grid.
+function removeFromGrid(ev) {
+    let drawn = calendar.getEventById(ev.id);
+    if (drawn) drawn.remove();
 }
 
 // Shared by "delete this occurrence" and "edit this occurrence" (the
@@ -1622,7 +1629,7 @@ function moveOccurrence(ev, scope, moved) {
         recur.dtstart = shiftStored(recur.dtstart, ruleMinutes, moved.allDay);
         shiftListedDates(recur, ruleMinutes, minutes, moved.allDay, ev.extendedProps.recur);
         let payload = buildRecurringEventPayload(ev.id, ev.title, moved.allDay, extra, recur, moved.durationMs);
-        ev.remove();
+        removeFromGrid(ev);
         addAndPersist(payload);
         return;
     }
@@ -4251,7 +4258,7 @@ form.addEventListener('submit', function (e) {
         } else {
             data = buildPlainEventPayload(id, titleInput.value, allDay, start, end, extra);
         }
-        if (editingEvent) editingEvent.remove();
+        if (editingEvent) removeFromGrid(editingEvent);
         addAndPersist(data);
     }
 
@@ -5652,11 +5659,11 @@ function removeAndPersist(ev) {
         // us saying we no longer want to follow it.
         hostSend({ type: 'deleteShared', owner: ev.extendedProps.sharedOwner,
             uid: ev.extendedProps.sharedUid, calendarName: ev.extendedProps.calendarId });
-        ev.remove();
+        removeFromGrid(ev);
         return;
     }
     let placement = eventPlacements[ev.id] || placementOf(ev);
-    ev.remove();
+    removeFromGrid(ev);
     if (!migrateOverridesOf(ev.id)) persistDelete(ev.id, placement);
 }
 
