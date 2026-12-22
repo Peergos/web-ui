@@ -73,7 +73,8 @@ public class DriveMenuScrollTest {
                         throw new AssertionError("The " + view + "'s last menu should open on the screen: " + fits);
                     System.out.println("  ok   the " + view + "'s last menu opens on the screen, and the page stays at " + start
                             + " through " + scrolls.size() + " frames");
-                    d.sendKeys(d.find(".drive-menu"), "");
+                    // Escape from the page: WebKit's driver refuses keys for an element it can't tab to
+                    d.script("document.querySelector('.drive-menu').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return 1;");
                     d.waitForScript("the menu closed", "!document.querySelector('.drive-menu')", 10_000);
                 }
                 System.out.println("PASS");
