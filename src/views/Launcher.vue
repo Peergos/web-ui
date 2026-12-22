@@ -675,6 +675,11 @@ module.exports = {
                         that.showErrorMessage("Unable to remove " + username + " from chat");
                         that.reduceRemovingTemplateAppInvitations(chatId, membersToRemove, ++index, future);
                     });
+                }).exceptionally(function(throwable) {
+                    that.spinnerMessage = "";
+                    console.log(throwable);
+                    that.showErrorMessage("Unable to remove " + username + " from chat");
+                    future.complete(false);
                 });
             }
             return future;
@@ -692,18 +697,18 @@ module.exports = {
             } else {
                 let usernames = peergos.client.JsUtil.asList(updatedMembers);
                 this.spinnerMessage = "adding participant(s) to App";
-                this.messenger.getChat(chatId).thenApply(function(controller) {
-                    that.getPublicKeyHashes(updatedMembers).thenApply(pkhList => {
-                        that.messenger.invite(controller, usernames, pkhList).thenApply(updatedController => {
-                            that.spinnerMessage = "";
-                            future.complete(true);
-                        }).exceptionally(err => {
-                            that.spinnerMessage = "";
-                            that.showErrorMessage("Unable to add members to chat");
-                            console.log(err);
-                            future.complete(false);
-                        });
-                    });
+                // composed, so a failure at any step reaches the one handler
+                this.messenger.getChat(chatId).thenCompose(function(controller) {
+                    return that.getPublicKeyHashes(updatedMembers)
+                        .thenCompose(pkhList => that.messenger.invite(controller, usernames, pkhList));
+                }).thenApply(updatedController => {
+                    that.spinnerMessage = "";
+                    future.complete(true);
+                }).exceptionally(err => {
+                    that.spinnerMessage = "";
+                    that.showErrorMessage("Unable to add members to chat");
+                    console.log(err);
+                    future.complete(false);
                 });
             }
             return future;
@@ -722,7 +727,7 @@ module.exports = {
                         });
                         future.complete(peergos.client.JsUtil.asList(pkhs));
                     }
-                });
+                }).exceptionally(t => future.completeExceptionally(t));
             });
             return future;
         },
@@ -766,11 +771,11 @@ module.exports = {
                     that.showErrorMessage('App must have an admin!');
                     inError = true;
                 }
-                if (existingAdmins.filter(v => v == that.context.username).length == -1) {
+                if (existingAdmins.filter(v => v == that.context.username).length == 0) {
                     if (removedAdmins.length > 0 || addedAdmins.length > 0) {
                         that.showErrorMessage('Invalid attempt to change App access control');
+                        inError = true;
                     }
-                    inError = true;
                 }
                 if (inError) {
                     Vue.nextTick(function() {

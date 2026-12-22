@@ -720,7 +720,8 @@ module.exports = {
 			prefix = prefix != null ? encodeURIComponent(prefix) : "%2F";
 			let that = this;
 			this.localPost("/peergos/v0/sync/get-host-paths?prefix=" + prefix).then(function(result, err) {
-				future.complete(result);
+				// an answer with no list in it is no folders, not a picker that throws on it
+				future.complete(result == null ? [] : result);
 			}, function(err) {
 				// no folders, so the picker and its spinner don't wait for ever
 				that.$toast.error(that.errText(err), {});
@@ -1002,7 +1003,7 @@ module.exports = {
 			let that = this;
 			this.showSpinner = true;
 			this.getHostDirTree().thenApply(hostFolders => {
-				// none could be read, as the error already said
+				// nothing to pick from: there are none, or they couldn't be read, which an error has said
 				if (hostFolders.length == 0) {
 					that.showSpinner = false;
 					future.complete(null);

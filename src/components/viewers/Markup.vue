@@ -148,6 +148,9 @@ module.exports = {
                 that.isFileWritable = file.isWritable();
                 that.isArchiveEntry = file.isArchiveEntry === true;
                 that.readInFile(file).thenApply(data => {
+                    // the read failed, and has said so
+                    if (data == null)
+                        return;
                     that.setFullPathForDisplay();
                     that.targetFile = file;
                     let theme = that.$store.getters.currentTheme;
@@ -190,6 +193,11 @@ module.exports = {
                 if (file != null) {
                     that.isArchiveEntry = file.isArchiveEntry === true;
                     that.readInFile(file).thenApply(data => {
+                        // the read failed, and has said so
+                        if (data == null) {
+                            that.showSpinner = false;
+                            return;
+                        }
                         that.setFullPathForDisplay();
                         that.targetFile = file;
                         let func = function(iframe) {
@@ -199,6 +207,9 @@ module.exports = {
                         };
                         that.resetEditor(func);
                     });
+                } else {
+                    // nothing to go to: a page that isn't there, or one that can't be opened
+                    that.showSpinner = false;
                 }
             });
         },
@@ -521,7 +532,7 @@ module.exports = {
                 });
         }).exceptionally(function(throwable) {
             that.showMessage(true, "Unexpected error", throwable.detailMessage);
-            console.log('Error loading file: ' + that.file.getName());
+            console.log('Error loading file: ' + file.getName());
             console.log(throwable.getMessage());
             future.complete(null);
         });

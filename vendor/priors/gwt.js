@@ -1466,7 +1466,7 @@ function getRootKeyEntryFromCacheProm() {
                 } else {
                     decodeRootKey(val, future);
                 }
-            });
+            }).catch(err => future.completeExceptionally(java.lang.Throwable.of(err)));
         } else {
             let val = window.localStorage.getItem('logindata-rootKey');
             if (val == null) {
@@ -1649,7 +1649,7 @@ function directGetEntryDataFromCacheProm(key) {
                 } else {
                     future.complete(convertToByteArray(val));
                 }
-            });
+            }).catch(err => future.completeExceptionally(java.lang.Throwable.of(err)));
         }
     });
     return future;
