@@ -1437,6 +1437,14 @@ module.exports = {
                 return;
             let file = this.selectedFiles[0];
             let that = this;
+            if (file.isWrapper) {
+                // a row still filling in has no pointer yet to ask by
+                file.getFile().thenApply(f => {
+                    if (that.selectedFiles.length == 1 && that.selectedFiles[0] === file)
+                        that.checkOfflinePinned();
+                }).exceptionally(t => console.log("Couldn't check offline state: " + that.errText(t)));
+                return;
+            }
             this.localPost("/peergos/v0/offline/is-pinned", JSON.stringify({root: this.offlineRoot(file)}))
                 .then(res => {
                     if (that.selectedFiles.length == 1 && that.selectedFiles[0] === file)

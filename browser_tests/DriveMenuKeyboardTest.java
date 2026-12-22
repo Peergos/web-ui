@@ -87,6 +87,15 @@ public class DriveMenuKeyboardTest {
                 Page.waitForInDrive(d, RENAMED, 60_000);
                 System.out.println("  ok   Enter on Rename renames the file to " + RENAMED);
 
+                // a row listed and not filled in yet, as every row is for a moment after the folder is read
+                d.script("window.__drive.currentDir.getChildrenFromCaps = () => {}; window.__drive.updateFiles(); return 1;");
+                d.waitForScript("a row still filling in", "window.__drive.files.some(f => f.isWrapper)", 30_000);
+                open(d, RENAMED);
+                expectFocus(d, 0, "Enter on the menu button of a row still filling in");
+                press(d, ESCAPE);
+                d.waitForScript("the menu closed", "!document.querySelector('.drive-menu')", 10_000);
+                System.out.println("  ok   the menu of a row still filling in takes the focus too");
+
                 // the dialog's first read fails: its spinner must come down and say so
                 d.script("const c = window.__drive.context; window.__sharingState = c.getDirectorySharingState;"
                         + " c.getDirectorySharingState = () => peergos.shared.util.Futures.of(null); return 1;");
