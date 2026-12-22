@@ -290,7 +290,14 @@ public class TrashTest {
             // clicked once the toast has slid into place, or the click can land beside the button and close the toast
             d.waitForScript("the toast's Undo in place", "(b => b != null && ! b.closest('.Vue-Toastification__toast')"
                     + ".classList.contains('Vue-Toastification__bounce-enter-active'))(document.querySelector('.toast-action__button'))", 30_000);
+            // pressed while the Drive is still busy, Undo waits for it rather than running beside it
+            awaitSpinnerDown(d);
+            d.script("window.__drive.showSpinner = true; return 1;");
             d.click(d.find(".toast-action__button"));
+            WebDriver.sleep(3000);
+            if (namesIn(d, home).contains(GONE))
+                throw new AssertionError("Undo put " + GONE + " back while the Drive was busy");
+            d.script("window.__drive.showSpinner = false; return 1;");
             d.waitUntil(GONE + " back in " + home, () -> namesIn(d, home).contains(GONE), 60_000);
             awaitSpinnerDown(d);
             d.waitForScript("the toast saying where it went", "[...document.querySelectorAll('[role=alert]')]"
