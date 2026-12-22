@@ -5764,7 +5764,8 @@ function addHostEventsFrom(entries) {
                 if (!ev) return;
                 eventPlacements[ev.id] = placementOf(ev);
                 let separator = ev.id.indexOf(OVERRIDE_ID_SEPARATOR);
-                if (separator === -1) return;
+                // alone in its file, there is nothing beside it that a save would take along
+                if (separator === -1 || parsed.events.length === 1) return;
                 let seriesId = ev.id.slice(0, separator);
                 if (!unmigratedOverrides[seriesId]) unmigratedOverrides[seriesId] = [];
                 unmigratedOverrides[seriesId].push(ev.id);
