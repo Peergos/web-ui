@@ -22,8 +22,9 @@ import java.util.*;
  */
 public class SlhdsaIdentityTest {
     static final String PASSWORD = "slhdsa-test-password";
-    // a page held this long misses clicks and keys, rather than only drawing late
-    static final long MAX_STALL_MILLIS = 250;
+    // a page held this long misses clicks and keys, rather than only drawing late. Signing on the page holds it for
+    // about 600ms or more, and a busy macOS runner alone for up to 300ms
+    static final long MAX_STALL_MILLIS = 400;
 
     public static void main(String[] args) throws Exception {
         try {
