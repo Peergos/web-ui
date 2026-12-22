@@ -1521,7 +1521,10 @@ function encodeRootKey(username, rootKeySerialised) {
 }
 function clearRootKeyCacheFully(func) {
     if (rootKeyCache != null) {
-        clearIDBKV(rootKeyCache).then(res => func(), failed => func(false));
+        clearIDBKV(rootKeyCache).then(res => func(), failed => {
+            console.log(failed);
+            func(false);
+        });
     } else {
         window.localStorage.removeItem('logindata-rootKey');
         func();
