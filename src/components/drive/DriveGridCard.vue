@@ -272,8 +272,9 @@ module.exports = {
 	background-color: var(--pg-surface-2);
 }
 
+/* the whole picture, as a file manager shows it */
 .grid-card .cover {
-	object-fit: cover;
+	object-fit: contain;
 	object-position: center center;
 }
 
@@ -283,11 +284,14 @@ module.exports = {
 @media (hover: hover) {
 	.grid-card .cover {
 		transform: scale(1);
-		transition: transform 0.2s;
+		clip-path: inset(0);
+		transition: transform 0.2s, clip-path 0.2s;
 	}
 
+	/* cut back to the size it had, so it leans in within its band rather than over the name row */
 	.grid-card:hover .cover {
 		transform: scale(1.05);
+		clip-path: inset(calc(50% - 50% / 1.05));
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -295,6 +299,7 @@ module.exports = {
 		.grid-card:hover .cover {
 			transition: none;
 			transform: none;
+			clip-path: none;
 		}
 	}
 }

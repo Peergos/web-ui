@@ -59,6 +59,14 @@ module.exports = {
 </script>
 
 <style>
+/* a phone's toast is the screen's width, which on a 320px one is under the toast's own
+   326px minimum */
+@media only screen and (max-width: 600px) {
+	.Vue-Toastification__container .Vue-Toastification__toast {
+		min-width: 0;
+	}
+}
+
 /* Above the spinner (z-index 10000): a busy page still lets an upload be cancelled from its toast.
    The container lets clicks through, so only the toasts themselves are above it. */
 .toaster .Vue-Toastification__container {

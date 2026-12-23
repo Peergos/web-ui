@@ -321,11 +321,14 @@ module.exports = {
 	height: 20px;
 }
 
+/* as wide as the column the others leave, not as the name: a long name is cut short
+   rather than widening the page */
 .drive-table td.file {
 	display: flex;
 	align-items: center;
 	height: 48px;
-	min-width: 0;
+	width: 0;
+	min-width: 100%;
 	cursor: pointer;
 }
 

@@ -13,7 +13,7 @@
 			aria-label="Toggle themes"
 		/>
 
-		<ul class="nav-list">
+		<ul class="nav-list" @scroll.passive="placeHoveredTooltip">
             <MenuItem :label="translate('APPNAV.LAUNCHER')" icon="launcher" view="Launcher" />
 			<MenuItem :label="translate('APPNAV.DRIVE')" icon="folder" view="Drive" />
             <MenuItem :label="translate('APPNAV.SHAREDWITH')" icon="shared" view="SharedWith" />
@@ -90,6 +90,11 @@ module.exports = {
 		},
 	},
 	methods: {
+		// a row scrolled under a pointer that stays still gets no mouseenter to place its label
+		placeHoveredTooltip(e) {
+			const row = e.target.querySelector(".menu-item:hover");
+			if (row) row.dispatchEvent(new MouseEvent("mouseenter"));
+		},
 		toggleSidebar() {
 			this.$store.commit("TOGGLE_SIDEBAR");
 			// only a desktop's rail is a preference worth keeping: a phone's panel opens
@@ -140,9 +145,8 @@ module.exports = {
 }
 
 /* Ten rows of 64px with the storage under them are taller than a laptop's window once the
-   browser's own bars are off it, and the rail can't scroll without cutting off the labels shown
-   beside it: on a short window the rows give up height instead, down to the menu item's
-   minimum */
+   browser's own bars are off it: on a short window the rows give up height, down to the menu
+   item's minimum, and then scroll between the crest and the storage, which both stay put */
 .app-navigation .nav-list {
 	margin-top: var(--app-margin);
 	margin-bottom: auto;
@@ -183,9 +187,11 @@ module.exports = {
 		display: block;
 	}
 
-	/* open, there are no tooltips beside the rows to cut off, so rows at their minimum scroll */
-	.app-navigation.expanded .nav-list {
+	/* the rail's labels are placed beside it from outside the list, so the list can scroll;
+	   only up and down, or the rows, wider than the rail while it opens, show a sideways bar */
+	.app-navigation .nav-list {
 		overflow-y: auto;
+		overflow-x: hidden;
 	}
 }
 

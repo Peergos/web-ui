@@ -1,8 +1,8 @@
 <template>
 	<transition name="modal" appear>
 		<div class="pg-dialog__mask social-post" @click="close()">
-			<Spinner v-if="showSpinner"></Spinner>
 			<div class="pg-dialog social-post__dialog" role="dialog" aria-modal="true" :aria-label="title" @click.stop>
+				<Spinner v-if="showSpinner"></Spinner>
 				<header class="pg-dialog__head">
 					<h3 class="pg-dialog__title">{{title}}</h3>
 					<DialogClose @close="close()"/>
