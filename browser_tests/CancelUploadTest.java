@@ -61,6 +61,14 @@ public class CancelUploadTest {
                     "(() => { const bar = document.querySelector('.Vue-Toastification__toast .progress__bar span');"
                             + " return bar != null && parseFloat(bar.style.width) >= 10"
                             + "   && !!document.querySelector('.progress__cancel'); })()", 300_000);
+            // more messages than there is room for: the newest show, and the upload getting on keeps its place
+            d.script("for (let i = 1; i <= 3; i++) window.__drive.$toast.info('Message ' + i, {id: 'message' + i, timeout: false}); return 1;");
+            d.waitForScript("the newest messages beside the upload's progress",
+                    "(() => { let up = [...document.querySelectorAll('.Vue-Toastification__toast')].map(t => t.innerText).join();"
+                            + " return !!document.querySelector('.progress__cancel') && up.includes('Message 3') && ! up.includes('Message 1'); })()", 10_000);
+            d.script("for (let i = 1; i <= 3; i++) window.__drive.$toast.dismiss('message' + i); return 1;");
+            d.waitForScript("the messages gone", "! document.body.innerText.includes('Message 3')", 10_000);
+            System.out.println("  ok   the upload's progress stays in sight beside newer messages");
             System.out.println("  progress " + d.script("return document.querySelector('.progress__bar span').style.width"));
             d.script("document.querySelector('.progress__cancel').click(); return 1;");
 
