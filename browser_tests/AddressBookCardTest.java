@@ -497,8 +497,18 @@ public class AddressBookCardTest {
                         + " c.toBlob(b => { const t = new DataTransfer(); t.items.add(new File([b], 'photo.png', {type: 'image/png'}));"
                         + " const i = document.querySelector('#detail input[type=file]'); i.files = t.files; i.dispatchEvent(new Event('change'));"
                         + " if (arguments[1]) document.querySelector('#detail button[type=submit]').click(); }, 'image/png'); return 1;";
+                // how far the picture got, for when it never shows, as in Safari on macOS
+                inFrame(d, "const steps = window.__photo = [], read = contactPicture;"
+                        + " addEventListener('error', e => steps.push('error ' + e.message));"
+                        + " addEventListener('change', e => steps.push('change files=' + (e.target.files || []).length), true);"
+                        + " contactPicture = f => { steps.push('picked ' + f.type + ' ' + f.size); const p = read(f);"
+                        + " p.then(u => steps.push('read ' + u.slice(0, 22)), e => steps.push('failed ' + e)); return p; }; return 1;");
                 inFrame(d, pick, "#c0392b", false);
-                waitInFrame(d, "the picture in the form", "const i = document.querySelector('#detail .photo-field img'); return i && i.src.startsWith('data:image/jpeg') ? true : null");
+                try {
+                    waitInFrame(d, "the picture in the form", "const i = document.querySelector('#detail .photo-field img'); return i && i.src.startsWith('data:image/jpeg') ? true : null");
+                } catch (IllegalStateException e) {
+                    throw new IllegalStateException(e.getMessage() + ", which got as far as: " + inFrame(d, "return window.__photo.join(', ')"), e);
+                }
                 Object unsavedPhoto = inFrame(d, "return ! document.querySelector('#detail .unsaved').hidden && [...document.querySelectorAll('#detail .photo-field button')].map(b => b.textContent.trim()).join('|')");
                 // another, saved before it is read: the save waits for it
                 inFrame(d, pick, "#2350c0", true);
