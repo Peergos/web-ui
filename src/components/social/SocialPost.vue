@@ -346,7 +346,10 @@ module.exports = {
         },
         replyToPost: function(resharingType) {
             let that = this;
+            // the feed keeps paths without their leading slash, but the author's feed only adds a comment
+            // to its post when the parent's path is absolute
             let path = this.currentSocialPostEntry.path;
+            if (! path.startsWith("/")) path = "/" + path;
             let cap = this.currentSocialPostEntry.cap;
             this.generateContentHash().thenApply(function(hash) {
                 let parent = new peergos.shared.display.FileRef(path, cap, hash);
