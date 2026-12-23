@@ -2899,7 +2899,9 @@ module.exports = {
         leaveOutUnreadable(uploadParams) {
             let last = uploadParams.sending;
             uploadParams.sending = null;
-            let isUnreadable = entry => entry.file.slice(0, 1).arrayBuffer().then(() => false, () => true);
+            // by its last byte, as one cut shorter can still be read from the start
+            let isUnreadable = entry => entry.file.slice(Math.max(0, entry.file.size - 1), entry.file.size).arrayBuffer()
+                .then(end => end.byteLength != Math.min(1, entry.file.size), () => true);
             if (last == null || last.finished || transfers.isCancelled(uploadParams.transfer))
                 return Promise.resolve(false);
             return isUnreadable(last).then(gone => {
