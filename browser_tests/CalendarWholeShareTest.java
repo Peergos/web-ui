@@ -158,6 +158,32 @@ public class CalendarWholeShareTest {
             }
             System.out.println("a shared calendar whose folder could not be looked up at first is still there, and writable");
 
+            // --- One not found at all is left out of that start only, whatever is saved in it --
+            // slow to say so, as a server out of reach is, so that two reads of the list overlap
+            Page.gotoDrive(d);
+            d.script("const ctx = " + Page.VUE + ".root().$store.state.context, real = ctx.getByPath, folder = arguments[0];"
+                    + "ctx.getByPath = function(path) { if (! String(path).endsWith(folder)) return real.apply(ctx, arguments);"
+                    + " const none = peergos.shared.util.Futures.incomplete();"
+                    + " setTimeout(() => none.complete(java.util.Optional.empty()), 700); return none; }; return 1;", data + "/" + mainDir);
+            CalendarApp.open(d);
+            if (CalendarApp.hostState(d).contains(taken + "@"))
+                throw new AssertionError("a shared calendar that cannot be found is still listed: " + CalendarApp.hostState(d));
+            if (! Boolean.TRUE.equals(d.script("return window.__cal.calendarExists(arguments[0]);", taken)))
+                throw new AssertionError("the name of a shared calendar that can be back is given to another");
+            CalendarApp.inFrame(d, "requestRefresh(); requestRefresh(); return 1;");
+            Thread.sleep(3000);
+            CalendarApp.awaitHost(d);
+            addCalendar(d, "Made meanwhile", "Mine");
+            d.script("delete " + Page.VUE + ".root().$store.state.context.getByPath; return 1;");
+            Page.gotoDrive(d);
+            CalendarApp.open(d);
+            String after = CalendarApp.hostState(d);
+            if (! after.contains(taken + "@") || ! after.contains("Made meanwhile"))
+                throw new AssertionError("a shared calendar one start could not find is gone for good: " + after);
+            if (after.indexOf(taken + "@") != after.lastIndexOf(taken + "@"))
+                throw new AssertionError("a shared calendar one start could not find is there twice: " + after);
+            System.out.println("one not found at all is back with the next start");
+
             // --- The owner's own file is what the reader wrote to ------------------------------
             CalendarLiveShareTest.signIn(d, url, alice);
             CalendarApp.open(d);
