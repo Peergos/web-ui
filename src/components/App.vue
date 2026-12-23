@@ -194,6 +194,7 @@ const Trash = require("../views/Trash.vue");
 const ServerMessages = require("./ServerMessages.vue");
 
 const routerMixins = require("../mixins/router/index.js");
+const ToastAction = require("./toast/ToastAction.vue");
 const launcherMixin = require("../mixins/launcher/index.js");
 const sandboxAppMixins = require("../mixins/sandbox/index.js");
 const loopback = require("../mixins/loopback/index.js");
@@ -534,10 +535,21 @@ module.exports = {
                 if (version == null)
                     return;
                 if (that.isLocalhost) {
-                    that.$toast.info(that.translate("RELEASE.NEWER.DOWNLOAD").replace("$VERSION", version.toString()), {
-                        timeout: false,
-                        onClick: () => window.open("https://peergos.org/download", "_blank", "noopener")
-                    });
+                    // the flatpak updates itself
+                    that.localPost("/peergos/v0/sync/use-host-dir-chooser")
+                        .catch(() => false)
+                        .then(isFlatpak => {
+                            if (isFlatpak === true)
+                                return;
+                            that.$toast.info({
+                                component: ToastAction,
+                                props: {
+                                    text: that.translate("RELEASE.NEWER.DOWNLOAD").replace("$VERSION", version.toString()),
+                                    label: that.translate("RELEASE.NEWER.OPEN")
+                                },
+                                listeners: {action: () => that.openFileOrDir("Drive", "/peergos/releases/v" + version.toString(), {filename: ""})}
+                            }, {timeout: false, closeOnClick: false});
+                        });
                 } else {
                     that.$toast.info(that.translate("RELEASE.NEWER.ADMIN").replace("$VERSION", version.toString()), {timeout: false});
                 }
