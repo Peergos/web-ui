@@ -101,14 +101,12 @@ public class CancelWhileReadingTest {
         long sections = (SIZE + chunk(blake3) - 1) / chunk(blake3);
         try {
             System.out.println("picking " + name + ", " + (SIZE >> 20) + " MiB, hashed with " + hash);
-            d.script("window.__sections = 0; window.__blake3Sections = 0; window.__lastSectionAt = 0; return 1;");
+            d.script("window.__sections = 0; window.__blake3Sections = 0; window.__lastSectionAt = 0;"
+                    + " window.__atCancel = null; window.__cancelWhen = " + CANCEL_AFTER + "; return 1;");
             d.sendKeys(d.find("#uploadFileInput"), source.toAbsolutePath().toString());
-            d.waitForScript("the file to be part way through reading",
-                    "window.__sections >= " + CANCEL_AFTER + " && !!document.querySelector('.progress__cancel')", 120_000);
-            // the last cancel's message may still be up, as a toast's time stops while the window has no focus
-            Object atCancel = d.script("document.querySelectorAll('.Vue-Toastification__toast').forEach(t => t.dataset.before = '1');"
-                    + "window.__atCancel = window.__sections; window.__cancelAt = Date.now();"
-                    + "document.querySelector('.progress__cancel').click(); return window.__atCancel;");
+            // the page cancels, as the sections are handed over: a slow runner's driver polls past most of the file
+            d.waitForScript("the file to be part way through reading, and cancelled", "window.__atCancel != null", 120_000);
+            Object atCancel = d.script("return window.__atCancel");
             System.out.println("  cancelled after " + atCancel + " of the file's " + sections + " sections had been handed over");
             // with most of the file still to read, a reading that went on would show
             if (((Number) atCancel).longValue() > sections / 2)
@@ -163,6 +161,15 @@ public class CancelWhileReadingTest {
                 + "    if (msg != null && typeof msg === 'object' && 'file' in msg && 'end' in msg) {"
                 + "      window.__sections++; window.__lastSectionAt = Date.now();"
                 + "      if ('chainingValue' in msg) window.__blake3Sections++;"
+                + "      if (window.__cancelWhen && window.__sections >= window.__cancelWhen && document.querySelector('.progress__cancel')) {"
+                + "        window.__cancelWhen = 0;"
+                + "        setTimeout(() => {"
+                // the last cancel's message may still be up, as a toast's time stops while the window has no focus
+                + "          document.querySelectorAll('.Vue-Toastification__toast').forEach(t => t.dataset.before = '1');"
+                + "          window.__atCancel = window.__sections; window.__cancelAt = Date.now();"
+                + "          document.querySelector('.progress__cancel').click();"
+                + "        });"
+                + "      }"
                 + "    }"
                 + "    return post.apply(this, arguments);"
                 + "  };"

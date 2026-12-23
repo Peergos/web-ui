@@ -68,6 +68,7 @@ public class AuthFormsTest {
                     }
                 }
                 enter(d, url, user, password);
+                kept(d, url, user, password);
             } finally {
                 d.script(before == null ? "localStorage.removeItem('theme'); return 1;" : "localStorage.setItem('theme', arguments[0]); return 1;", before);
             }
@@ -262,6 +263,30 @@ public class AuthFormsTest {
         d.waitForScript("sign in by Enter", "/upgrade/i.test(document.body.innerText)", 120_000);
         System.out.println("  ok   sign in: Enter in the username signs in");
         account(d, user);
+    }
+
+    /** A kept sign-in whose account data has gone asks to sign in again once, not at every start, and a sign-in
+     *  that isn't kept forgets a key kept from before, which would otherwise sign in at the next start. */
+    static void kept(WebDriver d, String url, String user, String password) {
+        String key = "(getRootKeyEntryFromCacheProm().thenApply(k => window.__kept = k != null), window.__kept)";
+        String noToasts = "document.querySelectorAll('.Vue-Toastification__close-button').forEach(b => b.click()); return 1;";
+        Page.logout(d);
+        d.script("document.querySelector('input[name=stayLoggedIn]').click(); return 1;");
+        Page.login(d, user, password);
+        d.waitForScript("the sign-in kept", key + " === true", 30_000);
+        d.script("window.__cleared = false; clearAccountCacheFully(() => window.__cleared = true); return 1;");
+        d.waitForScript("the account data gone", "window.__cleared", 30_000);
+        d.navigate(url + "/");
+        d.waitForScript("being asked to sign in again", "[...document.querySelectorAll('.Vue-Toastification__toast')]"
+                + ".some(t => t.textContent.includes('please sign in again'))", 60_000);
+        d.waitForScript("the kept key forgotten", key + " === false", 30_000);
+        System.out.println("  ok   kept, with its account data gone: asked to sign in again, and the key forgotten");
+        d.script(noToasts);
+        d.script("setRootKeyIntoCacheProm(arguments[0], new Uint8Array(40)); return 1;", user);
+        d.waitForScript("a key kept from before", key + " === true", 30_000);
+        Page.login(d, user, password);
+        d.waitForScript("the key kept from before forgotten", key + " === false", 30_000);
+        System.out.println("  ok   a sign-in that isn't kept forgets a key kept from before");
     }
 
     /** The open form's username: select all and copy it, and paste it over its password. */

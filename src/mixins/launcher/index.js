@@ -16,16 +16,23 @@ module.exports = {
                     future.complete(new Map());
                 } else {
                     launcherApp.readInternal(filePath).thenApply(data => {
-                        let obj = JSON.parse(new TextDecoder().decode(data));
-                        let map = new Map(Object.entries(obj));
-                        future.complete(map);
+                        let obj;
+                        try {
+                            obj = JSON.parse(new TextDecoder().decode(data));
+                        } catch (unreadable) {
+                            // nothing in it can be kept, so it is written afresh
+                            obj = {};
+                        }
+                        future.complete(new Map(Object.entries(obj)));
                     }).exceptionally(function(throwable) {//File not found
                         that.showSpinner = false;
                         if (String(throwable.detailMessage).startsWith("File not found")) {
                             future.complete(new Map());
                         } else {
+                            // not "no shortcuts": the caller would write back a map holding
+                            // only its own change, and every other shortcut would be lost
                             console.log('Unable to load file: ' + filename);
-                            future.complete(new Map());
+                            future.completeExceptionally(throwable);
                         }
                     });
                 }

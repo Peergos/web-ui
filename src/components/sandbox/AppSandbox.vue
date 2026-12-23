@@ -523,8 +523,8 @@ module.exports = {
             let that = this;
             that.showSpinner = true;
             that.spinnerMessage = "Creating mailbox folders";
-            peergos.shared.email.EmailClient.load(that.sandboxedApp, that.context.crypto).thenApply(client => {
-                client.connectToBridge(that.context).thenApply(secretLink => {
+            peergos.shared.email.EmailClient.load(that.sandboxedApp, that.context.crypto)
+                .thenCompose(client => client.connectToBridge(that.context)).thenApply(secretLink => {
                     that.showSpinner = false;
                     that.spinnerMessage = "";
                     let secretLinkText = secretLink.toLink();
@@ -532,8 +532,7 @@ module.exports = {
                     that.noteTitle = title;
                     that.noteContents = secretLinkText;
                     that.showNote = true;
-                });
-            });
+                }).exceptionally(t => that.fatalError(t.getMessage ? t.getMessage() : "" + t));
         },
         isMailboxPendingDirectoryCreated: function() {
             let path = peergos.client.PathUtils.directoryToPath([this.mailboxFolderPrefix, 'pending']);
@@ -2043,12 +2042,17 @@ module.exports = {
                 let addedAdmins = that.extractAddedParticipants(existingAdmins, updatedAdmins);
                 let removedAdmins = that.extractRemovedParticipants(existingAdmins, updatedAdmins);
                 var proposedAdminsLength = existingAdmins.length - removedAdmins.length + addedAdmins.length;
+                // refused, and nothing more done: one answer, not a refusal and then the change
                 if (proposedAdminsLength < 1) {
+                    that.spinner(false);
                     that.buildResponse(that.chatResponseHeader, null, that.ACTION_FAILED);
+                    return;
                 }
-                if (existingAdmins.filter(v => v == that.context.username).length == -1) {
+                if (existingAdmins.filter(v => v == that.context.username).length == 0) {
                     if (removedAdmins.length > 0 || addedAdmins.length > 0) {
+                        that.spinner(false);
                         that.buildResponse(that.chatResponseHeader, null, that.ACTION_FAILED);
+                        return;
                     }
                 }
                 that.changeChatTitleIfNecessary(controller, existingChatItem, updatedGroupTitle).thenApply(function(res) {
@@ -2070,6 +2074,10 @@ module.exports = {
                         });
                     });
                 });
+            }).exceptionally(function(throwable) {
+                console.log(throwable);
+                that.spinner(false);
+                that.buildResponse(that.chatResponseHeader, null, that.ACTION_FAILED);
             });
         },
         changeChatTitleIfNecessary: function(controller, existingChatItem, updatedGroupTitle) {

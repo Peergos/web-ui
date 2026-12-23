@@ -715,6 +715,9 @@ module.exports = {
                 if (accumulator.pending.size == 0)
                     future.complete(true);
                 return true;
+            }).exceptionally(function(throwable) {
+                that.showSpinner = false;
+                that.$toast.error(throwable.getMessage(), {timeout: false});
             });
         },
 

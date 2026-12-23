@@ -57,3 +57,11 @@ module.exports = {
 	},
 };
 </script>
+
+<style>
+/* Above the spinner (z-index 10000): a busy page still lets an upload be cancelled from its toast.
+   The container lets clicks through, so only the toasts themselves are above it. */
+.toaster .Vue-Toastification__container {
+	z-index: 10001;
+}
+</style>
