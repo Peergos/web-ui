@@ -1105,6 +1105,7 @@ module.exports = {
                                   ];
 		illegalFilenames.forEach(item => that.disallowedFilenames.set(item, ""));
 		window.addEventListener('resize', this.onResize, {passive: true} );
+		document.addEventListener('keydown', this.onDeleteKey);
         // Straight to init: listing a folder needs no launcher app, and only adding a
         // shortcut does - which asks for it then. Starting up behind it raced the same
         // init at sign in, and on a new account the loser of that race came back with a
@@ -1114,6 +1115,7 @@ module.exports = {
 
 	beforeUnmount() {
 		window.removeEventListener('resize', this.onResize );
+		document.removeEventListener('keydown', this.onDeleteKey);
 		// a question left open, by going to another view, still has to be answered
 		this.confirmHidden();
 		// an open still waiting for the apps would otherwise bring the drive back
@@ -4380,6 +4382,20 @@ module.exports = {
 			this.showPrompt = true;
 		},
 
+		// Delete moves what is picked to the trash, and where there is none asks to delete it, as the selection bar offers
+		onDeleteKey(event) {
+			if (event.key !== 'Delete' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
+				return;
+			if (! this.picking || this.showSpinner || ! (this.isWritable || this.canEditArchive))
+				return;
+			// a key for a field, or for a dialog or viewer over the drive
+			if (event.target.closest('input:not([type=checkbox]), textarea, [contenteditable]') || document.querySelector('[aria-modal=true]'))
+				return;
+			if (this.canTrashHere)
+				this.trashFilesMultiSelect();
+			else
+				this.deleteFilesMultiSelect();
+		},
 		deleteFilesMultiSelect() {
 			var selectedCount = this.selectedFiles.length;
 			if (selectedCount == 0)

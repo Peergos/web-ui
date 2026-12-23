@@ -24,7 +24,7 @@
                         tabindex="0"
                         @click.shift="clickShiftHandler"
                         />
-                        <span class="checkmark"></span>
+                        <span class="checkmark" @click.shift.prevent="shiftClickMark"></span>
                     </label>
                 </td>
                 <td class="glyph">
@@ -171,6 +171,11 @@ module.exports = {
     methods: {
         clickShiftHandler() {
             this.isShiftModifierOn = true;
+        },
+        // Firefox passes no click on from a label to its box while Shift is held
+        shiftClickMark(event) {
+            this.clickShiftHandler();
+            event.target.previousElementSibling.click();
         },
 
 		getThumbnailURL(file) {

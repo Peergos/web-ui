@@ -107,7 +107,7 @@ function load(appName, appPath, allowBrowsing, theme, chatId, username, props, l
     let fileStream = streamSaver.createWriteStream(appNameInSW, "text/html", url => {
             portReinitPending = false;
             if (!reinit) {
-                var path = appPath.length > 0 ? "?path=" + appPath : '';
+                var path = appPath.length > 0 ? "?path=" + encodeURIComponent(appPath) : '';
                 path = path.length > 0 ? path + '&theme=' + theme : '?theme=' + theme;
                 path = chatId.length > 0 ? path + '&chatId=' + chatId : path;
                 path = path + '&username=' + username;

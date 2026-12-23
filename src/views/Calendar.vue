@@ -1776,13 +1776,18 @@ module.exports = {
             // One count per calendar, whichever way the probe ends.
             let settleOnce = that.onceOnly(settle);
             let probe = that.calendarDirectory(c);
-            that.writabilityProbes[c.owner + "/" + c.directory] = probe;
+            let key = c.owner + "/" + c.directory;
+            that.writabilityProbes[key] = probe;
             probe.thenApply(function(dirOpt) {
+                // one that found nothing, or failed, is no answer to keep: the load asks again
+                if (! dirOpt.isPresent())
+                    delete that.writabilityProbes[key];
                 c.writable = dirOpt.isPresent() && dirOpt.get().isWritable();
                 settleOnce();
             }).exceptionally(function(t) {
                 // Unreachable now - a revoked share, say. Read-only is the safe
                 // reading, and the calendar simply shows nothing.
+                delete that.writabilityProbes[key];
                 c.writable = false;
                 settleOnce();
             });
