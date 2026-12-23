@@ -85,7 +85,7 @@ module.exports = {
 		progress(){
 			// clamped: an upload reports the bytes it writes, and what goes up is larger
 			// than the file it came from, so done passes max near the end
-			let measured = Math.min(100, this.done / this.max * 100)
+			let measured = Math.min(100, this.done / this.max * 100 || 0)
 			if (this.total == 0)
 				return measured
 			// A batch's total is the size of its files alone, while what goes up carries
