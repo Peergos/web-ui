@@ -302,6 +302,19 @@ module.exports = {
 	mixins: [routerMixins, sandboxAppMixins, launcherMixin, i18n, localServer, UriDecoder, offlineMixin],
 
 	watch: {
+	    // the browser's own bar takes the page's colour, in either theme
+	    isDark() {
+		const meta = document.querySelector('meta[name="theme-color"]');
+		if (meta != null)
+		    meta.setAttribute("content", getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
+	    },
+	    // the tab, the history and a screen reader name the view, not only the app (WCAG 2.4.2)
+	    currentView(view) {
+		const label = {Launcher: "LAUNCHER", Drive: "DRIVE", SharedWith: "SHAREDWITH", Sync: "SYNC", Mount: "MOUNT",
+			       NewsFeed: "NEWSFEED", Social: "SOCIAL", Calendar: "CAL", AddressBook: "ADDRESSBOOK",
+			       Email: "EMAIL", Trash: "TRASH"}[view];
+		document.title = label == null ? "Peergos" : this.translate("APPNAV." + label) + " - Peergos";
+	    },
 	    offline(isOffline) {
 		clearTimeout(this.offlineProbeTimer);
 		if (! isOffline)
@@ -835,7 +848,7 @@ module.exports = {
 }
 
 .login-register__home:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 4px;
 }
 
@@ -877,7 +890,7 @@ module.exports = {
 }
 
 .desktop-server-bar__gear:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 

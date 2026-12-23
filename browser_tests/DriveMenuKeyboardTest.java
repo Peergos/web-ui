@@ -7,7 +7,8 @@ import java.util.*;
  *  in the menu does not pick that entry. The arrow keys, Home and End move between the entries;
  *  Escape and Tab close the menu and give the focus back to its button. Enter and Space pick an
  *  entry: Rename renames the file, and Share opens its dialog, whose spinner comes down with an
- *  error when the sharing state can't be read.
+ *  error when the sharing state can't be read. Enter on New folder in the Upload menu opens its
+ *  prompt empty and focused, and Enter on a folder's tile opens the folder, once.
  *
  *  Usage: java -cp ../server/Peergos.jar DriveMenuKeyboardTest.java [engine] [url]
  */
@@ -41,7 +42,8 @@ public class DriveMenuKeyboardTest {
                 d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);
                 Page.login(d, me.name(), me.password());
                 Page.gotoDrive(d);
-                Page.openPath(d, Page.currentPath(d) + FOLDER, FOLDER);
+                String home = Page.currentPath(d);
+                Page.openPath(d, home + FOLDER, FOLDER);
                 Page.waitForInDrive(d, NAME, 120_000);
                 if (! Boolean.TRUE.equals(d.script("return window.__drive.isGrid")))
                     d.script("window.__drive.switchView(); return 1;");
@@ -85,6 +87,15 @@ public class DriveMenuKeyboardTest {
                 Page.waitForInDrive(d, RENAMED, 60_000);
                 System.out.println("  ok   Enter on Rename renames the file to " + RENAMED);
 
+                // a row listed and not filled in yet, as every row is for a moment after the folder is read
+                d.script("window.__drive.currentDir.getChildrenFromCaps = () => {}; window.__drive.updateFiles(); return 1;");
+                d.waitForScript("a row still filling in", "window.__drive.files.some(f => f.isWrapper)", 30_000);
+                open(d, RENAMED);
+                expectFocus(d, 0, "Enter on the menu button of a row still filling in");
+                press(d, ESCAPE);
+                d.waitForScript("the menu closed", "!document.querySelector('.drive-menu')", 10_000);
+                System.out.println("  ok   the menu of a row still filling in takes the focus too");
+
                 // the dialog's first read fails: its spinner must come down and say so
                 d.script("const c = window.__drive.context; window.__sharingState = c.getDirectorySharingState;"
                         + " c.getDirectorySharingState = () => peergos.shared.util.Futures.of(null); return 1;");
@@ -97,6 +108,34 @@ public class DriveMenuKeyboardTest {
                         + " && document.querySelector('.Vue-Toastification__toast--error')", 20_000);
                 d.script("window.__drive.context.getDirectorySharingState = window.__sharingState; return 1;");
                 System.out.println("  ok   Space on Share opens its dialog, whose spinner comes down with an error when its read fails");
+                press(d, ESCAPE);
+                d.waitForScript("the share dialog closed", "!document.querySelector('.drive-share')", 10_000);
+
+                // Upload's menu: Tab to New folder, and the Enter that picks it isn't the first key in its prompt
+                d.script("document.querySelector('.app-dropdown.upload button').focus(); return 1;");
+                press(d, ENTER);
+                for (int i = 0; i < 8 && ! "New folder".equals(d.script("return document.activeElement.textContent.trim()")); i++)
+                    press(d, TAB);
+                press(d, ENTER);
+                d.waitForScript("the new folder prompt, empty and focused", "(() => { let i = document.querySelector('#prompt-input');"
+                        + " return !! i && i.value === '' && document.activeElement === i && !document.querySelector('.dropdown__content'); })()", 10_000);
+                press(d, ESCAPE);
+                d.waitForScript("the prompt closed", "!document.querySelector('#prompt-input')", 10_000);
+                System.out.println("  ok   Enter on New folder in Upload's menu opens its prompt, empty and focused");
+
+                // Enter on a folder's tile opens it once: nothing in it is opened as well
+                Page.openPath(d, home, me.name());
+                d.waitUntil("a tile for " + FOLDER, () -> Boolean.TRUE.equals(d.scriptQuiet(
+                        "const card = [...document.querySelectorAll('.grid-card')].find(c => c.querySelector('.card__name').textContent.trim() === arguments[0]);"
+                        + " if (card) card.focus(); return !! card && document.activeElement === card;", FOLDER)), 60_000);
+                press(d, ENTER);
+                d.waitForScript("the folder opened by Enter", "window.__drive.currentDir && window.__drive.currentDir.getName() === '" + FOLDER + "'"
+                        + " && !window.__drive.showSpinner", 30_000);
+                WebDriver.sleep(1500);
+                Object after = d.script("return window.__drive.currentDir.getName() + (document.querySelector('.pg-viewer') ? ' with a viewer open' : '')");
+                if (! FOLDER.equals(after))
+                    throw new AssertionError("One Enter on a folder's tile should open just the folder, not: " + after);
+                System.out.println("  ok   Enter on a folder's tile opens the folder, once");
             }
         } finally {
             if (own != null)

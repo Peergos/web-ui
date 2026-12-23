@@ -13,7 +13,7 @@
 			<p v-if="false">Migration ID: <button class="fa fa-clipboard" style="padding: 6px 12px; background-color:var(--bg);" @click="copyIdToClipboard($event)">&nbsp;{{ translate("MIGRATE.ID.COPY") }}</button> {{ migrationid }}</p>
 			<p v-if="!isHome">Mirror status: {{ mirrorStatus }}</p>
 			<p v-if="isHome">{{ translate("MIGRATE.HOME") }}</p>
-			<FormPassword v-if="!isHome" v-model="password" />
+			<FormPassword v-if="!isHome" v-model="password" :placeholder="translate('LOGIN.PASSWORD')" />
 			<div class="pg-callout app-modal__confirm" v-if="warning" ref="confirm">
 				<p>{{ translate("MIGRATE.ACCOUNT.CONFIRM") }}</p>
 				<div class="app-modal__confirm-actions">

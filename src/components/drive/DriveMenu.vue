@@ -144,12 +144,6 @@ module.exports = {
 	overflow-y: auto;
 }
 
-.drive-menu li:focus-visible {
-	outline: 2px solid var(--green-500);
-	outline-offset: -2px;
-	background-color: var(--pg-surface-2);
-}
-
 .drive-menu.mobile {
 	position: sticky;
 	bottom: 0;

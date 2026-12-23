@@ -86,7 +86,7 @@ input:where(:not([type=checkbox], [type=radio])):focus,
 input:where(:not([type=checkbox], [type=radio])):active,
 input:where(:not([type=checkbox], [type=radio])):focus-visible{
 	outline:none;
-	border: 2px solid var(--green-500)!important;
+	border: 2px solid var(--pg-focus)!important;
 }
 /* TODO: quick reset, we shopuld properly remove other styles */
 input:-webkit-autofill,
@@ -190,10 +190,8 @@ input:where(:not([type=checkbox], [type=radio])):focus-visible{
 	transform: rotate(45deg);
 }
 
-/* Select */
+/* Select. The browser's own arrow is kept: without it a select reads as a text field */
 select{
-	appearance: none;
-
 	color:var(--color);
 	background-color: transparent;
 	border: none;

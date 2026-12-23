@@ -13,8 +13,6 @@
         />
 		<AppDropdown
 			v-if="isLoggedIn"
-			aria-expanded="true"
-			aria-label="settings"
 		>
 			<template #trigger>
 				<div class="drive-user">

@@ -99,8 +99,15 @@ toast.updateDefaults = function(update) {
     toast[type] = (content, options) => toast(content, Object.assign({}, options, {type: type}));
 });
 
+// the newest: one just raised, such as an Undo with its seconds running, would otherwise wait out
+// of sight behind older ones that stay up until closed. The oldest transfer keeps its place among
+// them, as it is the one getting on while later ones wait
 function visible(position) {
-    let shown = state.toasts.filter(t => t.position === position).slice(0, state.options.maxToasts);
+    let all = state.toasts.filter(t => t.position === position);
+    let shown = all.slice(-state.options.maxToasts);
+    let transfer = all.find(t => t.toastClassName === 'progress-toast');
+    if (transfer != null && ! shown.includes(transfer))
+        shown[0] = transfer;
     return state.options.newestOnTop ? shown.reverse() : shown;
 }
 

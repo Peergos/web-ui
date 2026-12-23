@@ -1,7 +1,9 @@
 <template>
 	<article 
         class="grid-card" :class="{selected: selected, 'menu-target': menuOpen}"
+        tabindex="0" @keydown.enter.self="$event.repeat || $emit('click', $event)"
         v-longpress="onLongPress" >
+        <!-- reached by Tab and opened by Enter, as a click opens it -->
 
         <AppButton 
             v-if="! isTouchLayout || selected || selecting"
@@ -17,7 +19,7 @@
 			v-if="! menuStandsDown(file)"
 			class="card__menu"
 			icon="dot-menu"
-			aria-label="menu"
+			:aria-label="translate('DRIVE.MENU.FOR').replace('$NAME', () => filename)"
 			aria-haspopup="menu"
 			:aria-expanded="menuOpen ? 'true' : 'false'"
 			@click.stop="showMenu($event)"
@@ -394,6 +396,11 @@ module.exports = {
 .grid-card:hover .card__menu,
 .grid-card:focus-within .card__menu {
 	opacity: 1;
+}
+
+.grid-card:focus-visible {
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
 }
 
 /* Narrower tiles, so a taller row and a little more room around what sits in it. This is

@@ -124,7 +124,7 @@ module.exports = {
 }
 
 .choice-block input:focus-visible + .choice-block__mark {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 

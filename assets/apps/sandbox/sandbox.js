@@ -98,8 +98,10 @@ function load(appName, appPath, allowBrowsing, theme, chatId, username, props, l
     iframe.style.width = '100%';
     iframe.style.height = window.innerHeight + 'px';
     tileMode = props.tile === true;
-    // the app's frame is the whole page: a margin would hold it in and push its foot out of sight
+    // the app's frame is the whole page: a margin would hold it in and push its foot out of sight,
+    // as would the line an inline frame sits on
     document.body.style.margin = '0';
+    iframe.style.display = 'block';
     document.body.style.overflow = 'hidden';
     var appNameInSW = props.appDevMode != null && props.appDevMode == true ? appName + '@APP_DEV_MODE' : appName;
     appNameInSW = props.allowUnsafeEvalInCSP != null && props.allowUnsafeEvalInCSP == true ? appNameInSW + '@CSP_UNSAFE_EVAL' : appNameInSW;

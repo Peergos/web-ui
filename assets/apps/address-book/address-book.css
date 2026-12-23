@@ -25,7 +25,6 @@
 	--bg: #ffffff;
 	--bg-2: #f6f6f6;
 	--border-color: #e1e1e1;
-	--green-500: #26b99a;
 	--pg-muted: #566571;
 	--pg-surface-2: #f1f4f7;
 	--pg-track: #e6ebef;
@@ -105,7 +104,7 @@ button.primary:not(:disabled):active { background: var(--pg-primary-hover); bord
 button.danger:not(:disabled):active { background: var(--pg-tint-error); }
 /* not by opacity, which Firefox doesn't always paint in a frame from another origin */
 button:disabled { color: var(--pg-disabled); cursor: default; }
-button:focus-visible { outline: 2px solid var(--green-500); outline-offset: 2px; }
+button:focus-visible { outline: 2px solid var(--pg-primary); outline-offset: 2px; }
 button.primary { color: var(--pg-on-primary); background: var(--pg-primary); border-color: var(--pg-primary); }
 /* a filled button only faded still reads as clickable, so an unavailable one gives up the accent */
 button.primary:disabled { color: var(--pg-muted); background: var(--pg-track); border-color: var(--pg-track); }
@@ -126,7 +125,7 @@ input, select, textarea {
 	border-radius: var(--radius-field);
 }
 textarea { resize: vertical; min-height: 96px; }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--green-500); box-shadow: 0 0 0 3px var(--pg-tint-ok); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--pg-primary); box-shadow: 0 0 0 3px var(--pg-tint-ok); }
 /* a field the browser filled in keeps the field's own colour, focused or not, as web-ui's do */
 input:-webkit-autofill { background-clip: padding-box; box-shadow: 0 0 0 30px var(--pg-surface-2) inset; -webkit-text-fill-color: var(--color); }
 input:-webkit-autofill:focus { box-shadow: 0 0 0 30px var(--pg-surface-2) inset, 0 0 0 3px var(--pg-tint-ok); }
@@ -173,7 +172,7 @@ aside, #list { display: flex; flex-direction: column; min-height: 0; border-righ
 	border: none;
 	border-radius: var(--radius-field);
 }
-.list-row:focus-visible { outline: 2px solid var(--green-500); outline-offset: -2px; }
+.list-row:focus-visible { outline: 2px solid var(--pg-primary); outline-offset: -2px; }
 /* the open one, in the selection colour web-ui's lists use */
 .list-row[aria-current="true"], .list-row[aria-current="true"]:hover, .list-row[aria-current="true"]:active { color: var(--pg-on-ok); background: var(--pg-tint-ok); font-weight: 600; }
 #books .list-row { gap: 10px; min-height: 40px; padding: 0 12px; }
@@ -279,7 +278,7 @@ aside, #list { display: flex; flex-direction: column; min-height: 0; border-righ
 @media (hover: hover) {
 	.value-link:hover { text-decoration-color: currentColor; }
 }
-.value-link:focus-visible { outline: 2px solid var(--green-500); outline-offset: 2px; border-radius: 2px; }
+.value-link:focus-visible { outline: 2px solid var(--pg-primary); outline-offset: 2px; border-radius: 2px; }
 /* each value's copy button comes with the pointer or the focus, and is always there on a touch
    screen; hidden by its colour, which Firefox paints in a frame where it may not paint opacity */
 .field-row .copy { flex: none; width: 32px; height: 32px; min-height: 32px; margin-top: -4px; }
@@ -339,7 +338,7 @@ legend { padding: 0 0 6px; font-size: 13px; font-weight: 600; }
 .add { align-self: flex-start; padding: 0 4px; color: var(--pg-muted); border-color: transparent; }
 .add-field .icon:last-child { width: 14px; height: 14px; }
 .chips-box { display: flex; min-height: 40px; padding: 6px 8px; background: var(--pg-surface-2); border: 1px solid var(--pg-track); border-radius: var(--radius-field); cursor: text; }
-.chips-box:focus-within { border-color: var(--green-500); box-shadow: 0 0 0 3px var(--pg-tint-ok); }
+.chips-box:focus-within { border-color: var(--pg-primary); box-shadow: 0 0 0 3px var(--pg-tint-ok); }
 .chips-box .chips { flex: 1; min-width: 0; align-items: center; }
 .chips-box .chip { background: var(--bg); }
 .chip .icon-button { width: 24px; height: 24px; min-height: 24px; margin: -1px -8px -1px 0; border-radius: 50%; }

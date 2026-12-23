@@ -1,14 +1,15 @@
 
 <template>
 	<div class="app-dropdown"
-		@focusout="close()"
-		@keydown.esc="close()"
+		@focusout="$el.contains($event.relatedTarget) || close()"
+		@keydown.esc="closeToButton()"
         tabindex="-1"
 	>
 		<AppButton
 			:type="type"
 			:accent="accent"
-			:area-expanded="isActive"
+			:aria-label="ariaLabel"
+			:aria-expanded="isActive"
 			:icon="icon"
 			@click="toggle()"
 		>
@@ -19,6 +20,7 @@
 				class="dropdown__content pg-menu"
                                 @mousedown.prevent
                                 @click="closeMenu"
+				@keyup.enter.capture="choose"
 			>
 				<slot />
 			</div>
@@ -34,6 +36,8 @@ module.exports = {
         AppButton,
     },
 	props: {
+		// the button's name rather than the box's around it: most of these show only an icon
+		ariaLabel: String,
 		icon: {
 			type: String,
 			default: "",
@@ -52,6 +56,12 @@ module.exports = {
 			isActive: false,
 		};
 	},
+	// the entries are reached with Tab
+	updated() {
+		if (this.isActive)
+			for (const li of this.$el.querySelectorAll('.dropdown__content li:not(.divider)'))
+				li.tabIndex = 0;
+	},
 	methods: {
 		// The trigger opens it, and nothing else does. Focus arriving here must not: a modal
 		// opened from one of these items takes focus, and whatever the browser does with focus
@@ -69,6 +79,22 @@ module.exports = {
 		closeMenu(){
 			this.close();
 			this.$el.blur();
+		},
+		// from the keyboard, back to the button rather than to the page, as the entry goes
+		closeToButton(){
+			this.close();
+			this.$el.querySelector('button').focus();
+		},
+		// Enter takes an entry as a click does, with the focus on the button as for a click: a
+		// dialog the entry opens hands it back there. On the key's release, as the app's other
+		// menus, so the release isn't the first key in that dialog, and ahead of an entry's own
+		// Enter, so it is taken once
+		choose(e){
+			if (e.target.matches('li')) {
+				e.stopPropagation();
+				this.$el.querySelector('button').focus();
+				e.target.click();
+			}
 		},
 
 	},

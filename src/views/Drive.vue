@@ -1,5 +1,5 @@
 <template>
-  <article class="drive-view" :class="{ 'drive-view--selecting': selectionBarShown }">
+  <article class="drive-view" role="main" :class="{ 'drive-view--selecting': selectionBarShown }">
     <input
       type="file"
       id="uploadFileInput"
@@ -1439,6 +1439,14 @@ module.exports = {
                 return;
             let file = this.selectedFiles[0];
             let that = this;
+            if (file.isWrapper) {
+                // a row still filling in has no pointer yet to ask by
+                file.getFile().thenApply(f => {
+                    if (that.selectedFiles.length == 1 && that.selectedFiles[0] === file)
+                        that.checkOfflinePinned();
+                }).exceptionally(t => console.log("Couldn't check offline state: " + that.errText(t)));
+                return;
+            }
             this.localPost("/peergos/v0/offline/is-pinned", JSON.stringify({root: this.offlineRoot(file)}))
                 .then(res => {
                     if (that.selectedFiles.length == 1 && that.selectedFiles[0] === file)
@@ -3962,7 +3970,8 @@ module.exports = {
 		// menu's Select. With nothing being picked, a click opens - unless it closed a file's menu,
 		// which the press it began with does, a bottom sheet on a phone with nothing else to tap.
 		openOrSelect(file, event) {
-			if (this.menuAtPress)
+			// Enter has no press
+			if (this.menuAtPress && ! (event != null && event.type == "keydown"))
 				return;
 			if (this.picking)
 				this.toggleSelection(file, event != null && event.shiftKey);
@@ -3973,7 +3982,8 @@ module.exports = {
 		navigateDrive(file, event) {
 			this.closeMenu();
             // console.log(file, 'navigateDrive' )
-			let touch = this.isTouch(event);
+			// Enter opens at once, as a tap does: a key has no double press
+			let touch = this.isTouch(event) || (event != null && event.type == "keydown");
 			// a quick second tap - which UI Events counts as detail 2, where the browser counts taps -
 			// is one open, not two
 			if (touch && event != null && event.detail > 1)
