@@ -2614,6 +2614,7 @@ module.exports = {
                             { icon: false , timeout:false, id: name, closeButton: false})
                         let uploadDirectoryPath = that.getPath;
                         const uploadParams = {
+                            chunkSize: that.currentDir.chunkSizeForNewChild(),
                             applyReplaceToAll: false,
                             replaceFile: false,
                             directoryPath: uploadDirectoryPath,
@@ -2981,7 +2982,7 @@ module.exports = {
             // once the upload is cancelled the rest of the file is not read for its hash
             let isCancelled = () => transfers.isCancelled(uploadParams.transfer);
             peergos.shared.user.fs.HashTree.buildParallel(x => new peergos.shared.user.fs.BrowserFileReader(new browserio.JSFileReader(file, isCancelled)), (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32),
-            file.size, peergos.shared.user.fs.FileProperties.chunkSizeForNewFiles(), that.context.crypto.hasher, 8).thenCompose(function(hashtree) {
+            file.size, uploadParams.chunkSize, that.context.crypto.hasher, 8).thenCompose(function(hashtree) {
 
                 return java_reader.reset().thenApply(function(resetReader) {
                     let fup = new peergos.shared.user.fs.FileWrapper.FileUploadProperties(file.name, callbacks.supplier(() => resetReader),
