@@ -484,7 +484,7 @@ function appResponse(event, inst) {
             status: 404
         });
     }
-    let filePath = decodeURI(requestedResource.pathname);
+    let filePath = decodeLoosely(requestedResource.pathname);
     if (event.request.mode === 'navigate' && event.request.method == 'GET' && filePath.startsWith('/peergos/') && !filePath.startsWith('/peergos/recommended-apps/')) {
         respHeaders.push(['Content-type', 'text/html']);
         respHeaders.push(['content-security-policy', csp]);
@@ -529,7 +529,7 @@ function appResponse(event, inst) {
     } else {
         let params = new Map();
         requestedResource.searchParams.forEach( (value, key) => {
-            params.set(key, decodeURI(value));
+            params.set(key, decodeLoosely(value));
         });
 
         var ignoreBody = false;
@@ -749,6 +749,14 @@ function returnAppData(inst, method, filePath, uniqueId, ignoreBody) {
             });
         }
     });
+}
+// decodeURI, where a % that is no escape, as in a folder named "100% done", stands for itself rather than failing the request
+function decodeLoosely(text) {
+    try {
+        return decodeURI(text.replace(/%(?![0-9a-f]{2})/gi, '%25'));
+    } catch (e) {
+        return text;
+    }
 }
 // A segment that decodes to hold a slash would read as two, so it is refused, as is a malformed escape.
 function decodeSegments(path) {
