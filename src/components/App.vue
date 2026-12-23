@@ -194,7 +194,7 @@ const Trash = require("../views/Trash.vue");
 const ServerMessages = require("./ServerMessages.vue");
 
 const routerMixins = require("../mixins/router/index.js");
-const ReleaseToast = require("./ReleaseToast.vue");
+const ToastAction = require("./toast/ToastAction.vue");
 const launcherMixin = require("../mixins/launcher/index.js");
 const sandboxAppMixins = require("../mixins/sandbox/index.js");
 const loopback = require("../mixins/loopback/index.js");
@@ -542,9 +542,12 @@ module.exports = {
                             if (isFlatpak === true)
                                 return;
                             that.$toast.info({
-                                component: ReleaseToast,
-                                props: {text: that.translate("RELEASE.NEWER.DOWNLOAD").replace("$VERSION", version.toString())},
-                                listeners: {open: () => that.openFileOrDir("Drive", "/peergos/releases/v" + version.toString(), {filename: ""})}
+                                component: ToastAction,
+                                props: {
+                                    text: that.translate("RELEASE.NEWER.DOWNLOAD").replace("$VERSION", version.toString()),
+                                    label: that.translate("RELEASE.NEWER.OPEN")
+                                },
+                                listeners: {action: () => that.openFileOrDir("Drive", "/peergos/releases/v" + version.toString(), {filename: ""})}
                             }, {timeout: false, closeOnClick: false});
                         });
                 } else {
