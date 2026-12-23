@@ -855,9 +855,11 @@ module.exports = {
                             let future2 = peergos.shared.util.Futures.incomplete();
                             that.loadAllCommentPosts(references.slice(), future2);
                             future2.thenApply(result => {
+                                // each branch's replies, not only the last to finish
+                                accumulator = accumulator.concat(result);
                                 loadCount++;
                                 if (loadCount == refs.length) {
-                                    future.complete(accumulator.concat(result));
+                                    future.complete(accumulator);
                                 }
                             });
                         }
@@ -928,9 +930,11 @@ module.exports = {
                             let future2 = peergos.shared.util.Futures.incomplete();
                             that.loadAllParentPosts([sharedPost], future2);
                             future2.thenApply(result => {
+                                // each branch's parents, not only the last to finish
+                                accumulator = accumulator.concat(result);
                                 loadCount++;
                                 if (loadCount == sharedPosts.length) {
-                                    future.complete(accumulator.concat(result));
+                                    future.complete(accumulator);
                                 }
                             });
                         }
