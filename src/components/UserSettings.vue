@@ -397,6 +397,11 @@ module.exports = {
 		logout() {
 		    let that = this;
 		    clearRootKeyCacheFully(cleared =>  {
+                if (cleared === false) {
+                    // the key is still kept, so the page would sign in with it again. A reload opens the store afresh
+                    that.$toast.error("Couldn't sign out. Please reload the page and try again.", {timeout:false, id: 'logout'});
+                    return;
+                }
                 that.$store.commit("SET_CONTEXT", null);
                 window.location.fragment = "";
                 window.location.reload();

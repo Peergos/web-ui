@@ -46,8 +46,13 @@ public class UploadUnreadableFileTest {
             Page.login(d, me.name(), me.password());
             Page.gotoDrive(d);
 
+            // the drive hears of the files only once one is gone: gone after its hash is read, it fails the whole upload.
+            // Their sizes are read before that, as Chromium has a file already gone as an empty one
+            d.script("document.addEventListener('change', e => { [...e.target.files].forEach(f => f.size);"
+                    + " e.stopImmediatePropagation(); }, {capture: true, once: true});");
             d.sendKeys(d.find("#uploadFileInput"), readable.toAbsolutePath() + "\n" + gone.toAbsolutePath());
             Files.delete(gone);
+            d.script("document.querySelector('#uploadFileInput').dispatchEvent(new Event('change'));");
 
             try {
                 Fixtures.awaitListing(jar, url, me.name(), me.password(), null, 120_000, "readable.bin");

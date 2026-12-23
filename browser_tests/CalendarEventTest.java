@@ -462,7 +462,8 @@ public class CalendarEventTest {
             String refreshed = "Saved just before a refresh";
             CalendarApp.newEntry(d, "add-menu-event", "event-modal-backdrop");
             CalendarApp.inFrame(d, CalendarApp.setField("event-title", refreshed)
-                    + CalendarApp.setField("event-start-date", date) + CalendarApp.setField("event-end-date", date) + "return 1;");
+                    + CalendarApp.setField("event-start-date", date) + CalendarApp.setField("event-start-time", "10:00")
+                    + CalendarApp.setField("event-end-date", date) + CalendarApp.setField("event-end-time", "11:00") + "return 1;");
             CalendarApp.save(d, "event-save", "event-modal-backdrop");
             CalendarApp.inFrame(d, "window.__reloaded = false; new MutationObserver(() => window.__reloaded = true)"
                     + ".observe(document.getElementById('load-progress'), {attributes: true, attributeFilter: ['data-pending']});"

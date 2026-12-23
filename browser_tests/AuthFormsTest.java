@@ -200,6 +200,42 @@ public class AuthFormsTest {
         System.out.println("  ok   " + where + ": a capital typed mid-name is lowered where it was typed, and typing goes on there: " + shown);
     }
 
+    /** On a narrow screen the account button shows only a picture, but is still named after the user, and a sign out
+     *  that can't clear the kept sign-in says so, rather than doing nothing. The user stays signed in. */
+    static void account(WebDriver d, String user) {
+        String button = "document.querySelector('.user-settings .app-dropdown button')";
+        d.setWindowRect(600, 900);
+        d.waitForScript("the narrow page", "innerWidth <= 1024", 15_000);
+        // the text a browser gives a name from: what display: none hides isn't in it
+        Object name = d.script("return " + button + ".innerText.trim()");
+        if (! user.equals(name))
+            throw new AssertionError("The account button should be named " + user + ", not '" + name + "'");
+        Object shown = d.script("return " + button + ".querySelector('.mobile-hidden').getBoundingClientRect().width");
+        if (((Number) shown).doubleValue() > 1)
+            throw new AssertionError("The username should be out of sight on a narrow screen, not " + shown + "px wide");
+        System.out.println("  ok   on a narrow screen the account button is named " + name);
+        // the widest narrow page, an iPad's width in landscape
+        d.setWindowRect(1024, 768);
+        d.waitForScript("the page at 1024px", "innerWidth > 600", 15_000);
+        d.waitForScript("a button to open the navigation on a narrow page and none on a wide one",
+                "(document.querySelector('.mobile-menu--trigger').offsetParent != null)"
+                + " === matchMedia('(max-width: 1024px)').matches", 15_000);
+        System.out.println("  ok   at " + d.script("return innerWidth") + "px wide the navigation can be opened");
+        d.setWindowRect(1280, 900);
+        // what Safari does once it has lost its database, until the page is loaded again
+        d.script("window.__transaction = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction ="
+                + " () => { throw new DOMException('Connection to Indexed Database server lost', 'UnknownError'); };"
+                + button + ".click(); return 1;");
+        d.waitForScript("Log out in the menu", "!!document.querySelector('.user-settings .dropdown__content li:last-child')", 15_000);
+        d.script("document.querySelector('.user-settings .dropdown__content li:last-child').click(); return 1;");
+        d.waitForScript("being told the sign out failed", "[...document.querySelectorAll('.Vue-Toastification__toast')]"
+                + ".some(t => t.textContent.includes(\"Couldn't sign out\"))", 15_000);
+        d.script("IDBDatabase.prototype.transaction = window.__transaction; return 1;");
+        if (! Boolean.TRUE.equals(d.script("return !! " + button)))
+            throw new AssertionError("A sign out that failed should leave the user signed in");
+        System.out.println("  ok   a sign out that can't clear the kept sign-in says so");
+    }
+
     /** Enter in a username field sends its form: mirror and sign up answer that the rest is missing, sign in signs in. */
     static void enter(WebDriver d, String url, String user, String password) {
         d.script("localStorage.setItem('theme', 'light'); return 1;");
@@ -226,6 +262,7 @@ public class AuthFormsTest {
         d.sendKeys(name, user + ENTER);
         d.waitForScript("sign in by Enter", "/upgrade/i.test(document.body.innerText)", 120_000);
         System.out.println("  ok   sign in: Enter in the username signs in");
+        account(d, user);
     }
 
     /** A kept sign-in whose account data has gone asks to sign in again once, not at every start, and a sign-in
