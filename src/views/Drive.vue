@@ -2619,6 +2619,8 @@ module.exports = {
                             directoryPath: uploadDirectoryPath,
                             uploadPaths: [],
                             fileUploadProperties: [],
+                            prepared: [],
+                            replaceAnswers: {},
                             triggerRefresh: false,
                             progress: progress,
                             name: name,
@@ -2708,7 +2710,10 @@ module.exports = {
                     let filename = path.substring(lastSlashIdx + 1);
                     if (uploadParams.applyReplaceToAll) {
                         future.complete(uploadParams.replaceFile);
+                    } else if (path in uploadParams.replaceAnswers) {
+                        future.complete(uploadParams.replaceAnswers[path]);
                     } else {
+                        future.thenApply(answer => uploadParams.replaceAnswers[path] = answer);
                         // cancelling while the question is up answers it, so the upload can stop
                         if (uploadParams.transfer != null) {
                             uploadParams.transfer.onCancel(() => {
@@ -2735,6 +2740,7 @@ module.exports = {
                     return future;
                 }
                 let transfer = uploadParams.transfer;
+                let checked = false;
                 // Anything that stops an upload before it starts ends up here: the folder
                 // moved or deleted by another session since these files were chosen, or the
                 // lookup failing outright. Left alone the progress bar ticks on over an
@@ -2774,7 +2780,14 @@ module.exports = {
                                     that.translate("DRIVE.UPLOAD.COMPLETE"), '', '', '', true);
                             }
                             uploadFuture.complete(true);
-                    }).exceptionally(function (throwable) {
+                    }).exceptionally(function failed(throwable) {
+                        if (! checked) {
+                            checked = true;
+                            that.leaveOutUnreadable(uploadParams).catch(() => false).then(again => again ?
+                                that.bulkUpload(uploadParams).thenApply(res => uploadFuture.complete(res)) :
+                                failed(throwable));
+                            return;
+                        }
                         transfers.finish(transfer);
                         clearInterval(uploadParams.progressInterval);
                         if (transfers.isCancelled(transfer)) {
@@ -2864,18 +2877,49 @@ module.exports = {
                     // (gone, moved or locked since it was picked), is left out and said so, in one
                     // message per upload, rather than stopping the whole upload unseen.
                     console.log(t);
-                    let file = files[index];
-                    uploadParams.progress.total -= 1;
-                    uploadParams.progress.max -= (file.size + (4096 - (file.size % 4096))) * 2;
-                    let skipped = uploadParams.unreadable = (uploadParams.unreadable || []).concat(file.name);
-                    let names = skipped.slice(0, 5).join(", ") + (skipped.length > 5 ? " +" + (skipped.length - 5) : "");
-                    that.$toast.error(that.translate("DRIVE.UPLOAD.UNREADABLE").replace("$NAMES", names),
-                        {timeout: false, id: uploadParams.name + "-unreadable"});
+                    that.leaveOut(files[index], uploadParams);
                     return false;
                 }).thenApply(result => {
                     that.reduceAllUploads(index+1, files, future, uploadParams, previousDirectoryHolder);
                 });
             }
+        },
+        leaveOut(file, uploadParams) {
+            uploadParams.progress.total -= 1;
+            uploadParams.progress.max -= (file.size + (4096 - (file.size % 4096))) * 2;
+            let skipped = uploadParams.unreadable = (uploadParams.unreadable || []).concat(file.name);
+            let names = skipped.slice(0, 5).join(", ") + (skipped.length > 5 ? " +" + (skipped.length - 5) : "");
+            this.$toast.error(this.translate("DRIVE.UPLOAD.UNREADABLE").replace("$NAMES", names),
+                {timeout: false, id: uploadParams.name + "-unreadable"});
+        },
+        /** An upload stops at a file gone since it was read for its hash. That one, and any other gone
+         *  with it, is left out and the rest made ready to go again, where what is there already is
+         *  skipped by its hash. False if a file that can't be read isn't what stopped it.
+         */
+        leaveOutUnreadable(uploadParams) {
+            let last = uploadParams.sending;
+            uploadParams.sending = null;
+            let isUnreadable = entry => entry.file.slice(0, 1).arrayBuffer().then(() => false, () => true);
+            if (last == null || last.finished || transfers.isCancelled(uploadParams.transfer))
+                return Promise.resolve(false);
+            return isUnreadable(last).then(gone => {
+                if (! gone)
+                    return false;
+                let unsent = uploadParams.prepared.filter(entry => ! entry.finished);
+                return unsent.reduce((before, entry) => before.then(() => isUnreadable(entry)).then(gone => {
+                    // the last is known to be, whatever it says now, so no two tries send the same files
+                    if (! gone && entry != last)
+                        return;
+                    entry.folder.splice(entry.folder.indexOf(entry.fup), 1);
+                    uploadParams.prepared.splice(uploadParams.prepared.indexOf(entry), 1);
+                    this.leaveOut(entry.file, uploadParams);
+                }), Promise.resolve()).then(() => {
+                    uploadParams.prepared.forEach(entry =>
+                        Object.assign(entry, {done: 0, finished: false, lastUpdate: false, counted: false}));
+                    Object.assign(uploadParams.progress, {done: 0, current: 0, started: 0});
+                    return true;
+                });
+            });
         },
         getUploadDirectory(previousDirectoryHolder, directoryPath, file) {
             let future = peergos.shared.util.Futures.incomplete();
@@ -2984,12 +3028,15 @@ module.exports = {
             file.size, peergos.shared.user.fs.FileProperties.chunkSizeForNewFiles(), that.context.crypto.hasher, 8).thenCompose(function(hashtree) {
 
                 return java_reader.reset().thenApply(function(resetReader) {
-                    let fup = new peergos.shared.user.fs.FileWrapper.FileUploadProperties(file.name, callbacks.supplier(() => resetReader),
+                    // a file replacing another is read from where the reader stands, which after a first try is its end
+                    let sendReader = callbacks.supplier(() => { uploadParams.sending = updater; reader.reset(); return resetReader; });
+                    let fup = new peergos.shared.user.fs.FileWrapper.FileUploadProperties(file.name, sendReader,
                         (file.size - (file.size % Math.pow(2, 32))) / Math.pow(2, 32), file.size, java.util.Optional.of(fileModifiedDateTime), java.util.Optional.of(hashtree), false,
                         overwriteExisting ? true : false, updateProgressBar);
 
                     let fileUploadList = uploadParams.fileUploadProperties[foundDirectoryIndex];
                     fileUploadList.push(fup);
+                    uploadParams.prepared.push(Object.assign(updater, {file: file, fup: fup, folder: fileUploadList}));
                     future.complete(true);
                 });
             }).exceptionally(function(t){future.completeExceptionally(t)})

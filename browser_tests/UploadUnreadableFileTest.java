@@ -9,6 +9,9 @@ import java.util.*;
  *  with nothing reported: no file was uploaded and the transfer just stood still, which is how a
  *  large folder upload "stopped after analysis without warning".
  *
+ *  Then the same with two gone after they were hashed, which stopped the upload at the first of
+ *  them, with none of the files behind it sent.
+ *
  *  Usage: java -cp ../server/Peergos.jar UploadUnreadableFileTest.java [engine] [url]
  */
 public class UploadUnreadableFileTest {
@@ -59,6 +62,8 @@ public class UploadUnreadableFileTest {
             d.waitForScript("word of the file that could not be read",
                     "[...document.querySelectorAll('.Vue-Toastification__toast--error')].some(t => t.innerText.includes('gone.txt'))", 30_000);
             System.out.println("  ok   the upload says which file it could not read: " + toasts(d));
+
+            goneOnceHashed(d, jar, url, me);
             System.out.println("PASS");
         } catch (IllegalStateException e) {
             throw new AssertionError(e.getMessage());
@@ -66,6 +71,56 @@ public class UploadUnreadableFileTest {
             if (own != null)
                 own.close();
         }
+    }
+
+    private static void goneOnceHashed(WebDriver d, Path jar, String url, Fixtures.Account me) throws Exception {
+        d.script("document.querySelectorAll('.Vue-Toastification__toast--error').forEach(t => t.click());");
+        Path dir = Temp.directory("peergos-unreadable-");
+        Map<String, Integer> sizes = new LinkedHashMap<>();
+        sizes.put("small.txt", 3_000);
+        sizes.put("small-gone.txt", 5_000);
+        sizes.put("middle.bin", 6 * 1024 * 1024);
+        sizes.put("large-gone.bin", 7 * 1024 * 1024);
+        sizes.put("last.bin", 8 * 1024 * 1024);
+        for (String name : sizes.keySet())
+            Files.copy(Fixtures.patternFile(name, sizes.get(name)), dir.resolve(name));
+        // one of them replaces a file already there
+        Path old = Temp.directory("peergos-unreadable-old-").resolve("small.txt");
+        Files.writeString(old, "before");
+        d.sendKeys(d.find("#uploadFileInput"), old.toAbsolutePath().toString());
+        Page.waitForInDrive(d, "small.txt", 60_000);
+        d.waitForScript("the first upload to end", "! document.querySelector('.app-progressbar')", 60_000);
+        // every file is hashed before the first is sent, and there it waits until the two are gone
+        d.script("const vm = window.__drive, send = vm.bulkUpload;"
+                + "vm.bulkUpload = params => { vm.bulkUpload = send; window.__send = () => send(params); return {thenApply: () => {}}; };");
+        d.sendKeys(d.find("#uploadFileInput"), String.join("\n", sizes.keySet().stream()
+                .map(name -> dir.resolve(name).toAbsolutePath().toString()).toArray(String[]::new)));
+        d.waitForScript("the files hashed", "window.__send", 60_000);
+        Files.delete(dir.resolve("small-gone.txt"));
+        Files.delete(dir.resolve("large-gone.bin"));
+        d.script("window.__send();");
+        d.waitForScript("the question whether to replace", "window.__drive.showReplace", 60_000);
+        d.script("window.__drive.replace_consumer_func(false);");
+
+        d.waitForScript("an end to the upload",
+                "window.__drive.showError || (! document.querySelector('.app-progressbar')"
+                + " && [...document.querySelectorAll('.Vue-Toastification__toast--error')].some(t => t.innerText.includes('large-gone.bin')))", 120_000);
+        if (Boolean.TRUE.equals(d.scriptQuiet("return window.__drive.showError")))
+            throw new AssertionError("Files gone once hashed stopped the upload; " + state(d));
+        String said = toasts(d);
+        if (! said.contains("small-gone.txt") || ! said.contains("large-gone.bin"))
+            throw new AssertionError("The upload does not say which files it left out; " + state(d));
+        Fixtures.awaitListing(jar, url, me.name(), me.password(), null, 30_000, "small.txt", "middle.bin", "last.bin");
+        List<String> there = Fixtures.listing(jar, url, me.name(), me.password());
+        if (there.contains("small-gone.txt") || there.contains("large-gone.bin"))
+            throw new AssertionError("A file that was left out is in the drive: " + there);
+        for (String name : List.of("small.txt", "middle.bin", "last.bin")) {
+            Path back = Temp.directory("peergos-unreadable-back-").resolve(name);
+            Fixtures.download(jar, url, me.name(), me.password(), name, back);
+            if (! Downloads.sha256(back).equals(Downloads.sha256(dir.resolve(name))))
+                throw new AssertionError(name + " is not what was uploaded");
+        }
+        System.out.println("  ok   files gone once hashed are left out and the rest is uploaded: " + said);
     }
 
     private static String toasts(WebDriver d) {
