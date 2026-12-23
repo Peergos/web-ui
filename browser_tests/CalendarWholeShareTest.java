@@ -143,6 +143,21 @@ public class CalendarWholeShareTest {
             CalendarApp.inFrame(d, CalendarImportDialogTest.chooseCalendar(taken) + CalendarApp.click("import-confirm") + "return 1;");
             CalendarImportDialogTest.expectSummary(d, "Imported 1 event.");
 
+            // --- A start whose first look at the shared folder goes wrong looks again ----------
+            for (String first : new String[]{"peergos.shared.util.Futures.of(java.util.Optional.empty())",
+                    "peergos.shared.util.Futures.of(1).thenApply(x => { throw new Error('unreachable'); })"}) {
+                Page.gotoDrive(d);
+                d.script("const ctx = " + Page.VUE + ".root().$store.state.context, real = ctx.getByPath, folder = arguments[0]; let looks = 0;"
+                        + "ctx.getByPath = function(path) { if (! String(path).endsWith(folder) || looks++ > 0) return real.apply(ctx, arguments);"
+                        + " return " + first + "; }; return 1;", data + "/" + mainDir);
+                CalendarApp.open(d);
+                String host = CalendarApp.hostState(d);
+                if (! host.contains(taken + "@"))
+                    throw new AssertionError("after a first look that went wrong, the calendar shared writable is not that: " + host);
+                d.script("delete " + Page.VUE + ".root().$store.state.context.getByPath; return 1;");
+            }
+            System.out.println("a shared calendar whose folder could not be looked up at first is still there, and writable");
+
             // --- The owner's own file is what the reader wrote to ------------------------------
             CalendarLiveShareTest.signIn(d, url, alice);
             CalendarApp.open(d);
