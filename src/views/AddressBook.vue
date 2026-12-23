@@ -70,8 +70,8 @@ module.exports = {
 			confirm_body: '',
 			confirm_consumer_func: () => {},
 			confirm_cancel_func: () => {},
-			// when the frame last had a number or an email address opened: see openLink
-			lastOpened: 0,
+			// the number or email address the frame last had opened, and when: see openLink
+			lastOpened: {link: null, at: 0},
 		};
 	},
 	computed: {
@@ -284,10 +284,11 @@ module.exports = {
 		// diallers, its # escaped, an address with nothing after it, and a website, http or https,
 		// once the user has read where it goes, as Calendar's links are. A mail or phone link asks
 		// for a tab of its own where a web page can be the handler, for the reason Calendar's mail
-		// drafts do. A question on screen is the one being answered, and a second tap within two
-		// seconds is not a second call or draft.
+		// drafts do. A question on screen is the one being answered, and a second tap on the same
+		// one within two seconds is not a second call or draft.
 		async openLink(kind, value) {
-			if (typeof value != 'string' || this.showConfirm || Date.now() - this.lastOpened < 2000)
+			if (typeof value != 'string' || this.showConfirm
+					|| (this.lastOpened.link == kind + ':' + value && Date.now() - this.lastOpened.at < 2000))
 				return;
 			if (kind == 'tel' || kind == 'mailto') {
 				let target;
@@ -305,7 +306,7 @@ module.exports = {
 					link.target = '_blank';
 					link.rel = 'noopener noreferrer';
 				}
-				this.lastOpened = Date.now();
+				this.lastOpened = {link: kind + ':' + value, at: Date.now()};
 				link.click();
 			} else if (kind == 'web') {
 				let target;

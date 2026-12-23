@@ -59,9 +59,9 @@ to (see below) - unless the calendar has been touched or the phone turned by
 then. Details the host opened meanwhile, from a link or a reminder, are opened
 again.
 
-After the first time, the calendar opens on the view it was last left on, kept
-in the frame's `localStorage` (`calendar.view`) and so per device: Week and 3
-days stand for each other across the 700px line.
+Once the calendar has been used, it opens on the view it was last left on,
+kept in the frame's `localStorage` (`calendar.view`) and so per device: Week
+and 3 days stand for each other across the 700px line.
 
 On a screen at most 480px tall - a phone on its side, a short window - the bars
 and a grid do not fit at once. The view is then one screen tall, Month at least
@@ -139,7 +139,7 @@ App to host:
 | `delete` | remove `Id`'s `.ics` from that same placement |
 | `loadAdditional` | fetch a month scrolled into view |
 | `reminders` | the upcoming reminder list, replacing whatever was scheduled |
-| `refresh` | read the whole store again - another client may have written |
+| `refresh` | read the whole store again - another client may have written; the host waits for writes in flight first |
 | `sweep` | walk every stored month of one calendar (`calendarName`) or all of them, for `reason` `search` or `export`; carries a `requestId` |
 | `saveAll` | write every item of one import in a single batched upload, with a progress bar that can cancel it; with a `requestId`, answered once as `savedAll`: `done`, `cancelled` or `failed`, and how many files were already stored and `kept` |
 | `listCalendarIds` | every entry id stored in one calendar - its months, `recurring` and `tasks`, names only - for the import question to count what is already there; answered once as `calendarIds` |
@@ -478,9 +478,9 @@ to the host UI's copy.
 Gotchas in this version, each of which the code comments point back here for:
 
 - Week numbers ignore `weekNumbersWithinDays` and get no `weekNumberDidMount`
-  hook, so Month's are moved out of the last column with CSS instead: the row
-  opens a gutter and the number, absolutely positioned with an inline offset
-  recomputed per row, is pinned into it.
+  hook, so Month's are moved out of the last column with CSS instead: the
+  number, absolutely positioned with an inline offset recomputed per row, is
+  pinned into the corner of the row's first day.
 - The view is the calendar element's second box, under the toolbar, and none
   of its classes survives the theme's hashing. The short-screen rule in
   `calendar.css` sizes it as `#calendar > :last-child`, so a `footerToolbar`

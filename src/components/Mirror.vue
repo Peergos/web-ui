@@ -237,7 +237,8 @@ module.exports = {
                         return context.isHome().thenCompose(function(isHome) {
                                if (isHome) {
                                    that.$toast.info("This is your home server", {id:'signup', timeout:false})
-                                   return;
+                                   // thenCompose needs a future: with nothing returned it fails, and its error replaces this toast
+                                   return peergos.shared.util.Futures.of(true);
                                }
                                return context.getSpaceUsage(false).thenCompose(function(usage) {
                                    that.usage = usage;

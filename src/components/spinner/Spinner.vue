@@ -76,7 +76,7 @@ module.exports = {
 };
 </script>
 <style>
-/* above every overlay the app can raise: a spinner that says the view is busy is no use
+/* above every overlay the app can raise but the toasts: a spinner that says the view is busy is no use
    behind the thing it is describing */
 .spinner-absolute-position,
 .spinner-fixed-position {

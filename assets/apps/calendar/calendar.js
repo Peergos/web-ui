@@ -1528,8 +1528,15 @@ function replaceMasterSeries(master, masterRecur) {
     let durationMs = wallClockMs(master.start, master.end || master.start, master.allDay);
     let payload = buildRecurringEventPayload(master.id, master.title, master.allDay,
         extraPropsOf(master), masterRecur, durationMs);
-    master.remove();
+    removeFromGrid(master);
     addAndPersist(payload);
+}
+
+// By its id: a load that lands under an open form or question draws every entry
+// again, and the one it was opened on is no longer the one on the grid.
+function removeFromGrid(ev) {
+    let drawn = calendar.getEventById(ev.id);
+    if (drawn) drawn.remove();
 }
 
 // Shared by "delete this occurrence" and "edit this occurrence" (the
@@ -1622,7 +1629,7 @@ function moveOccurrence(ev, scope, moved) {
         recur.dtstart = shiftStored(recur.dtstart, ruleMinutes, moved.allDay);
         shiftListedDates(recur, ruleMinutes, minutes, moved.allDay, ev.extendedProps.recur);
         let payload = buildRecurringEventPayload(ev.id, ev.title, moved.allDay, extra, recur, moved.durationMs);
-        ev.remove();
+        removeFromGrid(ev);
         addAndPersist(payload);
         return;
     }
@@ -1839,6 +1846,7 @@ function hideEventPopover() {
     }
     popoverOpener = null;
     popoverEvent = null;
+    if (agendaPlace && agendaPlace.entry) agendaPlace = null;
     if (selected) selected.classList.remove('fc-event-selected');
     popover.classList.remove('open');
 }
@@ -2252,7 +2260,7 @@ function jumpToSearchResult(ev, jumpDate) {
 function bringIntoColumn(el) {
     let list = document.querySelector('.pg-more-list:not([hidden])');
     if (list && !list.contains(el)) closeMoreList();
-    agendaPlace = null;
+    agendaPlace = { entry: el.dataset.searchEventId };
     [calendar.view.type === 'dayGridMonth' ? null : scrollerOf(el), document.getElementById('main-column')]
         .forEach(function (column) {
             if (!column) return;
@@ -2896,8 +2904,9 @@ function closeCalendarModal() {
 // Generic confirm dialog, not scoped to calendar deletion specifically.
 let pendingConfirmAction = null;
 
-function openConfirmModal(message, onConfirm) {
+function openConfirmModal(message, onConfirm, okLabel) {
     confirmModalMessage.textContent = message;
+    confirmOkButton.textContent = okLabel || 'Delete';
     pendingConfirmAction = onConfirm;
     openDialog(confirmModalBackdrop);
 }
@@ -3090,6 +3099,22 @@ function openModal(mode, opts) {
 
     armModalTapGuard();
     openDialog(modalBackdrop, titleInput);
+    formOpenedWith = formState(modalBackdrop);
+}
+
+// What a form holds, as it was opened: leaving it by Cancel, Escape, Back or a tap beside it,
+// with something changed, asks first, as the Address Book does. Save and Delete don't.
+let formOpenedWith = null;
+
+function formState(backdrop) {
+    return JSON.stringify(Array.from(backdrop.querySelectorAll('input, select, textarea, .weekday-toggle'), function (el) {
+        return el.matches('.weekday-toggle') ? el.classList.contains('selected') : el.matches('[type=checkbox], [type=radio]') ? el.checked : el.value;
+    }));
+}
+
+function leaveForm(backdrop, close) {
+    if (formState(backdrop) === formOpenedWith) close();
+    else openConfirmModal('Discard your changes?', close, 'Discard');
 }
 
 function closeModal() {
@@ -3149,10 +3174,10 @@ startDateInput.addEventListener('change', function () {
     applyFormSpan();
 });
 
-cancelButton.addEventListener('click', closeModal);
+cancelButton.addEventListener('click', function () { leaveForm(modalBackdrop, closeModal); });
 
 modalBackdrop.addEventListener('click', function (e) {
-    if (e.target === modalBackdrop) closeModal();
+    if (e.target === modalBackdrop) leaveForm(modalBackdrop, closeModal);
 });
 
 scopeConfirmButton.addEventListener('click', function () {
@@ -4020,8 +4045,8 @@ function closeTopmostOverlay() {
     else if (confirmModalBackdrop.classList.contains('open')) closeConfirmModal();
     else if (importModalBackdrop.classList.contains('open')) closeImportModal();
     else if (importSummaryModalBackdrop.classList.contains('open')) closeImportSummaryModal();
-    else if (modalBackdrop.classList.contains('open')) closeModal();
-    else if (taskModalBackdrop.classList.contains('open')) closeTaskModal();
+    else if (modalBackdrop.classList.contains('open')) leaveForm(modalBackdrop, closeModal);
+    else if (taskModalBackdrop.classList.contains('open')) leaveForm(taskModalBackdrop, closeTaskModal);
     else if (emailChoiceBackdrop.classList.contains('open')) closeEmailChoice();
     else if (scopeModalBackdrop.classList.contains('open')) closeScopeModal();
     else if (gotoDateBackdrop.classList.contains('open')) closeGotoDatePicker();
@@ -4233,7 +4258,7 @@ form.addEventListener('submit', function (e) {
         } else {
             data = buildPlainEventPayload(id, titleInput.value, allDay, start, end, extra);
         }
-        if (editingEvent) editingEvent.remove();
+        if (editingEvent) removeFromGrid(editingEvent);
         addAndPersist(data);
     }
 
@@ -4370,6 +4395,12 @@ let VIEW_NAMES = { multiMonthYear: 'Year', dayGridMonth: 'Month', timeGridWeek: 
 // Address Book does with its book. A week is 3 days on a phone (see below).
 let rememberedView = null;
 try { rememberedView = localStorage.getItem('calendar.view'); } catch (e) {}
+// Not the one the width picks by itself, at the start or as a narrow frame widens: kept is a view
+// shown once the calendar has been used.
+let viewChosen = rememberedView != null;
+['pointerdown', 'keydown', 'click'].forEach(function (type) {
+    window.addEventListener(type, function () { viewChosen = true; }, { capture: true, once: true });
+});
 if (!VIEW_NAMES.hasOwnProperty(rememberedView)) rememberedView = null;
 else if (rememberedView === 'timeGridWeek' && PHONE_QUERY.matches) rememberedView = 'timeGrid3Day';
 else if (rememberedView === 'timeGrid3Day' && !PHONE_QUERY.matches) rememberedView = 'timeGridWeek';
@@ -4427,6 +4458,18 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     eventTitleClass: 'pg-event-title',
     columnMoreLinkClass: 'pg-more',
     popoverClass: 'pg-more-list',
+    // FullCalendar opens a day's "+N" list at its row, and a long one runs past the window's foot,
+    // where the scroll that would reach it closes it: it is lifted into the window, past whose
+    // height it scrolls (calendar.css). A phone's is a sheet along the bottom already.
+    moreLinkClick: function () {
+        requestAnimationFrame(function () {
+            let list = document.querySelector('.pg-more-list:not([hidden])');
+            if (!list || PHONE_QUERY.matches) return;
+            let over = list.getBoundingClientRect().bottom - (window.innerHeight - 10);
+            if (over > 0) list.style.top = (parseFloat(list.style.top) - over) + 'px';
+        });
+        return 'popover';
+    },
     // The theme's half hour is 29px in a narrow Week and 33px in a wide one:
     // 33 at every width keeps an hour at 66px or more, and the short form below it.
     slotMinHeight: 33,
@@ -4506,10 +4549,12 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
     // stops updating it (datesSet itself still fires correctly either way).
     datesSet: function (arg) {
         // Which view is on screen, for the rules that only apply to one of
-        // them - the week-number gutter is Month's alone, since Year draws
+        // them - the week number is Month's alone, since Year draws
         // twelve grids side by side and has no width to spare.
         calendarEl.dataset.view = arg.view.type;
-        try { localStorage.setItem('calendar.view', arg.view.type); } catch (e) {}
+        // the month Year scrolls to, till it is scrolled (see calendar.render())
+        yearScrolledTo = toDateInputValue(calendar.getDate()).slice(0, 7);
+        if (viewChosen) try { localStorage.setItem('calendar.view', arg.view.type); } catch (e) {}
         phoneTitle.textContent = phoneTitleText(arg.view);
         phoneTitle.setAttribute('aria-label', phoneTitle.textContent + ', go to date');
         viewMenuLabel.textContent = VIEW_NAMES[arg.view.type] || '';
@@ -4533,7 +4578,7 @@ let calendar = new FullCalendar.Calendar(calendarEl, {
 // start of its week, where today can be days of entries down; another week
 // opens at its start, not as far down as the last one was scrolled. Entries
 // come after their range, so the list is placed again when a load finishes,
-// until it is touched or the app opens an entry's details on it.
+// until it is touched. An entry the app brings into view stays there instead.
 let agendaPlace = null;
 ['pointerdown', 'wheel', 'keydown'].forEach(function (type) {
     calendarEl.addEventListener(type, function () { agendaPlace = null; }, { passive: true });
@@ -4543,12 +4588,21 @@ function placeAgenda() {
     let list = calendar.view.type === 'listWeek' && agendaPlace
         && scrollerOf(calendarEl.querySelector('[role="listitem"]'));
     if (!list) return;
-    let today = toDateInputValue(new Date());
+    if (agendaPlace.entry) {
+        let el = findEventAnchorEl(agendaPlace.entry);
+        let box = el && el.getBoundingClientRect(), view = list.getBoundingClientRect();
+        if (!el || (box.top >= view.top && box.bottom <= view.bottom)) return;
+        list.scrollTop += (box.top + box.bottom) / 2 - (view.top + view.bottom) / 2;
+        if (popover.classList.contains('open')) positionPopover(el);
+        return;
+    }
+    // today, or the day gone to or shown when a refresh was asked for
+    let target = agendaPlace === 'today' ? toDateInputValue(new Date()) : agendaPlace;
     // a day with nothing on it has no heading, so the next one that has stands in for it, and
-    // with none after today the list ends at the day nearest it; the first day stays at the very
+    // with none after it the list ends at the day nearest it; the first day stays at the very
     // top, above its margin, where a pull to refresh starts
-    let day = agendaPlace === 'today' && Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'))
-        .find(function (el) { return el.dataset.date >= today; });
+    let day = agendaPlace !== 'start' && Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'))
+        .find(function (el) { return el.dataset.date >= target; });
     list.scrollTop = agendaPlace === 'start' || (day && !day.parentElement.previousElementSibling) ? 0
         : !day ? list.scrollHeight
         : list.scrollTop + day.parentElement.getBoundingClientRect().top - list.getBoundingClientRect().top;
@@ -4608,6 +4662,38 @@ if (!TIME_FORMAT.resolvedOptions().hour12) {
     calendar.setOption('eventTimeFormat', clock);
 }
 
+// Year keeps the pixels it was scrolled to as its width changes, where a column more or fewer
+// puts another month: once the width settles it goes back to the month instead. Before
+// render(), whose datesSet sets the month; not while the width settles, when the months move.
+let yearScrolledTo = null, yearWidthNow = calendarEl.clientWidth, yearSettle = null;
+calendarEl.addEventListener('scroll', function (e) {
+    if (calendar.view.type !== 'multiMonthYear' || yearSettle) return;
+    let top = e.target.getBoundingClientRect().top;
+    let months = Array.from(e.target.querySelectorAll('[role=listitem] > [data-date]'));
+    let month = months.find(function (el) {
+        return el.parentElement.getBoundingClientRect().bottom > top + 1;
+    });
+    // One further along the same row stays: going to a month scrolls to the start of its row. So
+    // does one on screen below it at the very end, where the year can't scroll it up to the top.
+    let kept = months.find(function (el) { return el.dataset.date === yearScrolledTo; });
+    let rowTop = function (el) { return Math.round(el.parentElement.getBoundingClientRect().top); };
+    let atEnd = e.target.scrollTop + e.target.clientHeight >= e.target.scrollHeight - 1;
+    if (month && ! (kept && (rowTop(kept) === rowTop(month) || atEnd && rowTop(kept) > rowTop(month) && rowTop(kept) < e.target.getBoundingClientRect().bottom)))
+        yearScrolledTo = month.dataset.date;
+}, { capture: true, passive: true });
+new ResizeObserver(function () {
+    if (calendarEl.clientWidth === yearWidthNow) return;
+    yearWidthNow = calendarEl.clientWidth;
+    clearTimeout(yearSettle);
+    yearSettle = setTimeout(function () {
+        yearSettle = null;
+        if (calendar.view.type !== 'multiMonthYear' || ! yearScrolledTo) return;
+        // the day itself in its own month, or Week and Day would then open at the 1st. Another
+        // month scrolled to becomes the date, at its 1st: going to a date is what puts Year back.
+        let at = calendar.getDate();
+        calendar.gotoDate(toDateInputValue(at).slice(0, 7) === yearScrolledTo ? at : yearScrolledTo + '-01');
+    }, 300);
+}).observe(calendarEl);
 calendar.render();
 // Year scrolls to this month as it mounts, but as the first view it can do so before it
 // knows its width, and the months then move: so once the grid has a width, it goes to
@@ -4651,6 +4737,11 @@ function gotoDateWithTransition(jumpDate) {
     if (direction) freezeForViewTransition(direction);
     calendar.gotoDate(jumpDate);
     if (direction) settleViewTransition();
+    // the Agenda at the day gone to, rather than at its week's start
+    if (calendar.view.type === 'listWeek') {
+        agendaPlace = toDateInputValue(jumpDate);
+        requestAnimationFrame(placeAgenda);
+    }
 }
 
 // Swipe left/right to go to the next/previous view, and pull down from the
@@ -5125,6 +5216,7 @@ function openTaskModal(mode, task) {
     // drawer above the modal, and this dialog is opened from inside it.
     closeSidebar();
     openDialog(taskModalBackdrop, writable ? taskTitleInput : null);
+    formOpenedWith = formState(taskModalBackdrop);
 }
 
 function closeTaskModal() {
@@ -5177,12 +5269,12 @@ taskDeleteButton.addEventListener('click', function () {
     openConfirmModal('Delete task "' + task.title + '"?', function () { deleteTask(task); });
 });
 
-taskCancelButton.addEventListener('click', closeTaskModal);
+taskCancelButton.addEventListener('click', function () { leaveForm(taskModalBackdrop, closeTaskModal); });
 taskRepeatFreqInput.addEventListener('change', updateTaskRepeatVisibility);
 taskHasDueInput.addEventListener('change', applyTaskDueVisibility);
 taskDueAllDayInput.addEventListener('change', applyTaskDueVisibility);
 taskModalBackdrop.addEventListener('click', function (e) {
-    if (e.target === taskModalBackdrop) closeTaskModal();
+    if (e.target === taskModalBackdrop) leaveForm(taskModalBackdrop, closeTaskModal);
 });
 
 // The panel is on screen before the host's load arrives; without this it
@@ -5567,11 +5659,11 @@ function removeAndPersist(ev) {
         // us saying we no longer want to follow it.
         hostSend({ type: 'deleteShared', owner: ev.extendedProps.sharedOwner,
             uid: ev.extendedProps.sharedUid, calendarName: ev.extendedProps.calendarId });
-        ev.remove();
+        removeFromGrid(ev);
         return;
     }
     let placement = eventPlacements[ev.id] || placementOf(ev);
-    ev.remove();
+    removeFromGrid(ev);
     if (!migrateOverridesOf(ev.id)) persistDelete(ev.id, placement);
 }
 
@@ -5620,7 +5712,11 @@ function applyHostCalendars(hostCalendars) {
     calendars = (hostCalendars || []).map(calendarFromHost);
     applyReadOnlyMode();
     renderCalendarList();
-    renderCalendarSelectOptions();
+    // an open form keeps the calendar picked in it, while it is there, and one untouched still is
+    let untouched = formState(modalBackdrop) === formOpenedWith;
+    let picked = calendarSelectInput.value;
+    renderCalendarSelectOptions(calendars.some(function (cal) { return cal.id === picked; }) ? picked : null);
+    if (untouched) formOpenedWith = formState(modalBackdrop);
 }
 
 // Both host buckets arrive as one .ics document per entry, and a file that
@@ -5668,7 +5764,8 @@ function addHostEventsFrom(entries) {
                 if (!ev) return;
                 eventPlacements[ev.id] = placementOf(ev);
                 let separator = ev.id.indexOf(OVERRIDE_ID_SEPARATOR);
-                if (separator === -1) return;
+                // alone in its file, there is nothing beside it that a save would take along
+                if (separator === -1 || parsed.events.length === 1) return;
                 let seriesId = ev.id.slice(0, separator);
                 if (!unmigratedOverrides[seriesId]) unmigratedOverrides[seriesId] = [];
                 unmigratedOverrides[seriesId].push(ev.id);
@@ -5917,6 +6014,16 @@ function handleHostLoadTasks(data) {
 // to read it all again - the same path as a fresh open, so the grid, the task
 // list and the sweep index all start from what is actually stored now.
 function requestRefresh() {
+    // a scrolled Agenda comes back at the day it shows, as a refresh empties it first; one not
+    // touched since it opened is placed as it was
+    let list = calendar.view.type === 'listWeek' && !agendaPlace && scrollerOf(calendarEl.querySelector('[role="listitem"]'));
+    if (list) {
+        let top = list.getBoundingClientRect().top + 1;
+        let days = Array.from(list.querySelectorAll('[role="listitem"] > [data-date]'));
+        let shown = days.filter(function (el) { return el.parentElement.getBoundingClientRect().top <= top; }).pop() || days[0];
+        // at the very top, where a pull starts, it stays there, above a day the refresh may add
+        if (shown) agendaPlace = list.scrollTop ? shown.dataset.date : 'start';
+    }
     // The grid's date is local: read as UTC, the first of a month east of
     // Greenwich is still the previous month, and the host would load around that.
     let date = calendar.getDate();

@@ -32,18 +32,27 @@ module.exports = {
                   that.$store.commit("SET_SANDBOXED_APPS", []);
               future.complete(true);
           });
+          // the apps can't be listed: none this session, rather than a launcher and an app
+          // installer that wait for good (and no default app written over ones not seen)
+          let unlisted = t => {
+              console.log(t);
+              that.$toast.error(that.translate("SANDBOX.APPS.UNREAD"), {timeout: false, id: 'apps-unread'});
+              that.$store.commit("SET_SANDBOXED_APPS", []);
+              future.complete(false);
+              return null;
+          };
           this.context.getByPath(this.context.username + "/.apps").thenApply(appsDirOpt => {
               if (appsDirOpt.ref != null) {
                   appsDirOpt.get().getChildren(that.context.crypto.hasher, that.context.network).thenApply(children => {
                       register(children.toArray());
-                  });
+                  }).exceptionally(unlisted);
               } else {
                   // an account made outside the web ui has no .apps until it first signs in here, and
                   // with nothing loaded the launcher and the app installer wait for good. Load it as an
                   // empty one, which installs the default app
                   register([]);
               }
-          });
+          }).exceptionally(unlisted);
           return future;
       },
       convertPermissionToHumanReadable: function(permission) {
@@ -416,23 +425,25 @@ module.exports = {
                     if (props != null)
                         accumulator.push(props);
                     future.complete(accumulator);
-                }));
+                }).exceptionally(t => future.complete(accumulator)));
           if (appCount == 0) {
             done();
           } else {
+              // an app whose manifest can't be reached is left out, as one that can't be read is
+              let counted = res => {
+                  if (res == null) {
+                    appCount = appCount -1;
+                  } else {
+                    accumulator.push(res);
+                  }
+                  if (accumulator.length == appCount) {
+                      done();
+                  }
+              };
               appDirectories.forEach(currentApp => {
                   currentApp.getChild("peergos-app.json", this.context.crypto.hasher, this.context.network).thenApply(function(propFileOpt) {
-                      that.readJSONFile(propFileOpt.ref).thenApply(res => {
-                          if (res == null) {
-                            appCount = appCount -1;
-                          } else {
-                            accumulator.push(res);
-                          }
-                          if (accumulator.length == appCount) {
-                              done();
-                          }
-                      });
-                  });
+                      that.readJSONFile(propFileOpt.ref).thenApply(counted);
+                  }).exceptionally(t => counted(null));
               });
           }
           return future;

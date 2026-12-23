@@ -103,11 +103,19 @@ module.exports = {
 		    if (!devLogin) {
                 const creationStart = Date.now();
                 const that = this;
+                // what was kept can't be read: the form, rather than a blank page for good
+                const unread = function (throwable) {
+                    console.log(throwable);
+                    that.isLoggingIn = false;
+                    that.autoLoggingIn = false;
+                };
                 getRootKeyEntryFromCacheProm().thenCompose(rootKeyPair => that.forgetIfPasswordChanged(rootKeyPair)).thenApply(function (rootKeyPair) {
                     if (rootKeyPair != null) {
                         let loginRoot = peergos.shared.crypto.symmetric.SymmetricKey.fromByteArray(rootKeyPair.rootKey);
                         directGetEntryDataFromCacheProm(rootKeyPair.username).thenApply(function (entryPoints) {
                             if (entryPoints == null) {
+                                // forgotten, so this isn't said again at every start
+                                clearRootKeyCacheFully(() => {});
                                 that.$toast.error("Couldn't stay logged in - please sign in again", {timeout:false, id: 'login'});
                                 that.autoLoggingIn = false;
                             } else {
@@ -126,6 +134,8 @@ module.exports = {
                                     loginReads.cancel();
                                     that.isLoggingIn = false;
                                     that.autoLoggingIn = false;
+                                    // signed in by hand next, it is kept again, as it was chosen to be
+                                    that.stayLoggedIn = true;
                                     that.noteOffline(throwable);
                                     let message = that.uriDecode(throwable.getMessage());
                                     // the saved keys are no longer the account's, e.g. once another device has
@@ -137,11 +147,11 @@ module.exports = {
                                     that.$toast.error(message, {timeout:false, id: 'login'})
                                 });
                             }
-                        });
+                        }).exceptionally(unread);
                     } else {
                         that.autoLoggingIn = false;
                     }
-                });
+                }).exceptionally(unread);
             }
 		},
 		// A password change gives the account a new salt. A sign-in kept from before then still holds the
@@ -213,6 +223,9 @@ module.exports = {
 				 { accept: (x) => (that.$toast.info(x,{ id: 'login', timeout:false })) }
 				)
 				.thenApply(function (context) {
+                    // one kept from an earlier sign-in, maybe someone else's, would sign in at the next start
+                    if (! that.stayLoggedIn)
+                        clearRootKeyCacheFully(() => {});
                     that.postLogin(creationStart, context);
 				})
 				.exceptionally(function (throwable) {
