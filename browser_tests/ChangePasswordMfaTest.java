@@ -15,6 +15,7 @@ import java.util.*;
 
 /** Changing the password of an account with an authenticator app: the second factor prompt has to
  *  be usable, not sat under the change password spinner (web-ui#816), and a kept sign-in keeps working.
+ *  Signing in, a wrong code is asked for again, and closing the prompt goes back to the form.
  *
  *  Usage: java -cp ../server/Peergos.jar ChangePasswordMfaTest.java [engine] [peergos url]
  */
@@ -95,6 +96,27 @@ public class ChangePasswordMfaTest {
             if (! salt.equals(d.script("return window.__kept")))
                 throw new AssertionError("A kept sign-in should have the new password's salt: " + d.script("return window.__kept"));
             System.out.println("  ok   with the new password's salt, so a change on another device still ends it");
+
+            Page.logout(d);
+            String prompt = "document.querySelector('input[name=mfaCode]')", form = "document.querySelector('input[name=password]')";
+            d.sendKeys(d.find("input[name=username]"), me);
+            d.sendKeys(d.find("input[name=password]"), NEW_PASSWORD);
+            String signIn = "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Sign in')";
+            d.script(signIn + ".click(); return 1;");
+            d.waitForScript("the second factor prompt at sign in", prompt, 120_000);
+            d.click(d.find("[role=dialog] .pg-dialog__close"));
+            d.waitForScript("the form again, with no error", "! " + prompt + " && ! " + signIn + ".disabled"
+                    + " && ! document.querySelector('.Vue-Toastification__toast--error')", 120_000);
+            d.script(signIn + ".click(); return 1;");
+            d.waitForScript("the second factor prompt again", prompt, 120_000);
+            d.sendKeys(d.find("input[name=mfaCode]"), "not a code");
+            d.click(d.find("#prompt-button-id"));
+            d.waitForScript("a wrong code asked for again", "(i => i && i.value === '')(" + prompt + ")"
+                    + " && [...document.querySelectorAll('.Vue-Toastification__toast--error')].some(t => t.innerText.includes('Invalid'))", 60_000);
+            d.sendKeys(d.find("input[name=mfaCode]"), code(totp, key));
+            d.click(d.find("#prompt-button-id"));
+            d.waitForScript("the sign in", "! " + form + " && /upgrade/i.test(document.body.innerText)", 120_000);
+            System.out.println("  ok   a wrong code at sign in is asked for again, and closing the prompt goes back to the form");
             System.out.println("PASS");
         } finally {
             if (own != null)

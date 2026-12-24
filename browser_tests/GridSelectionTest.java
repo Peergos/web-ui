@@ -22,6 +22,8 @@ public class GridSelectionTest {
     static final int DESKTOP_WIDTH = 1280, DESKTOP_HEIGHT = 900;
     static final String PREFIX = "pick-";
     static final String FOLDER = "pick-into";
+    // WebDriver's code points for the keys
+    static final String SHIFT = "" + (char) 0xE008, DELETE = "" + (char) 0xE017;
 
     public static void main(String[] args) throws Exception {
         run(args);
@@ -108,6 +110,46 @@ public class GridSelectionTest {
         menuBorrow(d);
         clearSelection(d);
         theBarsTickMatchesTheTiles(d);
+        keys(d);
+    }
+
+    /** Shift picks a range in the list, by its boxes, and Delete moves what is picked to the trash. */
+    private static void keys(WebDriver d) {
+        d.script("window.__drive.switchView(); return 1;");
+        String box = "document.getElementById('" + PREFIX + "%d.bin').querySelector('.checkmark')";
+        d.waitForScript("the list", box.formatted(4), 10_000);
+        d.script(box.formatted(1) + ".click(); return 1;");
+        String[] at = String.valueOf(d.script("const r = " + box.formatted(4) + ".getBoundingClientRect();"
+                + " return Math.round(r.x + r.width / 2) + ',' + Math.round(r.y + r.height / 2);")).split(",");
+        Map<String, Object> pause = Map.of("type", "pause", "duration", 50);
+        d.performActions(List.of(
+                Map.of("type", "key", "id", "keyboard", "actions", List.of(
+                        Map.of("type", "keyDown", "value", SHIFT), pause, pause, pause, Map.of("type", "keyUp", "value", SHIFT))),
+                Map.of("type", "pointer", "id", "mouse", "parameters", Map.of("pointerType", "mouse"), "actions", List.of(pause,
+                        Map.of("type", "pointerMove", "duration", 0, "x", Integer.parseInt(at[0]), "y", Integer.parseInt(at[1])),
+                        Map.of("type", "pointerDown", "button", 0), Map.of("type", "pointerUp", "button", 0), pause))));
+        d.waitForScript("the four files from the first to the one clicked with Shift", "window.__drive.selectedFiles.length === 4", 10_000);
+        System.out.println("  ok   in the list, a click with Shift picks the range");
+
+        press(d, DELETE);
+        String files = "[1, 2, 3, 4].filter(i => document.getElementById('" + PREFIX + "' + i + '.bin')).length";
+        d.waitForScript("the four files moved to the trash", files + " === 0 && document.querySelector('.Vue-Toastification__toast')"
+                + " && document.querySelector('.Vue-Toastification__toast').innerText.includes('4 items moved to the trash')", 60_000);
+        d.script("[...document.querySelectorAll('.Vue-Toastification__toast button')].find(b => b.textContent.trim() === 'Undo').click(); return 1;");
+        d.waitForScript("the four files back", files + " === 4 && ! window.__drive.showSpinner", 60_000);
+        clearSelection(d);
+        press(d, DELETE);
+        WebDriver.sleep(500);
+        if (! Boolean.TRUE.equals(d.script("return " + files + " === 4 && ! document.querySelector('.pg-dialog')")))
+            throw new AssertionError("Delete with nothing picked did something");
+        System.out.println("  ok   Delete moves the picked files to the trash, and does nothing with none picked");
+        d.script("window.__drive.switchView(); return 1;");
+        d.waitForScript("the grid again", "document.querySelector('.grid-card')", 10_000);
+    }
+
+    private static void press(WebDriver d, String key) {
+        d.performActions(List.of(Map.of("type", "key", "id", "keyboard", "actions", List.of(
+                Map.of("type", "keyDown", "value", key), Map.of("type", "keyUp", "value", key)))));
     }
 
     /** The bar's select-all circle is the same control a tile carries, so it is the same size.
@@ -333,7 +375,9 @@ public class GridSelectionTest {
 
     /** Opening a file's menu is not the user picking files, and must not look like it. */
     private static void menuBorrow(WebDriver d) {
-        d.scriptQuiet("window.__drive.openMenu(window.__drive.sortedFiles[0]); return 1;");
+        // a click names what the menu opens beside, and without that it throws and the drive stops drawing
+        d.scriptQuiet("window.__drive.$store.commit('SET_DRIVE_MENU_TARGET', document.querySelector('.grid-card'));"
+                + " window.__drive.openMenu(window.__drive.sortedFiles[0]); return 1;");
         WebDriver.sleep(600);
         if (selected(d) != 1)
             throw new AssertionError("openMenu names its target through selectedFiles, so one"

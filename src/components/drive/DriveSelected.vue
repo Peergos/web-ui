@@ -12,8 +12,6 @@
         <AppDropdown
           v-if="selectedFiles.length"
           icon="chevron-down"
-          aria-expanded="true"
-          aria-label="Multi selection menu"
         >
           <template #trigger>
             <span> {{ translate("DRIVE.WITH") }} {{ selectedFiles.length }} {{ translate("DRIVE.SELECTED") }} </span>

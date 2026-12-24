@@ -89,8 +89,8 @@
                     :initiallySelectedPaths="[]"
                     :pickerTitle="folderPickerTitle">
                 </FolderPicker>
-                <ul id="appMenu" v-if="showAppMenu" class="pg-menu" tabindex="0" @focusout="closeMenus(null)" @keydown.esc="closeMenus(null)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
-                    <li id='open-in-app' v-for="app in availableApps" v-on:keyup.enter="appOpen($event, app.name, app.path, app.file)" v-on:click="appOpen($event, app.name, app.path, app.file)">{{app.contextMenuText}}</li>
+                <ul id="appMenu" v-if="showAppMenu" class="pg-menu" tabindex="0" @focusout="$event.currentTarget.contains($event.relatedTarget) || closeMenus(null)" @keydown.esc="closeMenus(null)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
+                    <li id='open-in-app' v-for="app in availableApps" tabindex="0" v-on:keyup.enter="appOpen($event, app.name, app.path, app.file)" v-on:click="appOpen($event, app.name, app.path, app.file)">{{app.contextMenuText}}</li>
                 </ul>
                 <div id="scroll-area">
                     <section v-if="data.length==0" class="pg-empty">
@@ -100,12 +100,12 @@
                         <h2>{{ translate("NEWSFEED.BUILT") }}</h2>
                         <p>{{ translate("NEWSFEED.DESC") }}</p>
                     </section>
-                    <ul id="editMenu" v-if="showEditMenu" class="pg-menu" tabindex="0" @focusout="closeMenus(null)" @keydown.esc="closeMenus(null)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
-                        <li><a @click="editPost($event, currentRow)">{{ translate("DRIVE.EDIT") }}</a></li>
-                        <li><a @click="deletePost(currentRow)">{{ translate("DRIVE.DELETE") }}</a></li>
+                    <ul id="editMenu" v-if="showEditMenu" class="pg-menu" tabindex="0" @focusout="$event.currentTarget.contains($event.relatedTarget) || closeMenus(null)" @keydown.esc="closeMenus(null)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
+                        <li tabindex="0" @keyup.enter="editPost($event, currentRow)" @click="editPost($event, currentRow)">{{ translate("DRIVE.EDIT") }}</li>
+                        <li tabindex="0" @keyup.enter="deletePost(currentRow)" @click="deletePost(currentRow)">{{ translate("DRIVE.DELETE") }}</li>
                     </ul>
-                    <ul id="friendMenu" v-if="showFriendMenu" class="pg-menu" tabindex="0" @focusout="closeMenus(null)" @keydown.esc="closeMenus(null)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
-                        <li><a @click="sendFriendRequest(currentRow)">{{ translate("NEWSFEED.FRIEND") }}</a></li>
+                    <ul id="friendMenu" v-if="showFriendMenu" class="pg-menu" tabindex="0" @focusout="$event.currentTarget.contains($event.relatedTarget) || closeMenus(null)" @keydown.esc="closeMenus(null)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
+                        <li tabindex="0" @keyup.enter="sendFriendRequest(currentRow)" @click="sendFriendRequest(currentRow)">{{ translate("NEWSFEED.FRIEND") }}</li>
                     </ul>
 
                     <div id="feed" class="feed">
@@ -1880,7 +1880,7 @@ module.exports = {
 }
 
 .newsfeed-view .pg-menu:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 
@@ -2027,7 +2027,7 @@ module.exports = {
 }
 
 .feed-post__more:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 

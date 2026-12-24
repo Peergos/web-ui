@@ -1,8 +1,8 @@
 <template>
 	<transition name="modal" appear>
 		<div class="pg-dialog__mask social-post" @click="close()">
-			<Spinner v-if="showSpinner"></Spinner>
 			<div class="pg-dialog social-post__dialog" role="dialog" aria-modal="true" :aria-label="title" @click.stop>
+				<Spinner v-if="showSpinner"></Spinner>
 				<header class="pg-dialog__head">
 					<h3 class="pg-dialog__title">{{title}}</h3>
 					<DialogClose @close="close()"/>
@@ -454,7 +454,7 @@ module.exports = {
 }
 
 .social-post .social-post__text:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 1px;
 }
 
@@ -551,7 +551,7 @@ module.exports = {
 }
 
 .social-post__option input:focus-visible + .social-post__mark {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 
@@ -577,7 +577,7 @@ textarea:focus,
 textarea:active,
 textarea:focus-visible{
 	outline:none;
-	border: 2px solid var(--green-500)!important;
+	border: 2px solid var(--pg-focus)!important;
 }
 /* TODO: quick reset, we shopuld properly remove other styles */
 textarea:-webkit-autofill,

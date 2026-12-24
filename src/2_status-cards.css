@@ -41,6 +41,9 @@
 	--pg-primary: var(--pg-disc-ok);
 	--pg-primary-hover: var(--green-900);
 	--pg-on-primary: #ffffff;
+	/* a focus ring needs 3:1 against what is around it (WCAG 1.4.11), which --green-500 on
+	   white is not: the filled action's green, light on the dark page as that one is */
+	--pg-focus: var(--pg-primary);
 	--pg-shadow: 0 1px 2px rgba(44, 62, 80, .07);
 	/* a dialog sits above the cards, so it casts further; on a dark page a black shadow
 	   fades out, so that one is deeper rather than the same value reused */
@@ -160,7 +163,7 @@ a.pg-btn {
 }
 
 .pg-btn:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 
@@ -814,7 +817,7 @@ a.pg-btn {
 }
 
 .pg-switch input:focus-visible + .pg-switch__track {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 
@@ -877,7 +880,7 @@ a.pg-btn {
 	color: var(--pg-on-primary);
 }
 .pg-segmented label:focus-within {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 
@@ -1292,6 +1295,12 @@ a.pg-btn {
 	background-color: var(--pg-surface-2);
 }
 
+.pg-menu li:focus-visible {
+	outline: 2px solid var(--pg-focus);
+	outline-offset: -2px;
+	background-color: var(--pg-surface-2);
+}
+
 /* the entry that cannot be undone reads as itself. --alert is 3.48:1 on the page;
    --pg-on-error is the same red at 6.54:1 */
 .pg-menu li.is-danger {
@@ -1441,7 +1450,7 @@ body.pg-dialog-open {
 }
 
 .pg-dialog__close:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 .pg-dialog__close:hover {
@@ -1505,7 +1514,7 @@ input.pg-input--static {
 
 input.pg-input:focus {
 	outline: none;
-	border-color: var(--green-500);
+	border-color: var(--pg-focus);
 	box-shadow: 0 0 0 3px var(--pg-tint-ok);
 }
 /* A field the browser filled in, such as a saved login, keeps the field's own colour, focused
@@ -1743,7 +1752,7 @@ input.pg-input:-webkit-autofill:focus {
 	color: var(--pg-on-ok);
 }
 .pg-icon-btn:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 @media (hover: hover) {

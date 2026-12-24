@@ -21,7 +21,7 @@
 				<span class="pg-switch__track" aria-hidden="true"></span>
 				<span>{{ translate("PAID.CANCEL.FOLLOWUP") }}</span>
 			</label>
-			<FormPassword v-model="password" />
+			<FormPassword v-model="password" :placeholder="translate('LOGIN.PASSWORD')" />
 			<div class="pg-callout app-modal__confirm" v-if="warning" ref="confirm">
 				<p>{{ translate("DELETE.ACCOUNT.CONFIRM") }}</p>
 				<div class="app-modal__confirm-actions">

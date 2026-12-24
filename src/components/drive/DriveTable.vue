@@ -11,8 +11,9 @@
             </tr>
 		</thead>
 		<tbody role="presentation">
-			<tr v-for="file in files" tabindex="1" role="row" class="table__item" :class="{ 'is-selected': selectedSet.has(file), 'is-menu-target': file === menuTarget }"
-                :id="file.getFileProperties().name"
+			<!-- Enter on the row opens it, as a click on its name does; not on the checkbox or menu inside it -->
+			<tr v-for="file in files" tabindex="0" role="row" class="table__item" :class="{ 'is-selected': selectedSet.has(file), 'is-menu-target': file === menuTarget }"
+                :id="file.getFileProperties().name" @keydown.enter.self="$event.repeat || $emit('navigateDrive', file, $event)"
                 :draggable="! isTouchLayout" @dragover.prevent @dragstart="dragstartFunc($event, file)" @drop="dropFunc($event, file)">
                 <td class="select">
                     <label class="checkbox__group">
@@ -24,7 +25,7 @@
                         tabindex="0"
                         @click.shift="clickShiftHandler"
                         />
-                        <span class="checkmark"></span>
+                        <span class="checkmark" @click.shift.prevent="shiftClickMark"></span>
                     </label>
                 </td>
                 <td class="glyph">
@@ -52,7 +53,7 @@
 						v-if="! menuStandsDown(file)"
 						class="table__menu"
 						icon="dot-menu"
-						aria-label="menu"
+						:aria-label="translate('DRIVE.MENU.FOR').replace('$NAME', () => file.getFileProperties().name)"
 						aria-haspopup="menu"
 						:aria-expanded="file === menuTarget ? 'true' : 'false'"
 						@click.stop="showMenu($event, file)"
@@ -172,6 +173,11 @@ module.exports = {
         clickShiftHandler() {
             this.isShiftModifierOn = true;
         },
+        // Firefox passes no click on from a label to its box while Shift is held
+        shiftClickMark(event) {
+            this.clickShiftHandler();
+            event.target.previousElementSibling.click();
+        },
 
 		getThumbnailURL(file) {
 			// cache thumbnail to avoid recalculating it
@@ -255,7 +261,7 @@ module.exports = {
 }
 
 .drive-table tbody tr:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: -2px;
 }
 
@@ -315,11 +321,14 @@ module.exports = {
 	height: 20px;
 }
 
+/* as wide as the column the others leave, not as the name: a long name is cut short
+   rather than widening the page */
 .drive-table td.file {
 	display: flex;
 	align-items: center;
 	height: 48px;
-	min-width: 0;
+	width: 0;
+	min-width: 100%;
 	cursor: pointer;
 }
 

@@ -583,7 +583,7 @@ module.exports = {
     },
 
     calendarNameTaken: function(name) {
-        if (this.findCalendar(name) == null) {
+        if (! this.calendarExists(name)) {
             return false;
         }
         this.showMessage(true, this.nameExistsMessage(name));
@@ -1776,13 +1776,18 @@ module.exports = {
             // One count per calendar, whichever way the probe ends.
             let settleOnce = that.onceOnly(settle);
             let probe = that.calendarDirectory(c);
-            that.writabilityProbes[c.owner + "/" + c.directory] = probe;
+            let key = c.owner + "/" + c.directory;
+            that.writabilityProbes[key] = probe;
             probe.thenApply(function(dirOpt) {
+                // one that found nothing, or failed, is no answer to keep: the load asks again
+                if (! dirOpt.isPresent())
+                    delete that.writabilityProbes[key];
                 c.writable = dirOpt.isPresent() && dirOpt.get().isWritable();
                 settleOnce();
             }).exceptionally(function(t) {
                 // Unreachable now - a revoked share, say. Read-only is the safe
                 // reading, and the calendar simply shows nothing.
+                delete that.writabilityProbes[key];
                 c.writable = false;
                 settleOnce();
             });
@@ -1840,7 +1845,8 @@ module.exports = {
     updatePropertiesFile: function(calendar, json) {
         let filePath = peergos.client.PathUtils.directoryToPath([this.CONFIG_FILENAME]);
         let encoder = new TextEncoder();
-        let uint8Array = encoder.encode(JSON.stringify(json));
+        let stored = Object.assign({}, json, {calendars: json.calendars.concat(json.absent || []), absent: undefined});
+        let uint8Array = encoder.encode(JSON.stringify(stored));
         let bytes = convertToByteArray(uint8Array);
         return calendar.writeInternal(filePath, bytes);
     },
@@ -1864,14 +1870,13 @@ module.exports = {
         let bytes = convertToByteArray(uint8Array);
         return calendar.writeInternal(filePath, bytes);
     },
+    // Calendars shared with us that this load didn't find: see updateCalendarList
+    absentCalendars: function() {
+        return this.calendarProperties.absent || [];
+    },
+    // An absent one keeps its name, as it can be back with the next load
     calendarExists: function(calendarName) {
-        for (var i=0; i < this.calendarProperties.calendars.length; i++) {
-            let calendar = this.calendarProperties.calendars[i];
-            if (calendar.name == calendarName) {
-                return true;
-            }
-        }
-        return false;
+        return this.calendarProperties.calendars.concat(this.absentCalendars()).some(c => c.name == calendarName);
     },
     // Whose calendar it is counts as much as where it is kept: every account starts with
     // one in `default`, so the directory alone does not identify it.
@@ -2984,7 +2989,8 @@ module.exports = {
         let settle = function(currentCalendar, present, writable) {
             if (!present && currentCalendar.owner != null) { //unshared or deleted
                 calendarsToDelete.push(currentCalendar);
-                modified[0] = true;
+                if (currentCalendar.owner == that.context.username)
+                    modified[0] = true;
             }
             currentCalendar.writable = writable;
             processed.push(currentCalendar.name);
@@ -2993,8 +2999,13 @@ module.exports = {
                 // in directories of the same name, and the first match is not always this.
                 calendarsToDelete.forEach(entry => {
                     let index = that.calendarProperties.calendars.indexOf(entry);
-                    if (index !== -1)
-                        that.calendarProperties.calendars.splice(index, 1);
+                    if (index === -1)
+                        return;
+                    that.calendarProperties.calendars.splice(index, 1);
+                    // One shared with us may only be out of reach, which looks the same: it leaves the
+                    // list until the file is read again, and stays in the file.
+                    if (entry.owner != that.context.username)
+                        that.calendarProperties.absent = that.absentCalendars().concat(entry);
                 });
                 future.complete(modified[0]);
             }

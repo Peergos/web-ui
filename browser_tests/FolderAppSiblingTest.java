@@ -10,6 +10,8 @@ import java.util.*;
  *  let at the whole folder around it. Both are checked from inside the app, with the fetches an app
  *  would make, against a control read of what it was opened on.
  *
+ *  The folder's name holds & and a % that is no escape, which the app is given and asks for as they are.
+ *
  *  Usage: java -cp ../server/Peergos.jar FolderAppSiblingTest.java [engine] [url]
  */
 public class FolderAppSiblingTest {
@@ -17,7 +19,7 @@ public class FolderAppSiblingTest {
 
     static final String RUN = Long.toString(System.currentTimeMillis() % 1_000_000);
     static final String APP = "foldercheck" + RUN, FILE_APP = "filecheck" + RUN;
-    static final String FOLDER = "shots" + RUN, SIBLING = FOLDER + "-private";
+    static final String FOLDER = "shots" + RUN + "&100%", SIBLING = FOLDER + "-private";
     static final String OUTER = "#sandboxId", INNER = "#appSandboxId";
 
     public static void main(String[] args) throws Exception {
@@ -113,6 +115,9 @@ public class FolderAppSiblingTest {
                     "return !!document.getElementById('ready') && typeof window.read === 'function'")), 120_000);
 
             String home = "/" + me.name() + "/";
+            Object told = inApp(d, "return new URL(location.href).searchParams.get('path');");
+            if (! (home + FOLDER).equals(told))
+                throw new AssertionError("The app was given " + told + " as its folder, not " + home + FOLDER);
             Map<String, Object> mine = read(d, home + FOLDER + "/granted.txt");
             if (((Number) mine.get("status")).intValue() != 200 || ! String.valueOf(mine.get("text")).contains("inside the chosen folder"))
                 throw new AssertionError("The app could not read its own folder, so the rest proves nothing: " + mine);

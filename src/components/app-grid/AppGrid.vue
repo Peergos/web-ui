@@ -4,11 +4,11 @@
         <transition name="app-grid-context-menu">
             <ul id="appMenu" v-if="showAppMenu" class="pg-menu" tabindex="0" @mouseleave="menuLeave($event)"
                 @focusout="menuLeave($event)" @keydown.esc="menuLeave($event)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
-                <li @keyup.enter="showDetails($event)" @click="showDetails($event)">Details</li>
-                <li v-if="canAddToHomeScreen(selectedApp)" @keyup.enter="addToHomeScreen($event)" @click="addToHomeScreen($event)">{{ translate("LAUNCHER.APP.HOME.SCREEN") }}</li>
-                <li v-if="selectedApp.template.length > 0" @keyup.enter="updateAccessToApp($event)" @click="updateAccessToApp($event)">Share</li>
-                <li v-if="selectedApp.updateAvailable" @keyup.enter="updateApp($event)" @click="updateApp($event)">Update</li>
-                <li @keyup.enter="removeApp($event)" @click="removeApp($event)">Remove</li>
+                <li tabindex="0" @keyup.enter="showDetails($event)" @click="showDetails($event)">Details</li>
+                <li tabindex="0" v-if="canAddToHomeScreen(selectedApp)" @keyup.enter="addToHomeScreen($event)" @click="addToHomeScreen($event)">{{ translate("LAUNCHER.APP.HOME.SCREEN") }}</li>
+                <li tabindex="0" v-if="selectedApp.template.length > 0" @keyup.enter="updateAccessToApp($event)" @click="updateAccessToApp($event)">Share</li>
+                <li tabindex="0" v-if="selectedApp.updateAvailable" @keyup.enter="updateApp($event)" @click="updateApp($event)">Update</li>
+                <li tabindex="0" @keyup.enter="removeApp($event)" @click="removeApp($event)">Remove</li>
             </ul>
         </transition>
         <div v-for="app in apps" class="app-tile" :class="{'app-tile--inert': !app.launchable}">
@@ -62,7 +62,9 @@ module.exports = {
             this.expanded[app.name] = ! this.expanded[app.name];
         },
       	menuLeave: function(event) {
-            this.showAppMenu = false;
+            // not for focus going to one of its entries
+            if (! event.currentTarget.contains(event.relatedTarget))
+                this.showAppMenu = false;
       	},
         /** Opens the app's menu where it was asked for: at the pointer for a right-click or a
          *  tap, under the button for a key press, which has no pointer. Kept inside the grid, so
@@ -174,7 +176,7 @@ module.exports = {
 }
 
 .app-grid-flex-container > #appMenu:focus-visible {
-  outline: 2px solid var(--green-500);
+  outline: 2px solid var(--pg-focus);
   outline-offset: 2px;
 }
 
@@ -220,7 +222,7 @@ module.exports = {
 }
 
 .app-grid-item:focus-visible {
-  outline: 2px solid var(--green-500);
+  outline: 2px solid var(--pg-focus);
   outline-offset: 2px;
   border-radius: var(--radius-container);
 }
@@ -300,7 +302,7 @@ module.exports = {
 }
 
 .app-tile__menu:focus-visible {
-  outline: 2px solid var(--green-500);
+  outline: 2px solid var(--pg-focus);
   outline-offset: 2px;
 }
 

@@ -192,6 +192,7 @@ module.exports = {
 		},
 		signIn(creationStart) {
 			const that = this;
+            let mfaCancelled = false;
 
             let handleMfa = function(mfaReq) {
                     let future = peergos.shared.util.Futures.incomplete();
@@ -204,6 +205,7 @@ module.exports = {
                     };
                     that.consumer_cancel_func = (credentialId) => {
                         that.showMultiFactorAuth = false;
+                        mfaCancelled = true;
                         let resp = peergos.client.JsUtil.generateAuthResponse(credentialId, '');
                         future.complete(resp);
                     }
@@ -232,8 +234,13 @@ module.exports = {
                     loginReads.cancel();
                     that.isLoggingIn = false;
                     that.noteOffline(throwable);
-                    if (throwable.getMessage().startsWith('Invalid+TOTP+code')) {
-                        that.$toast.error('Invalid Multi Factor Authenticator code', {timeout:false, id: 'login'})
+                    if (mfaCancelled) {
+                        that.$toast.dismiss('login');
+                    } else if (throwable.getMessage().startsWith('Invalid+TOTP+code')) {
+                        // often mistyped, or changed while it was typed: asked for again, not the password too
+                        that.$toast.error('Invalid Multi Factor Authenticator code', {id: 'mfa'})
+                        that.isLoggingIn = true;
+                        that.signIn(creationStart);
                     } else {
 					    that.$toast.error(that.uriDecode(throwable.getMessage()), {timeout:false, id: 'login'})
 					}

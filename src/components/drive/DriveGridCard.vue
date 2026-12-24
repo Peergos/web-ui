@@ -1,7 +1,9 @@
 <template>
 	<article 
         class="grid-card" :class="{selected: selected, 'menu-target': menuOpen}"
+        tabindex="0" @keydown.enter.self="$event.repeat || $emit('click', $event)"
         v-longpress="onLongPress" >
+        <!-- reached by Tab and opened by Enter, as a click opens it -->
 
         <AppButton 
             v-if="! isTouchLayout || selected || selecting"
@@ -17,7 +19,7 @@
 			v-if="! menuStandsDown(file)"
 			class="card__menu"
 			icon="dot-menu"
-			aria-label="menu"
+			:aria-label="translate('DRIVE.MENU.FOR').replace('$NAME', () => filename)"
 			aria-haspopup="menu"
 			:aria-expanded="menuOpen ? 'true' : 'false'"
 			@click.stop="showMenu($event)"
@@ -270,8 +272,9 @@ module.exports = {
 	background-color: var(--pg-surface-2);
 }
 
+/* the whole picture, as a file manager shows it */
 .grid-card .cover {
-	object-fit: cover;
+	object-fit: contain;
 	object-position: center center;
 }
 
@@ -281,11 +284,14 @@ module.exports = {
 @media (hover: hover) {
 	.grid-card .cover {
 		transform: scale(1);
-		transition: transform 0.2s;
+		clip-path: inset(0);
+		transition: transform 0.2s, clip-path 0.2s;
 	}
 
+	/* cut back to the size it had, so it leans in within its band rather than over the name row */
 	.grid-card:hover .cover {
 		transform: scale(1.05);
+		clip-path: inset(calc(50% - 50% / 1.05));
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -293,6 +299,7 @@ module.exports = {
 		.grid-card:hover .cover {
 			transition: none;
 			transform: none;
+			clip-path: none;
 		}
 	}
 }
@@ -394,6 +401,11 @@ module.exports = {
 .grid-card:hover .card__menu,
 .grid-card:focus-within .card__menu {
 	opacity: 1;
+}
+
+.grid-card:focus-visible {
+	outline: 2px solid var(--pg-focus);
+	outline-offset: 2px;
 }
 
 /* Narrower tiles, so a taller row and a little more room around what sits in it. This is

@@ -20,7 +20,7 @@
                 :path="pathToFile">
             </Share>
             <ul id="appMenu" v-if="showAppMenu" class="pg-menu" v-bind:style="{top:menutop, left:menuleft}" style="display:block;">
-                <li id='open-in-app' v-for="app in availableApps" v-on:keyup.enter="appOpen($event, app.name, app.path, app.file)" v-on:click="appOpen($event, app.name, app.path, app.file)">{{app.contextMenuText}}</li>
+                <li id='open-in-app' v-for="app in availableApps" tabindex="0" v-on:keyup.enter="appOpen($event, app.name, app.path, app.file)" v-on:click="appOpen($event, app.name, app.path, app.file)">{{app.contextMenuText}}</li>
             </ul>
             <div class="shared-list">
                 <div class="table-responsive">
@@ -29,7 +29,7 @@
                         <tr>
                             <th class="shared-table__glyph"/>
                             <th v-for="col in columns" :key="col.key" :class="[col.cls, {sorted: sortBy==col.key}]"
-                                :aria-sort="ariaSortOf(sortBy, col.key, normalSortOrder)" @click="setSharedSortBy(col.key)">{{ translate(col.label) }}<AppIcon
+                                :aria-sort="ariaSortOf(sortBy, col.key, normalSortOrder)" tabindex="0" @keyup.enter="setSharedSortBy(col.key)" @click="setSharedSortBy(col.key)">{{ translate(col.label) }}<AppIcon
                                 v-if="sortBy==col.key" class="sort-caret" :class="{'sort-caret--asc': normalSortOrder}" icon="chevron-down"/></th>
                             <th class="shared-table__action"/>
                         </tr>
@@ -39,8 +39,8 @@
                             <td class="shared-table__glyph">
                                 <AppIcon class="card__icon" :icon="fileIcon(match.type)"/>
                             </td>
-                            <td class="shared-table__name" :title="match.name" v-on:click="view($event, match)">{{ match.name }}</td>
-                            <td class="shared-table__path" :title="match.path" v-on:click="navigateTo(match)">
+                            <td class="shared-table__name" :title="match.name" tabindex="0" @keyup.enter="view($event, match)" v-on:click="view($event, match)">{{ match.name }}</td>
+                            <td class="shared-table__path" :title="match.path" tabindex="0" @keyup.enter="navigateTo(match)" v-on:click="navigateTo(match)">
                                 {{ match.path }}
                             </td>
                             <td class="shared-table__date shared-table__modified">
@@ -306,13 +306,24 @@ module.exports = {
             }
             this.availableApps = appOptions;
             var pos = this.getPosition(event);
+            this.showAppMenu = true;
             Vue.nextTick(function() {
                 var top = pos.y;
                 var left = pos.x;
                 this.menutop = top + 'px';
                 this.menuleft = left + 'px';
+                let menu = this.$el.querySelector('#appMenu');
+                // opened by Enter, the keys carry on in the menu, and Escape goes back to the name
+                if (event.type == 'keyup' && menu) {
+                    menu.querySelector('li').focus();
+                    menu.addEventListener('keyup', e => {
+                        if (e.key == 'Escape') {
+                            this.showAppMenu = false;
+                            event.target.focus();
+                        }
+                    });
+                }
             }.bind(this));
-            this.showAppMenu = true;
             event.stopPropagation();
         },
         getPosition: function(e) {
@@ -457,11 +468,13 @@ module.exports = {
 	white-space: nowrap;
 }
 
+/* a long name or folder is cut short rather than pushing the buttons out of the window */
 .shared-table td.shared-table__name {
 	font-size: 15px;
 	color: var(--color);
 	cursor: pointer;
-	max-width: 420px;
+	width: 35%;
+	max-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -469,7 +482,8 @@ module.exports = {
 .shared-table td.shared-table__path {
 	color: var(--pg-link);
 	cursor: pointer;
-	max-width: 280px;
+	width: 25%;
+	max-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -578,6 +592,18 @@ module.exports = {
 		max-width: none;
 		white-space: normal;
 		overflow-wrap: anywhere;
+	}
+
+	/* as specific as the desktop rules they undo */
+	.shared-table td.shared-table__name,
+	.shared-table td.shared-table__path {
+		width: auto;
+		max-width: none;
+	}
+
+	/* centred, and clear of the edges of a phone */
+	.shared-list .pg-empty {
+		width: calc(100% - 24px);
 	}
 
 	/* the folder, the date and the access read as one line about this file, with the

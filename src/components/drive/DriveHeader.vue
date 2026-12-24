@@ -375,7 +375,7 @@ module.exports = {
 
 .drive-header .drive-tools > .app-button:focus-visible,
 .drive-header .drive-tools > .sort > .app-button:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 
@@ -489,7 +489,7 @@ module.exports = {
 }
 
 .drive-breadcrumb .breadcrumb__more:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 }
 

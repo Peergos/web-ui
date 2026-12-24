@@ -897,7 +897,7 @@ module.exports = {
 
 .social-person__link:focus-visible,
 .social-group__remove:focus-visible {
-	outline: 2px solid var(--green-500);
+	outline: 2px solid var(--pg-focus);
 	outline-offset: 2px;
 	border-radius: var(--radius-control);
 }

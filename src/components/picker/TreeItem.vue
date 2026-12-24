@@ -180,7 +180,7 @@ module.exports = {
     background-color: var(--pg-surface-2);
 }
 .fp-row:focus-visible {
-    outline: 2px solid var(--green-500);
+    outline: 2px solid var(--pg-focus);
     /* inside the row: an outline outside it is clipped by the scrolling tree */
     outline-offset: -2px;
 }

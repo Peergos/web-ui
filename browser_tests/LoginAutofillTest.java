@@ -58,6 +58,10 @@ public class LoginAutofillTest {
                     String fieldColour = String.valueOf(d.script("const e = document.createElement('input'); e.className = 'pg-input'; document.body.appendChild(e);"
                             + " const c = getComputedStyle(e).backgroundColor; e.remove(); return c;"));
                     String textColour = String.valueOf(d.script("return getComputedStyle(document.body).color"));
+                    String focusColour = String.valueOf(d.script("const e = document.createElement('div'); e.style.color = 'var(--pg-focus)'; document.body.appendChild(e);"
+                            + " const c = getComputedStyle(e).color; e.remove(); return c;"));
+                    if (focusColour.equals(textColour))
+                        throw new AssertionError(theme + ": the focus colour should be set, not the text colour it falls back to: " + focusColour);
                     for (String field : new String[] {"input[name=username]", "input[type=password]"}) {
                         for (boolean focused : new boolean[] {false, true}) {
                             d.script(focused ? "document.querySelector(arguments[0]).focus(); return 1;"
@@ -69,7 +73,7 @@ public class LoginAutofillTest {
                             // what shows is the shadow inside the edge, in the field's own colour
                             if (! shown.contains(fieldColour + " 0px 0px 0px 30px inset"))
                                 throw new AssertionError(what + ": the browser's fill should be covered by the field's own colour " + fieldColour + ": " + shown);
-                            if (focused && ! shown.contains("edge rgb(38, 185, 154)"))
+                            if (focused && ! shown.contains("edge " + focusColour))
                                 throw new AssertionError(what + ": focus should turn the edge green: " + shown);
                             // the browser makes the text its own colour, which the caret would follow
                             if (focused && ! shown.contains("caret " + textColour))

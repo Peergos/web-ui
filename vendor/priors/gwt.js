@@ -1524,7 +1524,10 @@ function encodeRootKey(username, rootKeySerialised, salt) {
 }
 function clearRootKeyCacheFully(func) {
     if (rootKeyCache != null) {
-        clearIDBKV(rootKeyCache).then(res => func());
+        clearIDBKV(rootKeyCache).then(res => func(), failed => {
+            console.log(failed);
+            func(false);
+        });
     } else {
         window.localStorage.removeItem('logindata-rootKey');
         func();
@@ -2514,6 +2517,9 @@ var browserio = {
            var sliceStart = this.offset;
            this.offset += length;
            file.slice(sliceStart, sliceStart + length).arrayBuffer().then(function(buf) {
+               // not every browser fails to read a file cut shorter since it was picked
+               if (buf.byteLength != length)
+                   throw new Error('The file has changed since it was picked');
                new Int8Array(res.buffer, (res.byteOffset || 0) + offset, length).set(new Uint8Array(buf));
                future.complete({value_0: length});
            }).catch(function(err) {
@@ -2540,6 +2546,8 @@ function generateThumbnailProm(asyncReader, fileSize, filename) {
     var bytes = peergos.shared.util.Serialize.newByteArray(fileSize);
     asyncReader.readIntoArray(bytes, 0, fileSize).thenApply(function(bytesRead) {
         renderThumbnail(bytes, future, 400, filename);
+    }).exceptionally(function(t) {
+        future.complete("");
     });
     return future;
 }
@@ -2670,6 +2678,8 @@ function createVideoThumbnailProm(future, asyncReader, fileSize, fileName, mimeT
             releaseMedia(video, url);
         });
         video.src = url;
+    }).exceptionally(function(t) {
+        future.complete("");
     });
     return future;
 }
