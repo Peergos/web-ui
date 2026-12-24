@@ -1487,13 +1487,15 @@ function decodeRootKey(val, future) {
         data[i] = binary.charCodeAt(i);
     }
     let storedRootKey =  convertToByteArray(data);
-    future.complete({username: storedUsername, rootKey: storedRootKey});
+    future.complete({username: storedUsername, rootKey: storedRootKey, salt: json.salt});
 }
-function setRootKeyIntoCacheProm(username, rootKeySerialised) {
+function setRootKeyIntoCacheProm(username, rootKeySerialised, network) {
     let that = this;
     let future = peergos.shared.util.Futures.incomplete();
-    isIndexedDBAvailable().thenApply(function(isCachingEnabled) {
-        let encodedRootKey = encodeRootKey(username, rootKeySerialised);
+    // kept with the account's salt, which a password change replaces
+    peergos.shared.user.UserContext.getLoginSalt(username, network).exceptionally(t => null)
+    .thenCompose(salt => isIndexedDBAvailable().thenApply(function(isCachingEnabled) {
+        let encodedRootKey = encodeRootKey(username, rootKeySerialised, salt);
         if (isCachingEnabled) {
             that.rootKeyCache = createStoreIDBKV('rootKey', 'keyval');
             setIDBKV('rootKey', encodedRootKey, that.rootKeyCache).then(() => {
@@ -1505,12 +1507,13 @@ function setRootKeyIntoCacheProm(username, rootKeySerialised) {
             window.localStorage.setItem('logindata-rootKey', encodedRootKey);
             future.complete(true);
         }
-    });
+    }));
     return future;
 }
-function encodeRootKey(username, rootKeySerialised) {
+function encodeRootKey(username, rootKeySerialised, salt) {
     let json = {};
     json.username = username;
+    json.salt = salt;
     var str = "";
     for (let i = 0; i < rootKeySerialised.byteLength; i++) {
         str = str + String.fromCharCode(rootKeySerialised[i] & 0xff);

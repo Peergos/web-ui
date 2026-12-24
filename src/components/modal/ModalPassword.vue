@@ -95,6 +95,11 @@ module.exports = {
                 };
                 this.context.changePassword(this.existing, this.password, mfaReq => handleMfa(mfaReq)).thenApply(function(newContext){
                     that.$store.commit("SET_CONTEXT", newContext);
+                    // a kept sign-in takes the new password's keys, or it can't open again
+                    getRootKeyEntryFromCacheProm().thenApply(kept => {
+                        if (kept != null && kept.username == newContext.username)
+                            setRootKeyIntoCacheProm(newContext.username, newContext.rootKey.toByteArray(), newContext.network);
+                    });
                     that.$store.commit("SET_MODAL", false);
                     that.$toast.info(that.translate("PASSWORD.CHANGED"))
                     that.showSpinner = false;

@@ -282,7 +282,7 @@ public class AuthFormsTest {
         d.waitForScript("the kept key forgotten", key + " === false", 30_000);
         System.out.println("  ok   kept, with its account data gone: asked to sign in again, and the key forgotten");
         d.script(noToasts);
-        d.script("setRootKeyIntoCacheProm(arguments[0], new Uint8Array(40)); return 1;", user);
+        d.script("setIDBKV('rootKey', encodeRootKey(arguments[0], new Uint8Array(40)), createStoreIDBKV('rootKey', 'keyval')); return 1;", user);
         d.waitForScript("a key kept from before", key + " === true", 30_000);
         Page.login(d, user, password);
         d.waitForScript("the key kept from before forgotten", key + " === false", 30_000);
