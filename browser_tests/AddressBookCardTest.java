@@ -523,6 +523,18 @@ public class AddressBookCardTest {
                 if (! "Add photo".equals(photoButtons) || ! "Change photo|Remove photo".equals(unsavedPhoto) || ! "512x512 blue".equals(pictured) || ! otherLines.equals(lines(bobBefore)))
                     throw new AssertionError("A photo should be offered, picked, and stored at 512 pixels with the other lines kept: "
                             + photoButtons + " / " + unsavedPhoto + " / " + pictured + " / " + otherLines + " vs " + lines(bobBefore));
+                // a browser that gives an empty picture, as Safari can: the save says so and keeps the photo there was
+                String photo = "const i = document.querySelector('#detail .detail-head img.avatar'); return i ? i.src : null";
+                Object photoBefore = waitInFrame(d, "the photo on the card", photo);
+                inFrame(d, editBob);
+                waitInFrame(d, "Bob's form", "return document.querySelector('#detail .photo-field img') ? true : null");
+                inFrame(d, "window.__toDataURL = HTMLCanvasElement.prototype.toDataURL; HTMLCanvasElement.prototype.toDataURL = () => 'data:,';"
+                        + " document.getElementById('status').textContent = ''; " + pick, picture(0xc0392b), true);
+                Object savedEmpty = waitInFrame(d, "the save to be done", "const s = document.getElementById('status').textContent; return s.startsWith('Saved') ? s : null");
+                inFrame(d, "HTMLCanvasElement.prototype.toDataURL = window.__toDataURL; return 1;");
+                Object photoAfter = waitInFrame(d, "the card after the save", photo);
+                if (! "Saved, without the new picture: it couldn't be read".equals(savedEmpty) || ! photoBefore.equals(photoAfter))
+                    throw new AssertionError("An empty picture should leave the photo as it was: " + savedEmpty + " / " + photoAfter);
                 inFrame(d, editBob);
                 waitInFrame(d, "Bob's form", "return document.querySelector('#detail .photo-field img') ? true : null");
                 inFrame(d, "[...document.querySelectorAll('#detail .photo-field button')].find(b => b.textContent.trim() === 'Remove photo').click();"

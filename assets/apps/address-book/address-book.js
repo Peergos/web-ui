@@ -497,7 +497,11 @@ function contactPicture(file) {
 				g.fillStyle = '#ffffff';
 				g.fillRect(0, 0, size, size);
 				g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
-				resolve(canvas.toDataURL('image/jpeg', 0.85));
+				let picture = canvas.toDataURL('image/jpeg', 0.85);
+				// Safari can give an empty one, 'data:,', which would be saved over the photo there is
+				if (! picture.startsWith('data:image/jpeg'))
+					return reject(new Error('empty'));
+				resolve(picture);
 			} catch (e) {
 				reject(e);
 			}
