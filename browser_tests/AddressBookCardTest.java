@@ -2,6 +2,9 @@ import peergos.server.Builder;
 import peergos.shared.Crypto;
 import peergos.shared.user.UserContext;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.*;
 import java.util.*;
 import java.util.stream.*;
@@ -492,18 +495,17 @@ public class AddressBookCardTest {
                 inFrame(d, editBob);
                 waitInFrame(d, "Bob's form", "return document.querySelector('#detail .photo-field') ? true : null");
                 Object photoButtons = inFrame(d, "return [...document.querySelectorAll('#detail .photo-field button')].map(b => b.textContent.trim()).join('|')");
-                // a picture in a colour, picked, and saved straight away where asked
-                String pick = "const c = document.createElement('canvas'); c.width = 900; c.height = 600; const g = c.getContext('2d'); g.fillStyle = arguments[0]; g.fillRect(0, 0, 900, 600);"
-                        + " c.toBlob(b => { const t = new DataTransfer(); t.items.add(new File([b], 'photo.png', {type: 'image/png'}));"
+                // a picture, picked, and saved straight away where asked
+                String pick = "const t = new DataTransfer(); t.items.add(new File([Uint8Array.from(atob(arguments[0]), x => x.charCodeAt(0))], 'photo.png', {type: 'image/png'}));"
                         + " const i = document.querySelector('#detail input[type=file]'); i.files = t.files; i.dispatchEvent(new Event('change'));"
-                        + " if (arguments[1]) document.querySelector('#detail button[type=submit]').click(); }, 'image/png'); return 1;";
+                        + " if (arguments[1]) document.querySelector('#detail button[type=submit]').click(); return 1;";
                 // how far the picture got, for when it never shows, as in Safari on macOS
                 inFrame(d, "const steps = window.__photo = [], read = contactPicture;"
                         + " addEventListener('error', e => steps.push('error ' + e.message));"
                         + " addEventListener('change', e => steps.push('change files=' + (e.target.files || []).length), true);"
                         + " contactPicture = f => { steps.push('picked ' + f.type + ' ' + f.size); const p = read(f);"
                         + " p.then(u => steps.push('read ' + u.slice(0, 22)), e => steps.push('failed ' + e)); return p; }; return 1;");
-                inFrame(d, pick, "#c0392b", false);
+                inFrame(d, pick, picture(0xc0392b), false);
                 try {
                     waitInFrame(d, "the picture in the form", "const i = document.querySelector('#detail .photo-field img'); return i && i.src.startsWith('data:image/jpeg') ? true : null");
                 } catch (IllegalStateException e) {
@@ -511,7 +513,7 @@ public class AddressBookCardTest {
                 }
                 Object unsavedPhoto = inFrame(d, "return ! document.querySelector('#detail .unsaved').hidden && [...document.querySelectorAll('#detail .photo-field button')].map(b => b.textContent.trim()).join('|')");
                 // another, saved before it is read: the save waits for it
-                inFrame(d, pick, "#2350c0", true);
+                inFrame(d, pick, picture(0x2350c0), true);
                 String withPhoto = waitForCard(api, book, "sort-1", "PHOTO;ENCODING=b;TYPE=JPEG:");
                 Object pictured = waitInFrame(d, "the photo on the card", "const i = document.querySelector('#detail .detail-head img.avatar'); if (! (i && i.complete && i.naturalWidth)) return null;"
                         + " const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(i, 256, 256, 1, 1, 0, 0, 1, 1);"
@@ -533,6 +535,17 @@ public class AddressBookCardTest {
             if (own != null)
                 own.close();
         }
+    }
+
+    /** A PNG in one colour, in base64. Made here, as canvas.toBlob gave null in Safari on macOS. */
+    static String picture(int colour) throws Exception {
+        BufferedImage image = new BufferedImage(900, 600, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 600; y++)
+            for (int x = 0; x < 900; x++)
+                image.setRGB(x, y, colour);
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", png);
+        return Base64.getEncoder().encodeToString(png.toByteArray());
     }
 
     static String firstLine(String card, String prefix) {
