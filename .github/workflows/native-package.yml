@@ -1,6 +1,10 @@
 name: Native packager
 
-on: [push]
+on:
+  push:
+    tags:
+      - '**'
+  workflow_dispatch:
 
 jobs:
   build:
