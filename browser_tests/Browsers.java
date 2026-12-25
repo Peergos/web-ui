@@ -178,9 +178,11 @@ public class Browsers {
         Files.writeString(profile.resolve("user.js"), String.join("\n", prefs));
 
         List<String> cmd = new ArrayList<>(List.of(
-                // system access lets a test reach the browser's own ui, such as its downloads list
-                firefoxBinary(), "--marionette", "-remote-allow-system-access", "--no-remote", "--profile", profile.toString(),
-                "--width=" + WIDTH, "--height=" + HEIGHT));
+                firefoxBinary(), "--marionette", "--no-remote", "--profile", profile.toString(),
+                "--width=" + WIDTH, "--height=" + HEIGHT,
+                // system access lets a test reach the browser's own ui, such as its downloads list. After the size, as
+                // firefox skips what follows a flag it doesn't know, and then opened the width's number as an address
+                "-remote-allow-system-access"));
         if (headless)
             cmd.add("--headless");
         cmd.add("about:blank");
