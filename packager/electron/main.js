@@ -580,8 +580,12 @@ async function wireSession() {
 
     // The camera is the one permission worth asking about, for scanning QR
     // codes. Everything else is refused, bar the clipboard write behind every
-    // Copy button.
+    // Copy button and fullscreen, which video needs.
     peergos.setPermissionRequestHandler((contents, permission, callback, details) => {
+        if (permission === 'fullscreen') {
+            callback(true);
+            return;
+        }
         // Chromium only asks for the sanitized write off a real user
         // activation - without one it asks for clipboard-read, the read-write
         // permission, which stays refused. So granting this cannot become a way
