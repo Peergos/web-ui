@@ -247,6 +247,7 @@ class PeergosWindow : Form
     private bool quitting;
     private bool trayHidden;
     private bool webViewStarted;
+    private FormWindowState stateBeforeFullScreen;
     // The server has our window handle, for the webauthn prompt to be modal to.
     private bool windowHandlePosted;
     // Swallows the one show Application.Run does, so a minimised start never draws a window.
@@ -421,6 +422,8 @@ class PeergosWindow : Form
             webView.CoreWebView2.NavigationStarting += OnNavigationStarting;
             webView.CoreWebView2.FrameNavigationStarting += OnNavigationStarting;
             webView.CoreWebView2.WebMessageReceived += OnWebMessage;
+            // Without this a fullscreen video only fills the webview, inside the window frame.
+            webView.CoreWebView2.ContainsFullScreenElementChanged += OnFullScreenChanged;
             // Before Navigate, or the first page misses it.
             await webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(DESKTOP_SHIM);
             webView.CoreWebView2.Navigate(launchUrl ?? "http://localhost:" + port);
@@ -432,6 +435,24 @@ class PeergosWindow : Form
             Console.Error.WriteLine("WebView2 failed to start: " + e.Message);
             HideTray();
             Environment.Exit(1);
+        }
+    }
+
+    private void OnFullScreenChanged(object sender, object e)
+    {
+        if (webView.CoreWebView2.ContainsFullScreenElement)
+        {
+            stateBeforeFullScreen = WindowState;
+            FormBorderStyle = FormBorderStyle.None;
+            // A window maximised before the border went keeps the taskbar showing until re-maximised.
+            if (WindowState == FormWindowState.Maximized)
+                WindowState = FormWindowState.Normal;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = stateBeforeFullScreen;
         }
     }
 
