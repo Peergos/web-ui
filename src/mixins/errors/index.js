@@ -28,7 +28,7 @@ module.exports = {
         /** Whether a write failed only because another write to the same account got in
          *  first, which the step that lost leaves unwritten. */
         isWriteConflict(e) {
-            return /CAS exception|CasException/.test(this.errText(e));
+            return /CAS exception|CasException|Concurrent modification/.test(this.errText(e));
         },
         /** Takes a write again while it keeps losing a compare-and-set to another write the
          *  app makes to the same account at the same moment - the social state an account
@@ -38,7 +38,8 @@ module.exports = {
             let future = peergos.shared.util.Futures.incomplete();
             let left = tries == null ? 3 : tries;
             let fail = e => {
-                if (--left > 0 && this.isWriteConflict(e))
+                // a PointerCAS says that the account was written to, not that this file was
+                if (--left > 0 && (this.isWriteConflict(e) || /PointerCAS/.test(this.errText(e))))
                     setTimeout(run, 1000);
                 else
                     future.completeExceptionally(e);

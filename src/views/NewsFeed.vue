@@ -245,6 +245,7 @@ const fileIcon = require("../mixins/fileicon/index.js");
 const routerMixins = require("../mixins/router/index.js");
 const mixins = require("../mixins/mixins.js");
 const errors = require("../mixins/errors/index.js");
+const UriDecoder = require("../mixins/uridecoder/index.js");
 
 module.exports = {
     components: {
@@ -332,7 +333,7 @@ module.exports = {
         }
     },
     props: [],
-	mixins:[routerMixins, mixins, i18n, fileIcon, errors],
+	mixins:[routerMixins, mixins, i18n, fileIcon, errors, UriDecoder],
   	created: function() {
         let that = this;
         this.entryTree = new this.Tree(this);
@@ -1406,7 +1407,8 @@ module.exports = {
 	        return future;
         },
 	    retrieveUnSeenWithFuture: function(startIndex, requestSize, results, future) {
-	        if (! this.socialFeed.hasUnseen() ) {
+	        // by its size, as another device can have seen what this one hasn't listed yet
+	        if (startIndex >= this.socialFeed.getFeedSize()) {
 	            future.complete(results);
 	        } else {
                 var ctx = this.context;
@@ -1414,7 +1416,8 @@ module.exports = {
                 this.socialFeed.getShared(startIndex, startIndex + requestSize, ctx.crypto, ctx.network).thenApply(function(items) {
                     let allEntries = items.toArray();
                     let newIndex = startIndex + allEntries.length;
-                    that.socialFeed.setLastSeenIndex(newIndex).thenApply(function(res) {
+                    let seenElsewhere = newIndex <= that.socialFeed.getLastSeenIndex();
+                    (seenElsewhere ? peergos.shared.util.Futures.of(true) : that.socialFeed.setLastSeenIndex(newIndex)).thenApply(function(res) {
                         that.retrieveUnSeenWithFuture(newIndex, requestSize, results.concat(allEntries), future);
                     }).exceptionally(function(throwable) {
                         that.showMessage(throwable.getMessage());
@@ -1437,8 +1440,7 @@ module.exports = {
             this.socialFeed.getShared(startIndex, endIndex, ctx.crypto, ctx.network).thenApply(function(items) {
                 future.complete(items.toArray());
             }).exceptionally(function(throwable) {
-                that.showMessage(throwable.getMessage());
-                that.showSpinner = false;
+                future.completeExceptionally(throwable);
             });
             return future;
 	    },
@@ -1718,17 +1720,18 @@ module.exports = {
         },
         refresh: function() {
             this.showSpinner = true;
-            this.seenPosts = new Map();
             let lastSeenIndex = this.socialFeed.getLastSeenIndex();
-            this.entryTree = new this.Tree(this);
-            this.sharedItemsProcessedMap = new Map();
             let that = this;
-            this.socialFeed.update().thenApply(function(updated) {
+            this.retryOnConflict(() => this.socialFeed.update()).thenApply(function(updated) {
                 that.socialFeed = updated;
                 that.updateSocialFeedInstance(updated);
                 that.retrieveUnSeen(lastSeenIndex, 100, []).thenApply(function(unseenItems) {
                     that.retrieveResults(that.pageEndIndex, lastSeenIndex, []).thenApply(function(additionalItems) {
                         let items = that.filterSharedItems(unseenItems.reverse().concat(additionalItems.reverse()));
+                        // only now, as after a refresh that failed Show more adds to what is still listed
+                        that.seenPosts = new Map();
+                        that.entryTree = new that.Tree(that);
+                        that.sharedItemsProcessedMap = new Map();
                         var numberOfEntries = items.length;
                         if (numberOfEntries == 0) {
                             that.data = [];
@@ -1747,6 +1750,9 @@ module.exports = {
                     that.showMessage(throwable.getMessage());
                     that.showSpinner = false;
                 });
+            }).exceptionally(function(throwable) {
+                that.showSpinner = false;
+                that.showMessage(that.uriDecode(that.errText(throwable)));
             });
         },
     },

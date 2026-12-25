@@ -2,6 +2,7 @@ import peergos.server.Builder;
 import peergos.shared.Crypto;
 import peergos.shared.NetworkAccess;
 import peergos.shared.social.FollowRequestWithCipherText;
+import peergos.shared.social.SocialFeed;
 import peergos.shared.user.UserContext;
 import peergos.shared.user.fs.AsyncReader;
 import peergos.shared.util.PathUtil;
@@ -55,6 +56,34 @@ public class NewsFeedViewTest {
                 return null;
             }, 120_000);
             System.out.println("  ok   a friend's post and the folder and file they shared all reach the feed");
+
+            // What another device has listed already is still new here. Its writes can also make the update fail as a
+            // conflict, which is tried again. The answers are stand-ins: the feed as the server has it, and the errors.
+            String later = "Later" + s;
+            Crypto crypto = Builder.initCrypto();
+            UserContext them = signInApi(url, friend, crypto);
+            them.getUserRoot().join().mkdir(later, them.network, false, Optional.empty(), crypto).join();
+            them.shareReadAccessWith(PathUtil.get(friend, later), Set.of(me)).join();
+            SocialFeed onTheOther = signInApi(url, me, crypto).getSocialFeed().join().update().join();
+            onTheOther.setLastSeenIndex(onTheOther.getFeedSize()).join();
+            WebDriver.sleep(8000); // the page keeps the root pointer it read for 7 s
+            // the list starts after the friend's three groups and the folder, which leaves Show more something to add
+            d.script("window.__feed.pageEndIndex = 4; return 1;");
+            refresh(d, "Concurrent modification of a file or directory!", "PointerCAS:one,2,three");
+            d.waitForScript("a share seen on another device first", "[...document.querySelectorAll('#feed a')].some(a => a.textContent.trim() === " + js(later) + ")", 60_000);
+            refresh(d, "Storage+quota+reached!");
+            d.waitForScript("a failed refresh to say so and end", "[...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('Storage quota reached!'))"
+                    + " && ! document.querySelector('[aria-label=Refresh]').disabled", 30_000);
+            System.out.println("  ok   a refresh lists what another device has seen first, and one that fails says so and ends");
+
+            d.script("const f = window.__feed; f.socialFeed.getShared = () => { delete f.socialFeed.getShared;"
+                    + " const read = peergos.shared.util.Futures.incomplete(); read.completeExceptionally({getMessage: () => 'Unable to connect'}); return read; };"
+                    + " document.querySelector('.feed__more button').click(); return 1;");
+            d.waitForScript("older entries that can't be read to say so and leave the button", "[...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('Unable to connect'))"
+                    + " && ! document.querySelector('.feed__more button').disabled", 30_000);
+            d.script("document.querySelector('.feed__more button').click(); return 1;");
+            d.waitForScript("the older folder below what the failed refresh left listed", "[" + js(folder) + ", " + js(later) + "].every(n => [...document.querySelectorAll('#feed a')].some(a => a.textContent.trim() === n))", 30_000);
+            System.out.println("  ok   Show more without a connection says so, and pressed again adds the older entries");
 
             clickNear(d, theirs, "Reply");
             composer(d, reply, false);
@@ -170,6 +199,16 @@ public class NewsFeedViewTest {
                     "return JSON.stringify([...document.querySelectorAll('.Vue-Toastification__toast')].map(t => t.textContent.trim()))"));
             throw neverBuilt;
         }
+    }
+
+    /** Presses Refresh, with an update that fails with those errors, one at a time, and then gives the feed as the server has it. */
+    static void refresh(WebDriver d, String... errors) {
+        d.waitForScript("the last refresh to end", "! document.querySelector('[aria-label=Refresh]').disabled", 60_000);
+        d.script("const errors = arguments[0].split('|'), context = window.__feed.context;"
+                + " window.__feed.socialFeed.update = () => { if (errors.length == 0) return context.getSocialFeed();"
+                + "   const said = errors.shift(), f = peergos.shared.util.Futures.incomplete();"
+                + "   f.completeExceptionally({detailMessage: said, getMessage: () => said, toString: () => said}); return f; };"
+                + " document.querySelector('[aria-label=Refresh]').click(); return 1;", String.join("|", errors));
     }
 
     static String feedText(WebDriver d) {
