@@ -159,7 +159,8 @@ public class SlhdsaIdentityTest {
     /** Opens the page fresh, which sets SLH-DSA identities and hybrid writers to the given choices, as a release would */
     static void open(WebDriver d, String url, boolean slhdsa, boolean hybrid) {
         d.navigate(url + "/");
-        d.waitForScript("the sign-in card", "document.querySelectorAll('.tabs__header button').length === 3", 60_000);
+        // its form comes once it is known that no sign-in is kept, and the card shows only then
+        d.waitForScript("the sign-in form", "!!document.querySelector('[role=tabpanel] input[name=username]')", 60_000);
         d.waitForScript("peergos to load", "!!(window.peergos && peergos.shared.crypto.SigningKeyPair)", 60_000);
         d.script("peergos.shared.crypto.SigningKeyPair.setSlhdsaIdentities(arguments[0]);"
                 + "peergos.shared.crypto.SigningKeyPair.setHybridWriters(arguments[1]); return 1;", slhdsa, hybrid);

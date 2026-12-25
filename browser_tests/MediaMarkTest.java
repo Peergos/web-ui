@@ -47,7 +47,7 @@ public class MediaMarkTest {
         try {
             Fixtures.Account me = Fixtures.account(url), friend = Fixtures.account(url);
             Fixtures.uploadInto(serverDir.resolve("Peergos.jar"), url, me.name(), me.password(), FOLDER,
-                    List.of(video(), music(true), music(false), photo(), text()));
+                    List.of(video(VIDEO), music(true), music(false), photo(), text()));
             Crypto crypto = Builder.initCrypto();
             UserContext mine = signIn(url, me, crypto), theirs = signIn(url, friend, crypto);
             mine.getByPath(PathUtil.get(me.name(), FOLDER, VIDEO)).join().get()
@@ -219,12 +219,12 @@ public class MediaMarkTest {
     }
 
     /** The start of an mp4 - an ftyp box naming isom - which is all that makes a file a video here. */
-    static Path video() throws IOException {
+    static Path video(String name) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(new byte[] {0, 0, 0, 24});
         out.write("ftypisom\0\0\2\0isomiso2".getBytes(StandardCharsets.US_ASCII));
         out.write(new byte[1000]);
-        return write(VIDEO, out.toByteArray());
+        return write(name, out.toByteArray());
     }
 
     /** An ID3v2.3 tag, with the cover art in an APIC frame or a title in a TIT2 one, before a few

@@ -90,9 +90,9 @@
     >
     </FolderProperties>
     <FileDetails
-      v-if="showFileDetails && selectedFiles.length == 1"
-      :file="selectedFiles[0]"
-      v-on:hide-file-details="showFileDetails = false"
+      v-if="detailsFile != null"
+      :file="detailsFile"
+      v-on:hide-file-details="detailsFile = null"
     />
 
     <transition name="fade" mode="out-in" appear>
@@ -336,6 +336,12 @@
       @hide-gallery="back()"
       :files="sortedFiles"
       :initial-file-name="appArgs.filename"
+      :can-download="true"
+      :can-share="allowShare"
+      :can-show-details="archive == null"
+      @download="withFile($event, downloadAll)"
+      @share="withFile($event, showShareWith)"
+      @details="withFile($event, viewFileDetails)"
     >
     </Gallery>
 
@@ -653,7 +659,8 @@ module.exports = {
             showFolderProperties: false,
             // what Properties shows, filled in while it counts
             folder_properties: null,
-            showFileDetails: false,
+            // its own, as a listing that arrives meanwhile empties the selection
+            detailsFile: null,
             showAppInstallation: false,
             showAppRunner: false,
             showAppSandbox: false,
@@ -1553,6 +1560,8 @@ module.exports = {
 		closeApps() {
 		    this.previouslyOpenedApp = {path: '', filename: '', app: ''};
 		    this.showGallery = false;
+		    this.detailsFile = null;
+		    this.showShare = false;
             this.showIdentityProof = false;
 		    this.showPdfViewer = false;
 		    this.showCodeEditor = false;
@@ -2131,7 +2140,7 @@ module.exports = {
             if (this.selectedFiles.length != 1)
                 return;
             this.closeMenu();
-            this.showFileDetails = true;
+            this.detailsFile = this.selectedFiles[0];
         },
 	showToastError: function(message) {
             this.$toast.error(message, {timeout:false});
@@ -3827,6 +3836,11 @@ module.exports = {
                 });
             }
         },
+		// a file's menu acts on what is selected: so do the gallery's buttons, on the file it shows
+		withFile(file, action) {
+			this.selectedFiles = [file];
+			action();
+		},
 		downloadAll() {
 			if (this.selectedFiles.length == 0)
 				return;
