@@ -10,7 +10,7 @@
             <DialogClose @close="close"/>
         </header>
         <div class="pg-viewer__body">
-            <iframe id="pdf" :src="frameUrl()" frameBorder="0"></iframe>
+            <iframe id="pdf" ref="frame" :src="frameUrl()" frameBorder="0"></iframe>
         </div>
     </section>
 </div>
@@ -37,6 +37,9 @@ module.exports = {
     created: function() {
         this.currentFile = this.file;
         this.isFileWritable = this.file.isWritable();
+    },
+    // its own frame, on the page by now: one looked for by its id later could be the next file's
+    mounted: function() {
         this.startListener();
     },
     methods: {
@@ -47,11 +50,7 @@ module.exports = {
             return window.location.protocol + "//pdf." + window.location.host;
         },
         startListener: function() {
-	    var iframe = document.getElementById("pdf");
-	    if (iframe == null) {
-		setTimeout(this.startListener, 500);
-		return;
-	    }
+	    var iframe = this.$refs.frame;
         var that = this;
 	    // Listen for response messages from the frames.
 	    window.addEventListener('message', function (e) {
@@ -93,7 +92,7 @@ module.exports = {
 		    });
 	    });
             setTimeout(() => {
-                if (!that.isIframeInitialised)
+                if (!that.isIframeInitialised && iframe.isConnected)
                     that.$toast.error("Unable to register service worker. PDF viewer will not work offline. \nTo enable offline usage, allow 3rd party cookies for " + window.location.protocol + "//[*]." + window.location.host + "\n Note: this is not tracking", {timeout:false});
             }, 1000 * 10)
 	},
@@ -103,6 +102,8 @@ module.exports = {
                 return low + (props.sizeHigh() * Math.pow(2, 32));
     	},
         setupIFrameMessaging: function(iframe, func) {
+            if (! iframe.isConnected)
+                return; // closed meanwhile
             if (this.isIframeInitialised) {
                 func();
             } else {

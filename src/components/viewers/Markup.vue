@@ -42,7 +42,7 @@
                     :context="context">
             </Gallery>
             <!-- the page's frame is added here once the file is known -->
-            <div id="md-container" style="position:relative;display:flex;flex:1 1 auto;min-width:0;"></div>
+            <div id="md-container" ref="container" style="position:relative;display:flex;flex:1 1 auto;min-width:0;"></div>
         </div>
     </section>
 </div>
@@ -168,6 +168,10 @@ module.exports = {
             }
         });
     },
+    // however it is left (its button, Back, Edit): still listening, it would answer the next page's links and pictures too
+    beforeUnmount: function() {
+        window.removeEventListener('message', this.messageHandler);
+    },
     methods: {
         launchEditor: function() {
             this.openFileOrDir("editor", this.currPath, {filename:this.currFilename});
@@ -244,7 +248,9 @@ module.exports = {
             }
         },
         resetEditor: function(func) {
-            let iframe = document.getElementById("md-editor");
+            // its own frame only: a viewer closed while its file was read comes here too
+            let container = this.$refs.container;
+            let iframe = container == null ? null : container.querySelector("#md-editor");
             if (iframe != null) {
                 this.removePreviousFrame();
                 iframe.id = 'md-editor-previous';
@@ -259,7 +265,9 @@ module.exports = {
         },
         startListener: function(func) {
             let that = this;
-            let iframeContainer = document.getElementById("md-container");
+            let iframeContainer = this.$refs.container;
+            if (iframeContainer == null)
+                return; // closed meanwhile
             let iframe = document.createElement('iframe');
             iframe.id = 'md-editor';
             iframe.style.width = '100%';
@@ -276,7 +284,7 @@ module.exports = {
                 that.showSpinner = true;
                 that.setupIFrameMessaging(iframe, func);
                 setTimeout(() => {
-                    if (!that.isIframeInitialised)
+                    if (!that.isIframeInitialised && iframe.isConnected)
                         that.$toast.error("Unable to register service worker. Viewer will not work offline. \nTo enable offline usage, allow 3rd party cookies for " + window.location.protocol + "//[*]." + window.location.host + "\n Note: this is not tracking", {timeout:false});
                 }, 1000 * 10);
             });
@@ -381,7 +389,6 @@ module.exports = {
         this.showSpinner = false;
     },
     close: function () {
-        window.removeEventListener('message', this.messageHandler);
         this.$emit("hide-markup-viewer");
     },
     hasValidFileExtension: function(path, validExtensions, showErrorMessage) {

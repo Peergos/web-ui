@@ -46,6 +46,7 @@ public class Suite {
             t("upload progress while a big file goes up", () -> UploadProgressTest.run(args1));
             t("render a pdf in the pdf app", () -> PdfRenderTest.run(args1));
             t("follow markdown links", () -> MarkdownLinksTest.run(args1));
+            t("a viewer closed before it was up", () -> ViewerClosedEarlyTest.run(args1));
             t("html viewer links and images", () -> HtmlViewerTest.run(args1));
             t("paging through a big file in the hex viewer", () -> HexViewerTest.run(args1));
             t("cancel an upload", () -> CancelUploadTest.run(args1));
