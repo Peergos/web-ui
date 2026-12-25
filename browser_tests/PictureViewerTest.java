@@ -73,7 +73,7 @@ public class PictureViewerTest {
                 if (Browsers.engine(engine) == Browsers.Engine.WEBKIT)
                     System.out.println("  skip WebKitGTK's page dies with a video where a GStreamer plugin is missing, so none is opened");
                 else
-                    videos(d);
+                    videos(d, engine);
                 late(d);
                 listedAgain(d);
                 letsGo(d);
@@ -193,7 +193,7 @@ public class PictureViewerTest {
         System.out.println("  ok   a picture that can't be shown, or read, says so and offers a way on");
     }
 
-    static void videos(WebDriver d) {
+    static void videos(WebDriver d, String engine) {
         open(d, VIDEO);
         shows(d, VIDEO + " This file can't be shown here Download", "a video no browser can play to say so");
         close(d);
@@ -206,6 +206,16 @@ public class PictureViewerTest {
         System.out.println("  ok   so does a video");
 
         String sound = "document.querySelector('.slideshow-wrapper audio')", play = "const a = " + sound + "; a.muted = true; a.playbackRate = 2; a.play(); return 1;";
+        if (Browsers.engine(engine) == Browsers.Engine.SAFARI) {
+            open(d, MUSIC);
+            d.waitForScript("the sound", "!! " + sound, 20_000);
+            d.script(play);
+            WebDriver.sleep(5_000);
+            System.out.println("  skip Safari doesn't start a sound while the rest of it is held back, so none breaks off. One that isn't, 5 s on: "
+                    + d.script("const a = " + sound + "; return `at ${a.currentTime} s, paused ${a.paused}, ready ${a.readyState}, error ${a.error && a.error.code}`;"));
+            close(d);
+            return;
+        }
         holdRest(d, MUSIC);
         open(d, MUSIC);
         d.waitForScript("the sound", "!! " + sound, 20_000);
@@ -245,11 +255,11 @@ public class PictureViewerTest {
         System.out.println("  ok   a slow picture that comes in once another is on show doesn't take its place");
     }
 
-    static void listedAgain(WebDriver d) {
+    static void listedAgain(WebDriver d) throws Exception {
         open(d, SECOND);
         shows(d, SECOND + " " + WIDTHS[1], "the second picture");
-        d.script("const c = document.createElement('canvas'); c.width = c.height = 40; c.toBlob(b =>"
-                + " window.__drive.uploadFiles({target: {files: [new File([b], 'view-0.png', {type: 'image/png'})]}})); return 1;");
+        d.script("window.__drive.uploadFiles({target: {files: [new File([Uint8Array.from(atob(arguments[0]), c => c.charCodeAt(0))],"
+                + " 'view-0.png', {type: 'image/png'})]}}); return 1;", Base64.getEncoder().encodeToString(Files.readAllBytes(picture("view-0.png", 40))));
         d.waitForScript("the uploaded picture listed, before the others", "window.__drive.files.some(f => f.getName() === 'view-0.png')"
                 + " && window.__drive.files.every(f => ! f.isWrapper)", 60_000);
         shows(d, SECOND + " " + WIDTHS[1], "the picture on show to stay, with its name");
