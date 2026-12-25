@@ -34,7 +34,7 @@
         />
         <Spinner v-if="showSpinner" :message="spinnerMessage"></Spinner>
         <div class="pg-viewer__body">
-            <iframe id="editor" :src="frameUrl()" frameBorder="0"></iframe>
+            <iframe id="editor" ref="frame" :src="frameUrl()" frameBorder="0"></iframe>
         </div>
     </section>
 </div>
@@ -78,6 +78,9 @@ module.exports = {
         this.currentFile = this.file;
         this.currentFilename = this.file.getName();
         this.isFileWritable = this.file.isWritable();
+    },
+    // its own frame, on the page by now: one looked for by its id later could be the next file's
+    mounted: function() {
         this.startListener();
     },
     mixins:[UriDecoder],
@@ -95,11 +98,7 @@ module.exports = {
         },
         startListener: function() {
 	    var that = this;
-	    var iframe = document.getElementById("editor");
-	    if (iframe == null) {
-    		setTimeout(that.startListener, 1000);
-	    	return;
-	    }
+	    var iframe = this.$refs.frame;
         // Listen for response messages from the frames.
         window.addEventListener('message', function (e) {
             // Normally, you should verify that the origin of the message's sender
@@ -208,7 +207,7 @@ module.exports = {
             console.log(throwable.getMessage());
         });
             setTimeout(() => {
-                if (!that.isIframeInitialised)
+                if (!that.isIframeInitialised && iframe.isConnected)
                     that.$toast.error("Unable to register service worker. Editor will not work offline. \nTo enable offline usage, allow 3rd party cookies for " + window.location.protocol + "//[*]." + window.location.host + "\n Note: this is not tracking", {timeout:false});
             }, 1000 * 10)
 	},
@@ -220,6 +219,8 @@ module.exports = {
 	},
 
 	setupIFrameMessaging: function(iframe, func) {
+        if (! iframe.isConnected)
+            return; // closed meanwhile
         if (this.isIframeInitialised) {
             func();
         } else {
@@ -233,7 +234,7 @@ module.exports = {
 	    if(this.saving) {
 	        return;
 	    }
-	    var iframe = document.getElementById("editor");
+	    var iframe = this.$refs.frame;
 	    this.expectingSave = true;
 	    iframe.contentWindow.postMessage({type:"save"}, '*');
 	},
