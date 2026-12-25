@@ -1551,6 +1551,7 @@ module.exports = {
                 },
 
 		closeApps() {
+		    this.previouslyOpenedApp = {path: '', filename: '', app: ''};
 		    this.showGallery = false;
             this.showIdentityProof = false;
 		    this.showPdfViewer = false;
@@ -1608,7 +1609,6 @@ module.exports = {
         },
 	    openInApp(args, app) {
                 if (app == null || app == "" || app == "Drive") {
-                    this.previouslyOpenedApp = {path: '', filename: '', app: ''};
                     this.closeApps();
                     return;
                 }
