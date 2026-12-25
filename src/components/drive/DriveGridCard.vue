@@ -211,7 +211,7 @@ module.exports = {
 .grid-card {
 	/* Named so the touch rules below can be derived from them rather than repeating a
 	   pixel figure per width: the picture's shape, and the height of the row under it. */
-	--tile-ratio: 4 / 3;
+	--tile-ratio: 1 / 1;
 	--row-height: 36px;
 
 	position: relative;
@@ -272,9 +272,9 @@ module.exports = {
 	background-color: var(--pg-surface-2);
 }
 
-/* the whole picture, as a file manager shows it */
+/* it fills its place, as drives and photo apps show one: a thumbnail that isn't square loses two edges */
 .grid-card .cover {
-	object-fit: contain;
+	object-fit: cover;
 	object-position: center center;
 }
 
@@ -305,7 +305,7 @@ module.exports = {
 }
 
 .grid-card .card__icon {
-	padding: 40px 0;
+	padding: 33% 0;
 	color: var(--pg-muted);
 }
 

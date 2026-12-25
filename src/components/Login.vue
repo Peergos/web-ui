@@ -1,5 +1,5 @@
 <template>
-	<div class="app-login pg-auth" v-if="!autoLoggingIn">
+	<div class="app-login pg-auth" v-if="stage === 'form'">
 		<FormUsername v-model="username" :placeholder="translate('LOGIN.USERNAME')" autocomplete="username" @keyup.enter="login()"/>
 		<MultiFactorAuth
 			v-if="showMultiFactorAuth"
@@ -42,13 +42,15 @@ module.exports = {
 		FormUsername,
 		MultiFactorAuth,
 	},
+	emits: ['initApp', 'stage'],
 	data() {
 		return {
 			username: '',
             password: '',
             stayLoggedIn: false,
             isLoggingIn: false,
-            autoLoggingIn: true,
+            // whether a kept sign-in opens by itself, null until that is known
+            autoLoggingIn: null,
             showMultiFactorAuth: false,
 		};
 	},
@@ -66,8 +68,18 @@ module.exports = {
 		isLocalhost() {
 			return loopback.isLoopbackHost(window.location.hostname);
 		},
+		// 'form', which is also where it says that the server can't be reached, or 'opening' while a kept
+		// sign-in opens by itself; null until that is known
+		stage() {
+			if (this.autoLoggingIn === false || (this.network == null && !this.networkLoading))
+				return 'form';
+			return this.autoLoggingIn ? 'opening' : null;
+		},
 	},
 	watch: {
+		stage(stage) {
+			this.$emit('stage', stage);
+		},
 		network(newNetwork) {
 			if (newNetwork != null) {
 				setTimeout(() => this.autoLogin(), 0);
@@ -78,6 +90,12 @@ module.exports = {
 
 	mounted() {
                 setTimeout(() => this.autoLogin(), 0);
+		// a browser that doesn't say what it keeps still gets the form
+		setTimeout(() => this.setKept(false), 1000);
+	},
+	// another tab is opened, as by a link to sign up, and its form shows whatever this one was to do
+	beforeUnmount() {
+		this.$emit('stage', 'form');
 	},
 	methods: {
 		...Vuex.mapActions([
@@ -86,7 +104,8 @@ module.exports = {
 		autoLogin() {
 		    // bypass login on DEV
 			if (this.network == null) {
-				this.autoLoggingIn = false;
+				// looked for before there is a network, so that the form isn't shown and then taken away
+				getRootKeyEntryFromCacheProm().thenApply(kept => this.setKept(kept != null)).exceptionally(t => this.setKept(false));
 				return;
 			}
 			let devLogin = false;
@@ -97,6 +116,7 @@ module.exports = {
 				    this.username = queryUsername
 				    this.password = query.get("password")
 				    devLogin = true;
+				    this.autoLoggingIn = false;
 				    this.login()
 				}
 		    }
@@ -111,6 +131,7 @@ module.exports = {
                 };
                 getRootKeyEntryFromCacheProm().thenCompose(rootKeyPair => that.forgetIfPasswordChanged(rootKeyPair)).thenApply(function (rootKeyPair) {
                     if (rootKeyPair != null) {
+                        that.autoLoggingIn = true;
                         let loginRoot = peergos.shared.crypto.symmetric.SymmetricKey.fromByteArray(rootKeyPair.rootKey);
                         directGetEntryDataFromCacheProm(rootKeyPair.username).thenApply(function (entryPoints) {
                             if (entryPoints == null) {
@@ -154,6 +175,10 @@ module.exports = {
                 }).exceptionally(unread);
             }
 		},
+		setKept(kept) {
+			if (this.autoLoggingIn == null)
+				this.autoLoggingIn = kept;
+		},
 		// A password change gives the account a new salt. A sign-in kept from before then still holds the
 		// account's keys and would go on working, so it is forgotten.
 		forgetIfPasswordChanged(rootKeyPair) {
@@ -161,7 +186,6 @@ module.exports = {
 		        return peergos.shared.util.Futures.of(rootKeyPair);
 		    const that = this;
 		    this.autoLoggingIn = true;
-		    this.$toast.info(this.translate('LOGIN.SIGNING_IN'), {id: 'login', timeout: false});
 		    // with no answer, or a cached one on a slow link, it opens as before, and a later start ends it
 		    return peergos.shared.user.UserContext.getLoginSalt(rootKeyPair.username, this.network)
 		        .exceptionally(t => rootKeyPair.salt)

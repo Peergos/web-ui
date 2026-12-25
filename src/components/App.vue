@@ -91,7 +91,12 @@
 				</div>
 			</div>
 
-			<AppTabs ref="tabs">
+			<!-- a kept sign-in opens: no form, as password managers would take it as one to fill in -->
+			<div v-if="signInStage === 'opening'" class="login-register__opening" role="status">
+				<div class="pg-bar"><span></span></div>
+				<p>{{ translate("LOGIN.SIGNING_IN") }}</p>
+			</div>
+			<AppTabs ref="tabs" v-show="signInStage === 'form'">
 				<p class="pg-callout demo-warning" v-if="isDemo">
 					<span><strong>WARNING:</strong> This is a demo server and all data
 					will be cleared periodically. If you want to create a
@@ -99,7 +104,7 @@
 					<a href="https://peergos.net?signup=true">here</a>.</span>
 				</p>
                                 <AppTab :title="translate('APP.LOGIN')">
-					<Login @initApp="init()" />
+					<Login @initApp="init()" @stage="stage => signInStage = stage" />
 				</AppTab>
                                 <AppTab :title="translate('MIRROR.TITLE')">
                                         <Mirror />
@@ -243,6 +248,8 @@ module.exports = {
 	data() {
 		return {
 		    token: "",
+                    // what the sign-in page shows: the card with its 'form', or a kept sign-in 'opening'
+                    signInStage: null,
                     showLinkPassword: false,
                     // the reason a secret link could not be opened, shown in place of the loading page
                     secretLinkError: null,
@@ -850,6 +857,17 @@ module.exports = {
 .login-register__home:focus-visible {
 	outline: 2px solid var(--pg-focus);
 	outline-offset: 4px;
+}
+
+.login-register__opening {
+	color: var(--pg-muted);
+	text-align: center;
+}
+
+/* as wide as the logo above it */
+.login-register__opening .pg-bar {
+	width: 180px;
+	margin: 0 auto 16px;
 }
 
 /* the desktop app's server: a chip above the card, with a way into its settings */

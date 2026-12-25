@@ -19,6 +19,8 @@ import java.util.*;
  *  as a photo, so it wears a mark - a play glyph or a speaker - in the drive's grid and list and
  *  in the news feed. A photo wears none, and nor does a file without a thumbnail.
  *
+ *  In the grid the thumbnail fills a square place, and the name is under that, not over it.
+ *
  *  Only a browser makes a video's thumbnail, from a video it can decode, and CI has nothing to
  *  make one with. The mark goes by the file's type and its having a thumbnail, so the video here
  *  is an mp4 header given a thumbnail over the api, which is what a browser upload stores. The
@@ -75,6 +77,12 @@ public class MediaMarkTest {
                     expectNone(seen, PHOTO, true, view);
                     expectNone(seen, SILENT, false, view);
                     expectNone(seen, TEXT, false, view);
+                    if (grid) {
+                        for (String name : List.of(VIDEO, MUSIC, PHOTO, TEXT))
+                            if (! Boolean.TRUE.equals(seen.get(name).get("tile")))
+                                throw new AssertionError("The picture of " + name + " should fill a square place with the name under it, but has " + seen.get(name));
+                        System.out.println("  ok   a tile's picture fills a square place, and its name begins where that ends");
+                    }
                     System.out.println("  ok   in the " + view + " the video and the music wear their marks"
                             + " inside the picture, clear of its controls, and a tap on one reaches the picture;"
                             + " the photo and the files without a thumbnail wear none");
@@ -115,6 +123,11 @@ public class MediaMarkTest {
                 + "   const mark = item.querySelector('.media-mark');"
                 + "   const out = {name: label ? label.textContent.trim() : '', thumb: !! img && img.complete && img.naturalWidth > 0,"
                 + "     alt: img ? img.getAttribute('alt') : null, mark: mark ? mark.getAttribute('aria-label') : null};"
+                + "   if (view === 'grid') {"
+                + "     const place = box(img || item.querySelector('.card__icon'));"
+                + "     out.tile = Math.abs(place.width - place.height) < 1 && (! img || getComputedStyle(img).objectFit === 'cover')"
+                + "       && box(item.querySelector('figcaption')).top > place.bottom - 0.5;"
+                + "   }"
                 + "   if (mark && img) {"
                 + "     item.scrollIntoView({block: 'center'});"
                 + "     const m = box(mark), p = box(img), use = mark.querySelector('use'), glyph = use.getBBox();"
