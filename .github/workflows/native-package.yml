@@ -17,12 +17,10 @@ jobs:
             arch: x64
           - os: ubuntu-24.04-arm
             arch: aarch64
+          # Also builds the Intel package: GitHub is retiring its Intel macOS runners, and
+          # jpackage bundles the runtime it runs on, so an x64 JDK under Rosetta produces it.
           - os: macos-latest
             arch: aarch64
-          # GitHub is retiring its Intel macOS runners. jpackage bundles the runtime it
-          # runs on, so an x64 JDK under Rosetta produces the Intel package.
-          - os: macos-latest
-            arch: x64
           - os: windows-latest
             arch: x64
       fail-fast: false
@@ -30,8 +28,16 @@ jobs:
     - uses: actions/checkout@v6
     - uses: ilammy/msvc-dev-cmd@v1
     - name: Install Rosetta
-      if: runner.os == 'macOS' && matrix.arch == 'x64'
+      if: runner.os == 'macOS'
       run: softwareupdate --install-rosetta --agree-to-license
+    - name: Set up x64 JDK
+      id: jdk-x64
+      if: runner.os == 'macOS'
+      uses: actions/setup-java@v5
+      with:
+        distribution: zulu
+        java-version: 25
+        architecture: x64
     - name: Set up JDK
       uses: actions/setup-java@v5
       with:
@@ -70,6 +76,9 @@ jobs:
         cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles
     - name: Build with Ant
       run: ant -noinput -buildfile build.xml peergos_submodule_sync dist
+    - name: Keep unspecialised jar
+      if: runner.os == 'macOS'
+      run: cp server/Peergos.jar $RUNNER_TEMP/Peergos.jar
     - name: Package for host OS
       if: runner.os != 'Linux'
       shell: bash
@@ -108,4 +117,34 @@ jobs:
         name: ${{ env.artifact2 }}
         path: "./packager/${{ env.artifact2 }}"
         archive: false
-    
+    - name: Reset packager for x64
+      if: runner.os == 'macOS'
+      run: |
+        git clean -fdxq packager
+        git checkout -- packager
+        cp $RUNNER_TEMP/Peergos.jar server/Peergos.jar
+    - name: Package for macOS x64
+      if: runner.os == 'macOS'
+      env:
+        JAVA_HOME: ${{ steps.jdk-x64.outputs.path }}
+      run: |
+        export PATH="$JAVA_HOME/bin:$PATH"
+        cd packager && java PackagePeergos.java
+    - name: Notarise x64 with Apple
+      if: runner.os == 'macOS'
+      run: |
+        xcrun notarytool submit ./packager/${{ env.artifact }} --wait --apple-id ${{ secrets.APPLE_ID }} --team-id ${{ secrets.TEAM_ID }} --password ${{ secrets.NOTARISE_PASSWORD }} >> packager/notary.output
+        cd packager && java GetNotaryId.java
+        xcrun stapler staple ${{ env.artifact }}
+    - name: Download x64 notary log from Apple
+      if: runner.os == 'macOS'
+      run: |
+        xcrun notarytool log ${{ env.notaryid }} --apple-id ${{ secrets.APPLE_ID }} --team-id ${{ secrets.TEAM_ID }} --password ${{ secrets.NOTARISE_PASSWORD }} developer_log.json
+        cat developer_log.json
+    - name: Upload x64 package artifact
+      if: runner.os == 'macOS'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ env.artifact }}
+        path: "./packager/${{ env.artifact }}"
+        archive: false
