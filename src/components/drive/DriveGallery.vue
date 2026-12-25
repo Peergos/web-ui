@@ -7,6 +7,27 @@
 					<h2 class="pg-gallery__title">{{ currentName }}</h2>
 				</template>
 				<span v-else class="pg-gallery__spacer"></span>
+				<template v-if="isImage(currentFile) && problem == null">
+					<button type="button" class="pg-icon-btn pg-gallery__zoom" :aria-label="translate('GALLERY.ZOOM.OUT')" :title="translate('GALLERY.ZOOM.OUT')"
+					        :disabled="! canZoomOut" @click="zoomBy(1 / 1.5)">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35M8 11h6"/></svg>
+					</button>
+					<button type="button" class="pg-icon-btn pg-gallery__zoom" :aria-label="translate('GALLERY.ZOOM.IN')" :title="translate('GALLERY.ZOOM.IN')"
+					        :disabled="! canZoomIn" @click="zoomBy(1.5)">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35M8 11h6M11 8v6"/></svg>
+					</button>
+				</template>
+				<div v-if="canDownload" class="pg-gallery__actions">
+					<button v-if="canShowDetails" type="button" class="pg-icon-btn" :aria-label="translate('DRIVE.DETAILS')" :title="translate('DRIVE.DETAILS')" @click="$emit('details', currentFile)">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+					</button>
+					<button v-if="canShare" type="button" class="pg-icon-btn" :aria-label="translate('DRIVE.SHARE')" :title="translate('DRIVE.SHARE')" @click="$emit('share', currentFile)">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+					</button>
+					<button type="button" class="pg-icon-btn" :aria-label="translate('DRIVE.DOWNLOAD')" :title="translate('DRIVE.DOWNLOAD')" @click="$emit('download', currentFile)">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+					</button>
+				</div>
 				<DialogClose @close="close"/>
 			</header>
 			<Spinner v-if="showSpinner"></Spinner>
@@ -18,8 +39,14 @@
                 :consumer_func="warning_consumer_func">
             </Warning>
             <div id="slideshow-container" class="pg-gallery__stage">
-            	<div id="slideshow-wrapper-id" class="slideshow-wrapper">
+            	<!-- a video or audio goes in here; a picture, or word of what went wrong, is drawn in its place -->
+            	<div v-show="problem == null" id="slideshow-wrapper-id" class="slideshow-wrapper">
             	</div>
+            	<GalleryPicture v-if="isImage(currentFile) || problem != null" ref="picture" :key="currentName" :class="swiped"
+            	                :url="url" :name="currentName" :problem="problem" :thumbnail="problem == null || currentFile == null ? '' : currentFile.getBase64Thumbnail()"
+            	                :canDownload="canDownload" :hasPrevious="fileIndex > 0" :hasNext="fileIndex < showableFiles.length - 1"
+            	                @zoom="z => { canZoomIn = z.canZoomIn; canZoomOut = z.canZoomOut; }" @swipe="swipe" @unshowable="problem = 'GALLERY.UNSHOWABLE'"
+            	                @retry="update" @download="$emit('download', currentFile)"/>
             	<template v-if="showableFiles != null && showableFiles.length > 1">
             		<!-- the gallery does not wrap round: at either end the way on is shown, and closed -->
             		<button id="slideshow-prev" type="button" class="pg-gallery__arrow pg-gallery__arrow--prev" aria-label="Previous"
@@ -38,30 +65,38 @@
 
 <script>
 const DialogClose = require("../dialog/DialogClose.vue");
+const GalleryPicture = require("./GalleryPicture.vue");
 const Spinner = require("../spinner/Spinner.vue");
 const Warning = require('../Warning.vue');
 const downloaderMixins = require("../../mixins/downloader/index.js");
+const i18n = require("../../i18n/index.js");
 
 module.exports = {
 	components: {
 	    DialogClose,
+	    GalleryPicture,
     	Spinner,
 	    Warning,
 	},
 	data() {
 	    return {
-                cache:{},
 		    showSpinner: false,
+		    // the picture on show, as a blob url, or the name of the text to say in its place
+		    url: null,
+		    problem: null,
+		    canZoomIn: false,
+		    canZoomOut: false,
+		    swiped: null,
 		    fileIndex: 0,
-		    pinging: false,
             showWarning: false,
 		    warning_message: "",
 		    warning_body: "",
 		    warning_consumer_func: () => {}
 		};
 	},
-	props: ["files", "initialFileName", "hideGalleryTitle"],
-	mixins: [downloaderMixins],
+	// canDownload, canShare, canShowDetails: what the view it is in can do with a file, asked by an event of that name
+	props: ["files", "initialFileName", "hideGalleryTitle", "canDownload", "canShare", "canShowDetails"],
+	mixins: [downloaderMixins, i18n],
 	computed: {
 		...Vuex.mapState([
 			'context',
@@ -76,13 +111,32 @@ module.exports = {
 				return is_image || is_video || is_audio;
 			});
 		},
-        currentName() {
+        currentFile() {
             let showable = this.showableFiles;
-            let file = showable == null ? null : showable[this.fileIndex];
+            return showable == null ? null : showable[this.fileIndex];
+        },
+        currentName() {
+            let file = this.currentFile;
             return file == null ? '' : file.getFileProperties().name;
         },
 	},
+	watch: {
+		// an upload or a change of sharing has the folder listed again behind what is on show: stay with that
+		showableFiles(files) {
+			let index = files.findIndex(f => f.getFileProperties().name == this.showing);
+			if (index >= 0)
+				this.fileIndex = index;
+			else if (files.length == 0)
+				this.close();
+			else {
+				this.fileIndex = Math.min(this.fileIndex, files.length - 1);
+				this.update();
+			}
+		}
+	},
 	created() {
+	    // files read whole, by name: {url: the blob url once it is in, future: of that url}
+	    this.reads = {};
 	    var showable = this.showableFiles;
 	    for (var i = 0; i < showable.length; i++) {
 		    if (showable[i].getFileProperties().name == this.initialFileName) {
@@ -90,8 +144,10 @@ module.exports = {
 		        break;
 		    }
         }
+	    this.showing = this.currentName;
 	    console.log("Set initial gallery index to " + this.fileIndex);
 	    window.addEventListener("keyup", this.keyup);
+	    window.addEventListener("keydown", this.keydown);
 	},
 	mounted() {
         let that = this;
@@ -108,8 +164,10 @@ module.exports = {
 	// word to it - the keys and the streaming ping go with it
 	beforeUnmount() {
 	    window.removeEventListener("keyup", this.keyup);
-	    this.pinging = false;
+	    window.removeEventListener("keydown", this.keydown);
 	    this.releaseStream();
+	    this.showing = null;
+	    this.letGoExcept([]);
 	},
 	methods: {
 		close() {
@@ -130,12 +188,36 @@ module.exports = {
             this.showWarning = false;
 		},
 
+		// a dialog over the gallery, its own warning or the drive's share, has the keys to itself
+		isUnderDialog() {
+			return document.querySelector(".pg-dialog") != null;
+		},
+
 		keyup(e) {
-    		e.preventDefault();
+			if (this.isUnderDialog()) return;
 			if (e.key === "ArrowLeft") this.previous();
 			else if (e.key === "ArrowRight") this.next();
             else if (e.key === "ArrowUp") this.start();
             else if (e.key === "ArrowDown") this.end();
+		},
+
+		// as they go down, when a ctrl held with them says they are the browser's own zoom
+		keydown(e) {
+			if (e.ctrlKey || e.metaKey || e.altKey || this.isUnderDialog()) return;
+			if (e.key === "+" || e.key === "=") this.zoomBy(1.5);
+			else if (e.key === "-") this.zoomBy(1 / 1.5);
+			else if (e.key === "0") this.zoomBy(0);
+		},
+
+		zoomBy(factor) {
+			if (this.$refs.picture != null)
+				this.$refs.picture.zoomBy(factor);
+		},
+
+		swipe(toNext) {
+			if (toNext) this.next();
+			else this.previous();
+			this.swiped = toNext ? "gallery-picture--next" : "gallery-picture--previous";
 		},
 
 		start() {
@@ -152,10 +234,10 @@ module.exports = {
             }
 		},
 
-		startPing(pingUrl) {
-			if (!this.pinging) return;
+		startPing(pingUrl, stream) {
+			if (stream.released) return;
 			this.sendPingRequest(pingUrl);
-			setTimeout(() => this.startPing(pingUrl), 5000);
+			setTimeout(() => this.startPing(pingUrl, stream), 5000);
 		},
 		sendPingRequest(url) {
             var req = new XMLHttpRequest();
@@ -199,6 +281,11 @@ module.exports = {
 		},
         addMediaHandlers(mediaElement, file) {
             let that = this;
+            // one it can't play, or that broke off
+            mediaElement.onerror = () => {
+                if (mediaElement.isConnected && that.problem == null)
+                    that.problem = mediaElement.error.code === MediaError.MEDIA_ERR_NETWORK ? "GALLERY.LOAD.ERROR" : "GALLERY.UNSHOWABLE";
+            };
             if ('mediaSession' in navigator) {
                 let thumbnail = file.getBase64Thumbnail();
                 navigator.mediaSession.metadata = new MediaMetadata({
@@ -226,13 +313,15 @@ module.exports = {
                 });
             }
         },
-        updateMediaElement(index, url) {
+        updateMediaElement(file, url) {
             let that = this;
-            let file = this.showableFiles[index];
+            if (this.isImage(file)) {
+                this.url = url;
+                return;
+            }
             this.$nextTick(function () {
                 let wrapper = document.getElementById("slideshow-wrapper-id");
                 wrapper.innerText = '';
-                wrapper.style.overflow = '';
                 if(that.isVideo(file)) {
                     wrapper.style.backgroundImage = '';
                     let vid = document.createElement('video');
@@ -251,83 +340,42 @@ module.exports = {
                     audio.setAttribute('src', url);
                     wrapper.appendChild(audio);
                     that.addMediaHandlers(audio, file);
-                } else {
-                    wrapper.innerText = '';
-                    let img = new Image();
-                    img.src = url;
-                    img.classList.add("image-display");
-                    let isZoomed = false;
-                    function updateZoomCursor() {
-                        if (!img.naturalWidth) return;
-                        let scale = Math.min(wrapper.clientWidth / img.naturalWidth, wrapper.clientHeight / img.naturalHeight);
-                        img.style.cursor = scale < 1 ? 'zoom-in' : '';
-                    }
-                    img.addEventListener('load', updateZoomCursor);
-                    updateZoomCursor();
-                    img.addEventListener('click', function(e) {
-                        let cW = wrapper.clientWidth;
-                        let cH = wrapper.clientHeight;
-                        let iW = img.naturalWidth;
-                        let iH = img.naturalHeight;
-                        if (!isZoomed) {
-                            let scale = Math.min(cW / iW, cH / iH);
-                            if (scale >= 1) return;
-                            let rect = wrapper.getBoundingClientRect();
-                            let cx = e.clientX - rect.left;
-                            let cy = e.clientY - rect.top;
-                            let paddingLeft = (cW - iW * scale) / 2;
-                            let paddingTop = (cH - iH * scale) / 2;
-                            let natX = Math.max(0, Math.min(iW, (cx - paddingLeft) / scale));
-                            let natY = Math.max(0, Math.min(iH, (cy - paddingTop) / scale));
-                            isZoomed = true;
-                            img.classList.remove('image-display');
-                            img.classList.add('image-display-zoomed');
-                            wrapper.style.overflow = 'auto';
-                            img.style.cursor = 'zoom-out';
-                            // Force layout so image is at natural size before reading offsetWidth
-                            void img.offsetWidth;
-                            // If the image is narrower/shorter than the viewport, center it
-                            // with margins so it doesn't sit at the top-left corner
-                            let marginLeft = Math.max(0, (cW - iW) / 2);
-                            let marginTop  = Math.max(0, (cH - iH) / 2);
-                            img.style.marginLeft = marginLeft + 'px';
-                            img.style.marginTop  = marginTop  + 'px';
-                            // When margin > 0 the image fits in that axis so scroll
-                            // clamps to 0 anyway; margin handles centering in that case.
-                            wrapper.scrollLeft = marginLeft + natX - cW / 2;
-                            wrapper.scrollTop  = marginTop  + natY - cH / 2;
-                        } else {
-                            isZoomed = false;
-                            img.classList.remove('image-display-zoomed');
-                            img.classList.add('image-display');
-                            img.style.marginLeft = '';
-                            img.style.marginTop  = '';
-                            wrapper.style.overflow = '';
-                            updateZoomCursor();
-                        }
-                    });
-                    wrapper.appendChild(img);
                 }
             });
         },
         update() {
             this.releaseStream();
-            let index = this.fileIndex;
-            if (this.cache[index] != null) {
-                this.updateMediaElement(index, this.cache[index]);
-                this.prefetch(index + 1);
-                return;
-            }
-			let file = this.showableFiles[this.fileIndex];
-			if (file.isDirectory()) return;
+			let file = this.currentFile;
 			let props = file.getFileProperties();
 			let that = this;
+			// what was on show goes at once, and its sound: the title already names the next one
+			document.getElementById("slideshow-wrapper-id").innerText = '';
+			this.url = null;
+			this.problem = null;
+			this.swiped = null;
+			this.showing = props.name;
+			// a slow one can come in after the gallery has moved on, or closed
+			let isShowing = () => that.showing === props.name;
+			let failed = function (throwable) {
+				console.log(throwable);
+				if (! isShowing()) return;
+				that.showSpinner = false;
+				that.problem = "GALLERY.LOAD.ERROR";
+				that.releaseStream();
+			};
+			if (file.isDirectory()) return;
 			this.showSpinner = true;
+			// one just listed again is a stand-in that says it is empty until its file has been read
+			if (file.isWrapper) {
+				file.getFile().thenApply(f => isShowing() && that.update()).exceptionally(failed);
+				return;
+			}
 
 			let isLargeAudioFile =
 				that.isAudio(file) && that.getFileSize(props) > 1024 * 1024 * 5;
+			let isRead = this.reads[props.name] != null && this.reads[props.name].url != null;
 			if (
-				that.supportsVideoStreaming() &&
+				! isRead && that.supportsVideoStreaming() &&
 				(that.isVideo(file) || isLargeAudioFile)
 			) {
 				let size = that.getFileSize(props);
@@ -345,7 +393,22 @@ module.exports = {
 						this.cancelled.add(uuid);
 					};
 					this.stream = function (seekHi, seekLo, length, uuid) {
+						this.latest = uuid;
 						let work = function (thatRef, header) {
+							// what was read before plays on: it is said once that has run out, unless the player asks for more
+							let broke = function (throwable, time = null) {
+								setTimeout(() => {
+									if (thatRef.released || thatRef.latest !== uuid) return;
+									let media = document.getElementById("slideshow-wrapper-id").firstChild;
+									// Firefox says it has enough to go on even then, so by its clock
+									let stuck = media == null || media.currentTime === time &&
+										(media.readyState < media.HAVE_CURRENT_DATA || ! media.paused && ! media.ended);
+									if (stuck)
+										failed(throwable);
+									else
+										broke(throwable, media.currentTime);
+								}, 500);
+							};
 							var currentSize = length;
 							var blockSize = currentSize > this.maxBlockSize ? this.maxBlockSize: currentSize;
 							let pump = function (reader) {
@@ -369,7 +432,7 @@ module.exports = {
 													: currentSize;
 											thatRef.writer.write(data);
 											return pump(reader);
-										});
+										}).exceptionally(broke);
 								} else {
 									var future = peergos.shared.util.Futures.incomplete();
 									future.complete(true);
@@ -382,14 +445,14 @@ module.exports = {
 							update.thenCompose(function (reader) {
 								return reader
 									.seekJS(seekHi, seekLo)
-									.thenApply(function (seekReader) {
+									.thenCompose(function (seekReader) {
 										var readerFuture = peergos.shared.util.Futures.incomplete();
 										readerFuture.complete(seekReader);
 										if (! thatRef.released)
 											thatRef.readerFuture = readerFuture;
 										return pump(seekReader);
 									});
-							});
+							}).exceptionally(broke);
 						};
 						if (this.released)
 							return;
@@ -401,10 +464,10 @@ module.exports = {
 				console.log("streaming data of length " + size);
 				let fileStream = streamSaver.createWriteStream("media-" + props.name, props.mimeType,
 					function (url) {
-					    that.updateMediaElement(index, url);
+					    if (context.released) return;
+					    that.updateMediaElement(file, url);
 						that.showSpinner = false;
-						that.pinging = true;
-						that.startPing(url + "/ping");
+						that.startPing(url + "/ping", context);
 					},
 					function (seekHi, seekLo, seekLength, uuid) {
 						context.stream(seekHi, seekLo, seekLength, uuid);
@@ -413,22 +476,12 @@ module.exports = {
 				context.writer = fileStream.getWriter();
 				this.streamContext = context;
 			} else {
-				file.getInputStream(this.context.network, this.context.crypto, props.sizeHigh(), props.sizeLow(),
-					function (read) {}
-				).thenCompose(function (reader) {
-					let size = that.getFileSize(props);
-					let data = convertToByteArray(new Int8Array(size));
-					return reader.readIntoArray(data, 0, data.length)
-						.thenApply(function (read) {
-                            let type = file.getFileProperties().mimeType;
-                            let blob = new Blob([data], { type: type });
-                            let url = window.URL.createObjectURL(blob);
-    						that.updateMediaElement(index, url);
-							that.showSpinner = false;
-						    console.log("Finished retrieving media of size " + data.length);
-                            that.prefetch(index + 1);
-						});
-				});
+				this.read(file).thenApply(function (url) {
+					if (! isShowing()) return;
+					that.updateMediaElement(file, url);
+					that.showSpinner = false;
+					that.prefetch();
+				}).exceptionally(failed);
 			}
 		},
 		buildHeader(uuid) {
@@ -443,33 +496,47 @@ module.exports = {
             data.set(uuidBytes, offset);
             return data;
                 },
-            prefetch(index) {
-                if (this.cache[index] != null)
-                    return;
-                if (index >= this.showableFiles.length)
-                    return;
-                if (index - 10 > 0) // keep cache small
-                    this.cache[index-10] = null;
-                let file = this.showableFiles[index];
-		if (file.isDirectory()) return;
-		let props = file.getFileProperties();
-                // only prefetch small files
-                if (this.getFileSize(props) > 10 * 1024 * 1024)
-                    return
-                let that = this;
-                file.getInputStream(this.context.network, this.context.crypto, props.sizeHigh(), props.sizeLow(),
-				    function (read) {}
-				   ).thenCompose(function (reader) {
-				       let size = that.getFileSize(props);
-				       let data = convertToByteArray(new Int8Array(size));
-				       return reader.readIntoArray(data, 0, data.length)
-					   .thenApply(function (read) {
-                                               let type = file.getFileProperties().mimeType;
-                                               let blob = new Blob([data], { type: type });
-                                               let url = window.URL.createObjectURL(blob);
-    					       that.cache[index] = url;
-					   });
-				   });
+            /** The blob url of a file read whole. It is read once, however often it is asked for meanwhile. */
+            read(file) {
+                let props = file.getFileProperties(), reads = this.reads;
+                if (reads[props.name] != null)
+                    return reads[props.name].future;
+                let read = reads[props.name] = {url: null};
+                let size = this.getFileSize(props);
+                read.future = file.getInputStream(this.context.network, this.context.crypto, props.sizeHigh(), props.sizeLow(),
+                    function (read) {}
+                ).thenCompose(function (reader) {
+                    let data = convertToByteArray(new Int8Array(size));
+                    return reader.readIntoArray(data, 0, data.length).thenApply(function (count) {
+                        read.url = window.URL.createObjectURL(new Blob([data], { type: props.mimeType }));
+                        return read.url;
+                    });
+                });
+                // one that failed can be tried again
+                read.future.exceptionally(function (throwable) {
+                    if (reads[props.name] === read)
+                        delete reads[props.name];
+                    return null;
+                });
+                return read.future;
+            },
+            letGoExcept(files) {
+                let names = files.map(f => f.getFileProperties().name);
+                for (let name of Object.keys(this.reads).filter(name => ! names.includes(name))) {
+                    this.reads[name].future.thenApply(url => window.URL.revokeObjectURL(url));
+                    delete this.reads[name];
+                }
+            },
+            // the ones either side are read ahead, so that going on, or back, shows them at once
+            prefetch() {
+                let files = this.showableFiles, index = this.fileIndex;
+                this.letGoExcept(files.slice(Math.max(0, index - 5), index + 6)); // keep memory small
+                for (let file of [files[index + 1], files[index - 1]]) {
+                    // only prefetch small files, and a stand-in doesn't say how big its file is
+                    if (file != null && ! file.isDirectory() && ! file.isWrapper
+                            && this.getFileSize(file.getFileProperties()) <= 10 * 1024 * 1024)
+                        this.read(file);
+                }
             },
 		isImage(file) {
 			if (file == null) return false;
@@ -542,17 +609,35 @@ module.exports = {
 .pg-gallery__spacer {
   flex: 1 1 auto;
 }
-.pg-gallery .pg-dialog__close {
+/* a picture that is slow to load can still be left, or closed */
+.pg-gallery > .pg-spinner {
+  pointer-events: none;
+}
+.pg-gallery .pg-dialog__close,
+.pg-gallery .pg-icon-btn {
   width: 44px;
   height: 44px;
   margin-top: 0;
   color: #ffffff;
   background-color: rgba(255, 255, 255, .1);
 }
+.pg-gallery .pg-icon-btn {
+  border: 0;
+  border-radius: 50%;
+}
+.pg-gallery .pg-icon-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.pg-gallery__actions {
+  display: flex;
+  gap: 12px;
+}
 .pg-gallery__stage {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
 }
 .pg-gallery__arrow {
   position: absolute;
@@ -581,16 +666,19 @@ module.exports = {
 .pg-gallery__arrow--next {
   right: 24px;
 }
-.pg-gallery__arrow:disabled {
+.pg-gallery__arrow:disabled,
+.pg-gallery .pg-icon-btn:disabled {
   opacity: .35;
   cursor: default;
 }
+.pg-gallery .pg-icon-btn:focus-visible,
 .pg-gallery__arrow:focus-visible {
   outline: 2px solid var(--green-200);
   outline-offset: 2px;
 }
 @media (hover: hover) {
   .pg-gallery .pg-dialog__close:hover,
+  .pg-gallery .pg-icon-btn:not(:disabled):hover,
   .pg-gallery__arrow:not(:disabled):hover {
     color: #ffffff;
     background-color: rgba(255, 255, 255, .24);
@@ -627,6 +715,18 @@ module.exports = {
   .pg-gallery__arrow--next {
     right: 16px;
   }
+  /* between them, so that the file's name keeps the bar */
+  .pg-gallery__actions {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    z-index: 30;
+    transform: translateX(-50%);
+  }
+  /* two fingers zoom, and a tap shows the full size */
+  .pg-gallery__zoom {
+    display: none;
+  }
 }
 
 .slideshow-wrapper video,
@@ -634,20 +734,6 @@ module.exports = {
   object-fit: contain;
   width:100%;
   height:100%;
-  z-index: 20;
-}
-.image-display {
-  object-fit: contain;
-  width:100%;
-  height:100%;
-  z-index: 20;
-}
-.image-display-zoomed {
-  display: block;
-  width: auto;
-  height: auto;
-  max-width: none;
-  max-height: none;
   z-index: 20;
 }
 </style>

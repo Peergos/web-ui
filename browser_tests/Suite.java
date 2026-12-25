@@ -71,6 +71,7 @@ public class Suite {
             t("a file's menu from the keyboard", () -> DriveMenuKeyboardTest.run(args1));
             t("Properties counts with its dialog open, and a folder that can't be read ends a count", () -> FolderSizeTest.run(args1));
             t("video and music thumbnails wear a mark, in the drive and the feed", () -> MediaMarkTest.run(args1));
+            t("the picture viewer: zoom, swipe, what can't be shown, and a picture that comes in late", () -> PictureViewerTest.run(args1));
             t("a long path trail opens out", () -> PathExpandTest.run(args1));
             t("what the mount page shows once mounted", () -> MountCardTest.run(args1));
             t("what the mount page says about syncing into a phone's own apps", () -> MountDeviceTest.run(args1));
