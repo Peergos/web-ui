@@ -50,7 +50,7 @@ module.exports = {
     },
     mixins:[i18n, passwordMixin, recoveryMixin],
     created: function() {
-        this.generatePassword();
+        this.password = this.generateRecoveryKey();
     },
     methods: {
         download: function() {

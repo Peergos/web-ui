@@ -1,7 +1,16 @@
+const bip39 = require("../password/bip-0039-english.json");
 const loopback = require("../loopback/index.js");
 
 module.exports = {
     methods: {
+        // 12 words of 11 bits: guesses at a recovery key are checked offline against its public commitment
+        generateRecoveryKey: function() {
+            var bytes = nacl.randomBytes(24);
+            var words = [];
+            for (var i=0; i < 12; i++)
+                words.push(bip39[((bytes[2*i] << 8) | bytes[2*i + 1]) & 2047]);
+            return words.join("-");
+        },
         copyRecoveryKey: function(key) {
             let that = this;
             navigator.clipboard.writeText(key).then(function() {
