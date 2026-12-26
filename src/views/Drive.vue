@@ -1710,6 +1710,8 @@ module.exports = {
 		        if (fileOpt.isPresent()) {
                     let file = fileOpt.get();
                     file.getLatest(that.context.network).thenApply(updated => {
+                        if (that.movedOnFrom(path, callback))
+                            return;
                         if (! updated.isDirectory()) {
                             if (that.isArchiveFile(updated.getFileProperties())) {
                                 that.openArchiveAt(updated, trimmed, "", selectedFilename, callback);
@@ -1733,6 +1735,8 @@ module.exports = {
                 } else {
                     // the path may descend into a zip archive rather than not exist
                     that.findArchive(trimmed, "", function(archiveFile, archivePath, entryPath) {
+                        if (that.movedOnFrom(path, callback))
+                            return;
                         that.openArchiveAt(archiveFile, archivePath, entryPath, selectedFilename, callback);
                     }, function() {
                         that.$toast.error(that.translate("DRIVE.MISSING.FOLDER"));
@@ -1748,6 +1752,18 @@ module.exports = {
 		    }).exceptionally(function (throwable) {
 			    that.folderNotOpened(path, throwable, selectedFilename, callback);
 		    });
+		},
+
+		/** True when the drive has opened another folder since this one was asked for, or since something
+		 *  was started in it. Its answer is then dropped: shown, it would list its files under the other
+		 *  folder's trail, and the next action would go to a folder the trail doesn't name. The folder the
+		 *  drive is in now is read on its own. Whatever waited on the callback still goes on. */
+		movedOnFrom(path, callback) {
+		    if (path == this.getPath)
+			return false;
+		    if (callback != null)
+			callback();
+		    return true;
 		},
 
 		/** The folder, or its listing, could not be read. The spinner that was put up for it
@@ -1901,6 +1917,8 @@ module.exports = {
                         if (current.capTrie.isPresent())
                             return that.context.getDirectorySharingState(directoryPath).thenApply(function (updatedSharedWithState) {
                                 return current.getChildren(that.context.crypto.hasher, that.context.network).thenApply(function (children) {
+					if (that.movedOnFrom(listedPath, callback))
+					    return;
 					that.sharedWithState = updatedSharedWithState;
 					var arr = children.toArray();
 					that.showSpinner = false;
@@ -1933,6 +1951,8 @@ module.exports = {
 			});
 			
                         current.getChildrenCapabilities(that.context.crypto.hasher, that.context.network).thenApply(function(childCaps) {
+                            if (that.movedOnFrom(listedPath, callback))
+                                return;
                             that.showSpinner = false;
                             var arr = childCaps.toArray();
                             for (idx in arr) {
@@ -1951,6 +1971,8 @@ module.exports = {
                             that.files.forEach(w => byName[w.getName()] = w);
                             const remaining = {"count":allowedFiles.length}
                             that.context.getDirectorySharingState(directoryPath).thenApply(function (updatedSharedWithState) {
+                                if (that.movedOnFrom(listedPath, callback))
+                                    return;
                                 that.sharedWithState = updatedSharedWithState;
                                 if (allowedFiles.length == 0)
                                     loginReads.finish(that.context);
@@ -2100,12 +2122,14 @@ module.exports = {
 
 		mkdir(name) {
 			this.showSpinner = true;
-			var that = this;
+			var that = this, from = this.getPath;
 			this.currentDir.mkdir(name, this.context.network, false, this.getMirrorBatId(this.currentDir), this.context.crypto)
 				.thenApply(function (updatedDir) {
+					that.updateUsage();
+					if (that.movedOnFrom(from))
+						return;
 					that.currentDir = updatedDir;
 					that.updateFiles();
-					that.updateUsage();
 					that.showSpinner = false;
 				}.bind(this)).exceptionally(function (throwable) {
 					that.showSpinner = false;
@@ -4360,7 +4384,7 @@ module.exports = {
 
 		uploadEmptyFile(filename, fileData) {
 			this.showSpinner = true;
-			let that = this;
+			let that = this, from = this.getPath;
 			// let context = this.getContext();
 			let reader = new peergos.shared.user.fs.AsyncReader.ArrayBacked(fileData);
 			this.currentDir.uploadFileJS(filename, reader, 0, fileData.length,
@@ -4369,6 +4393,8 @@ module.exports = {
 				f => peergos.shared.util.Futures.of(false),
 				transfers.never
 			).thenApply(function (res) {
+				if (that.movedOnFrom(from))
+					return;
 				that.currentDir = res;
 				that.updateFiles();
 				that.onUpdateCompletion.push(function () {
@@ -4434,9 +4460,11 @@ module.exports = {
 					return;
 				}
 				Vue.nextTick(function () {
-					let filePath = peergos.client.PathUtils.toPath(that.path, old_name);
+					let filePath = peergos.client.PathUtils.toPath(that.path, old_name), from = that.getPath;
 					file.rename(newName, that.currentDir, filePath, that.context)
 						.thenApply(function (parent) {
+							if (that.movedOnFrom(from))
+								return;
 							that.currentDir = parent;
 							that.updateFiles();
 							that.showSpinner = false;

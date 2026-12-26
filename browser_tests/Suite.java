@@ -137,6 +137,7 @@ public class Suite {
             t("a drag that lands nowhere leaves what was cut to paste", () -> DragThenPasteTest.run(args1));
             t("a file with a secret link moved, its question answered and closed, and a folder with one inside", () -> MoveSharedFileTest.run(args1));
             t("a file picked while its folder loads stays picked", () -> PickDuringLoadTest.run(args1));
+            t("a folder that answers after another was opened doesn't take the drive back", () -> DriveLoadOrderTest.run(args1));
             t("change password with an authenticator app", () -> ChangePasswordMfaTest.run(args1));
             t("a password change ends a sign-in kept on another device", () -> PasswordChangeSignOutTest.run(args1));
             t("SLH-DSA identities: a sign up makes one, a sign in moves to one, and the page keeps responding", () -> SlhdsaIdentityTest.run(args1));

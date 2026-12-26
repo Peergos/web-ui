@@ -83,6 +83,8 @@ module.exports = {
             this.showSpinner = true;
             peergos.shared.user.fs.archive.ZipReader.openJS(file, this.context.network, this.context.crypto)
                 .thenApply(function(reader) {
+                    if (that.movedOnFrom(filePath + "/" + (entryPath.length > 0 ? entryPath + "/" : ""), callback))
+                        return;
                     that.archive = {reader: reader, path: filePath, entry: entryPath, stamp: stamp, file: file};
                     that.showArchiveEntries(selectedFilename, callback);
                 }).exceptionally(function(throwable) {
