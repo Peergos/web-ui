@@ -9,6 +9,11 @@
 			<button type="button" class="pg-btn generate-password" @click="newPassword()">{{ translate("PASSWORD.GENERATE") }}</button>
 			<FormPassword v-model="password" :placeholder="translate('PASSWORD.NEW')" :passwordIsVisible="showPasswords" firstOfTwo/>
 			<FormPassword v-model="password2" :placeholder="translate('PASSWORD.REENTER')" :passwordIsVisible="showPasswords"/>
+			<label class="pg-check">
+				<input type="checkbox" v-model="passwordStolen"/>
+				<span>{{ translate("RECOVER.STOLEN") }}</span>
+			</label>
+			<p v-if="passwordStolen">{{ translate("RECOVER.STOLEN.BLURB") }}</p>
 			<button type="button" class="pg-btn pg-btn--primary" :disabled="network == null" @click="next()">{{ translate("RECOVERY.CONTINUE") }}</button>
 		</template>
 		<template v-if="step == 2">
@@ -51,6 +56,7 @@ module.exports = {
             nextRecoveryKey: '',
             downloaded: false,
             recovering: false,
+            passwordStolen: false,
         }
     },
     computed: {
@@ -88,7 +94,7 @@ module.exports = {
             this.recovering = true;
             const start = Date.now();
             peergos.shared.user.UserContext.recoverAccount(this.username, this.recoveryKey.trim(), this.password,
-                this.nextRecoveryKey, this.network, this.crypto,
+                this.nextRecoveryKey, this.passwordStolen, this.network, this.crypto,
                 { accept: (x) => (that.$toast.info(x, { id: 'recover', timeout:false })) }
             ).thenApply(function(context) {
                 that.recovering = false;
