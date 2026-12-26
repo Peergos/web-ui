@@ -304,11 +304,16 @@ module.exports = {
             // the app a link asks for, until the installed apps are known
             requestedApp: null,
             appsListed: false,
+            awaitingApps: false,
         }
     },
     props: [],
     mixins:[routerMixins, mixins, launcherMixin, sandboxMixin, i18n, sortColumn, offlineMixin, UriDecoder],
 	watch: {
+	    '$store.state.sandboxedApps.appsLoaded': function(loaded) {
+		if (loaded && this.awaitingApps)
+		    this.loadInstalledApps();
+	    },
 	    '$store.state.offline': function(isOffline) {
 		if (! isOffline && this.startRetry)
 		    this.startLauncher();
@@ -587,8 +592,10 @@ module.exports = {
         loadInstalledApps() {
             let that = this;
             if(!this.sandboxedApps.appsLoaded) {
-                setTimeout( () => { that.loadInstalledApps();}, 1000);
+                // the watcher on appsLoaded calls again, the moment they are
+                this.awaitingApps = true;
             } else {
+                this.awaitingApps = false;
                 let installedApps = that.sandboxedApps.appsInstalled.slice().filter(a => a.name != "htmlviewer");
                 for(var i=0; i < installedApps.length; i++) {
                     let appRow = installedApps[i];
@@ -861,7 +868,7 @@ module.exports = {
             this.showSpinner = true;
             let appsInstalledWithSource = this.sandboxedApps.appsInstalled.slice().filter(a => a.source.length > 0);
             let future = peergos.shared.util.Futures.incomplete();
-            this.gatherAppsWithUpdates(appsInstalledWithSource, 0, [], future);
+            this.gatherAppsWithUpdates(appsInstalledWithSource, future);
             future.thenApply(appsWithUpdates => {
                 if (appsWithUpdates.length == 0) {
                     that.updateMessage = that.translate("LAUNCHER.UPDATES.NONE");
@@ -880,23 +887,27 @@ module.exports = {
                 that.showSpinner = false;
             });
         },
-        gatherAppsWithUpdates: function(appsInstalledWithSource, index, accumulator, future) {
-            if (index == appsInstalledWithSource.length) {
-                future.complete(accumulator);
-            } else {
-                let that = this;
-                let app = appsInstalledWithSource[index];
+        // every source is read at once; the answer keeps the installed apps' order
+        gatherAppsWithUpdates: function(appsInstalledWithSource, future) {
+            let that = this;
+            let remaining = appsInstalledWithSource.length;
+            if (remaining == 0) {
+                future.complete([]);
+                return;
+            }
+            let newer = new Array(remaining).fill(false);
+            appsInstalledWithSource.forEach((app, i) => {
                 let pathStr = app.source.endsWith('/') ? app.source + 'peergos-app.json' : app.source + '/peergos-app.json';
                 // an app whose source can't be read has no update to offer
-                this.context.getByPath(pathStr).thenCompose(propsFileOpt =>
+                that.context.getByPath(pathStr).thenCompose(propsFileOpt =>
                     propsFileOpt.ref != null ? that.readJSONFile(propsFileOpt.ref) : peergos.shared.util.Futures.of(null)
                 ).exceptionally(t => null).thenApply(props => {
-                    if (props != null && that.isAppVersionNewer(app.version, props.version)) {
-                        accumulator.push(app);
-                    }
-                    that.gatherAppsWithUpdates(appsInstalledWithSource, index + 1, accumulator, future);
+                    newer[i] = props != null && that.isAppVersionNewer(app.version, props.version);
+                    if (--remaining == 0)
+                        future.complete(appsInstalledWithSource.filter((a, j) => newer[j]));
+                    return null;
                 });
-            }
+            });
         },
         isAppVersionNewer: function(existingVersionStr, sourceVersionStr) {
             try {
@@ -946,40 +957,46 @@ module.exports = {
                 return null;
             });
         },
+        /** The grid is shown at once and each icon fills in as it arrives, rather than after
+         *  every icon was read, one after another, which with many apps left it empty for long. */
         loadAppIcons: function() {
             let that = this;
-            this.loadAppIconsRecursively(this.appsList, 0, () => {
-                    that.forceAppDisplayUpdate++;
-                });
-        },
-        loadAppIconsRecursively: function(apps, index, cb) {
-            if (index == apps.length) {
-                cb();
-            } else {
-                let that = this;
-                let app = apps[index];
-                let appIndex = this.appsList.findIndex(v => v.name === app.name);
-                if (app.appIcon.length == 0 ||  (appIndex > -1 && this.appsList[appIndex].thumbnail != null)) {
-                    this.loadAppIconsRecursively(apps, index + 1, cb);
-                } else {
-                    if (app.templateIconBase64 != null && app.templateIconBase64.length > 0) {
-                        let appRow = that.appsList[appIndex];
-                        appRow.thumbnail = app.templateIconBase64;
-                        that.loadAppIconsRecursively(apps, index + 1, cb);
-                    } else {
-                        let fullPathToAppIcon = "/" + this.context.username + "/.apps/" + app.name + '/assets/' + app.appIcon;
-                        that.findFile(fullPathToAppIcon).thenApply(file => {
-                            if (file != null) {
-                               if (appIndex > -1) {
-                                   let appRow = that.appsList[appIndex];
-                                   appRow.thumbnail = file.getBase64Thumbnail();
-                               }
-                            }
-                            that.loadAppIconsRecursively(apps, index + 1, cb);
+            this.forceAppDisplayUpdate++;
+            let pending = this.appsList.filter(app => app.appIcon.length > 0 && app.thumbnail == null);
+            let fromTemplate = app => app.templateIconBase64 != null && app.templateIconBase64.length > 0;
+            pending.filter(fromTemplate).forEach(app => that.setAppThumbnail(app.name, app.templateIconBase64));
+            let toRead = pending.filter(app => ! fromTemplate(app));
+            if (toRead.length == 0)
+                return;
+            let hasher = this.context.crypto.hasher;
+            let network = this.context.network;
+            let child = (opt, name) => opt.ref == null ? peergos.shared.util.Futures.of(opt) : opt.get().getChild(name, hasher, network);
+            this.context.getByPath("/" + this.context.username + "/.apps").thenApply(appsDirOpt => {
+                if (appsDirOpt.ref == null)
+                    return null;
+                let appsDir = appsDirOpt.get();
+                toRead.forEach(app => {
+                    let names = ["assets"].concat(app.appIcon.split('/').filter(n => n.length > 0));
+                    names.reduce((found, name) => found.thenCompose(opt => child(opt, name)), appsDir.getChild(app.name, hasher, network))
+                        .thenApply(iconOpt => {
+                            if (iconOpt.ref != null && ! iconOpt.get().getFileProperties().isHidden)
+                                that.setAppThumbnail(app.name, iconOpt.get().getBase64Thumbnail());
+                            return null;
+                        }).exceptionally(t => {
+                            console.log(t);
+                            return null;
                         });
-                    }
-                }
-            }
+                });
+                return null;
+            }).exceptionally(t => {
+                console.log(t);
+                return null;
+            });
+        },
+        setAppThumbnail: function(appName, thumbnail) {
+            let appIndex = this.appsList.findIndex(v => v.name === appName);
+            if (appIndex > -1)
+                this.appsList[appIndex].thumbnail = thumbnail;
         },
         setShortcutList: function(shortcutsMap) {
             let that = this;

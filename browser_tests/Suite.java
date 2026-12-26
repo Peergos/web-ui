@@ -79,6 +79,7 @@ public class Suite {
             t("stopping a sync deletes the link it was added with, and no other", () -> SyncStopLinkTest.run(args1));
             t("the sync page says when Android holds background sync back to save battery", () -> SyncBatteryTest.run(args1));
             t("the launcher's apps and shortcuts", () -> LauncherViewTest.run(args1));
+            t("the launcher with many apps, over a slow network", () -> ManyAppsLauncherTest.run(args1));
             t("an app left open by a view change answers nothing once reopened", () -> AppLeftOpenTest.run(args1));
             t("an app put on a phone's home screen, and opened from there", () -> AppShortcutTest.run(args1));
             t("signing in with no apps installed yet", () -> NoAppsYetTest.run(args1));
