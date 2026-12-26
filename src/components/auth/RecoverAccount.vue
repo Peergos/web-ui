@@ -76,7 +76,7 @@ module.exports = {
                 return;
             }
             this.$toast.dismiss('recover');
-            this.nextRecoveryKey = this.generateWords();
+            this.nextRecoveryKey = this.generateRecoveryKey();
             this.step = 2;
         },
         download: function() {
