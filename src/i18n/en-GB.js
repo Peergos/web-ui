@@ -291,6 +291,8 @@ module.exports = {
     "RECOVERY.STATUS.SET":"Your account has a recovery key. If someone else ever takes over your account, use it on the recovery page to take it back.",
     "RECOVERY.STATUS.UPGRADE":"Change your password to upgrade your account before setting a recovery key.",
     "RECOVERY.STATUS.UNAVAILABLE":"Your server doesn't support recovery keys yet.",
+    "RECOVERY.STATUS.ROTATING":"Your account is moving to a post-quantum key. Log in again later to set a recovery key.",
+    "RECOVERY.STATUS.WAITING":"Your account's new post-quantum key isn't in the routing log yet. You can set a recovery key after your server's next update.",
     "RECOVER.LINK":"Recover your account with your recovery key",
     "RECOVER.TITLE":"Recover your account",
     "RECOVER.BLURB":"If someone else has your password or has taken over your account, your recovery key takes it back. Choose a new password. Every second factor on the account will be removed, so add yours again afterwards.",
