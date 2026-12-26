@@ -281,6 +281,8 @@ module.exports = {
     "RECOVER.TITLE":"Recover your account",
     "RECOVER.BLURB":"If someone else has your password or has taken over your account, your recovery key takes it back. Choose a new password. Every second factor on the account will be removed, so add yours again afterwards.",
     "RECOVER.KEY":"Recovery key",
+    "RECOVER.STOLEN":"Someone else knew my password",
+    "RECOVER.STOLEN.BLURB":"Every key to your files will be replaced, so whoever had your password can no longer change them or read anything new. This can take a long time for a large drive. Your friends are sent your new shared folders.",
     "RECOVER.FIELDS":"Please enter your username, recovery key and a new password",
     "RECOVER.NEW.KEY":"Your recovery key can only be used once. This is your new one. Keep it somewhere safe, away from this device. It will not be shown again.",
     "RECOVER.BUTTON":"Recover",
