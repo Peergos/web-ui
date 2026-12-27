@@ -1,7 +1,8 @@
 <template>
 	<div class="app-login pg-auth recover-account">
 		<h2>{{ translate("RECOVER.TITLE") }}</h2>
-		<template v-if="step == 1">
+		<p v-if="recoveryOpen === false">{{ translate("RECOVER.CLOSED") }}</p>
+		<template v-if="recoveryOpen && step == 1">
 			<p>{{ translate("RECOVER.BLURB") }}</p>
 			<FormUsername v-model="username" :placeholder="translate('LOGIN.USERNAME')" autocomplete="username"/>
 			<input class="recover-account__key" type="text" v-model="recoveryKey" autocomplete="off"
@@ -16,7 +17,7 @@
 			<p v-if="passwordStolen">{{ translate("RECOVER.STOLEN.BLURB") }}</p>
 			<button type="button" class="pg-btn pg-btn--primary" :disabled="network == null" @click="next()">{{ translate("RECOVERY.CONTINUE") }}</button>
 		</template>
-		<template v-if="step == 2">
+		<template v-if="recoveryOpen && step == 2">
 			<p>{{ translate("RECOVER.NEW.KEY") }}</p>
 			<div class="recovery-key">{{ nextRecoveryKey }}</div>
 			<p v-if="! downloaded">{{ translate("RECOVERY.DOWNLOAD.FIRST") }}</p>
@@ -57,7 +58,19 @@ module.exports = {
             downloaded: false,
             recovering: false,
             passwordStolen: false,
+            recoveryOpen: null,
         }
+    },
+    watch: {
+        network: {
+            immediate: true,
+            handler(network) {
+                if (network == null)
+                    return;
+                let that = this;
+                peergos.shared.user.UserContext.isRecoveryOpen(network).thenApply(open => that.recoveryOpen = open);
+            },
+        },
     },
     computed: {
         ...Vuex.mapState([

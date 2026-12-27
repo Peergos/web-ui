@@ -305,6 +305,7 @@ module.exports = {
     "RECOVER.DONE":"Your account is recovered",
     "RECOVER.ERROR":"Unable to recover your account",
     "RECOVER.BACK":"Back to sign in",
+    "RECOVER.CLOSED":"Account recovery isn't available yet. It opens once every server has been upgraded.",
     "MFA.BACKUP.REQUIRES.FACTOR":"Add an Authenticator App or Security Key before generating backup codes",
     "MFA.CONFIRM.REGENERATE.BACKUP":"This will invalidate your existing backup codes. Are you sure?",
     "MFA.CONFIRM.REMOVE.BACKUP":"Are you sure you want to remove your backup codes?",

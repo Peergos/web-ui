@@ -23,7 +23,7 @@
 		<button type="button" class="pg-btn pg-btn--primary" :disabled="isLoggingIn || network == null" @click="login()">
 			{{ translate(isLoggingIn ? 'LOGIN.SIGNING_IN' : 'LOGIN.BUTTON') }}
 		</button>
-		<a class="pg-btn pg-btn--quiet" href="/recovery">{{ translate('RECOVER.LINK') }}</a>
+		<a class="pg-btn pg-btn--quiet" href="/recovery" v-if="recoveryOpen">{{ translate('RECOVER.LINK') }}</a>
 	</div>
 </template>
 
@@ -59,6 +59,7 @@ module.exports = {
             // whether a kept sign-in opens by itself, null until that is known
             autoLoggingIn: null,
             showMultiFactorAuth: false,
+            recoveryOpen: false,
 		};
 	},
 	computed: {
@@ -87,10 +88,15 @@ module.exports = {
 		stage(stage) {
 			this.$emit('stage', stage);
 		},
-		network(newNetwork) {
-			if (newNetwork != null) {
-				setTimeout(() => this.autoLogin(), 0);
-			}
+		network: {
+			immediate: true,
+			handler(newNetwork, old) {
+				if (newNetwork == null)
+					return;
+				if (old !== undefined)
+					setTimeout(() => this.autoLogin(), 0);
+				peergos.shared.user.UserContext.isRecoveryOpen(newNetwork).thenApply(open => this.recoveryOpen = open);
+			},
 		},
 	},
 	mixins:[routerMixins, UriDecoder, i18n, offlineMixin],
