@@ -6,6 +6,8 @@
                 @focusout="menuLeave($event)" @keydown.esc="menuLeave($event)" v-bind:style="{top:menutop, left:menuleft}" style="display:block;min-width:100px;">
                 <li tabindex="0" @keyup.enter="showDetails($event)" @click="showDetails($event)">Details</li>
                 <li tabindex="0" v-if="canAddToHomeScreen(selectedApp)" @keyup.enter="addToHomeScreen($event)" @click="addToHomeScreen($event)">{{ translate("LAUNCHER.APP.HOME.SCREEN") }}</li>
+                <!-- an app that opens from the grid can have a row in the sidebar -->
+                <li tabindex="0" v-if="selectedApp.launchable" @keyup.enter="toggleInSidebar($event)" @click="toggleInSidebar($event)">{{ translate(inSidebar(selectedApp) ? "APPNAV.EDIT.REMOVE" : "LAUNCHER.APP.SIDEBAR") }}</li>
                 <li tabindex="0" v-if="selectedApp.template.length > 0" @keyup.enter="updateAccessToApp($event)" @click="updateAccessToApp($event)">Share</li>
                 <li tabindex="0" v-if="selectedApp.updateAvailable" @keyup.enter="updateApp($event)" @click="updateApp($event)">Update</li>
                 <li tabindex="0" @keyup.enter="removeApp($event)" @click="removeApp($event)">Remove</li>
@@ -33,11 +35,12 @@
 </template>
 <script>
 const i18n = require("../../i18n/index.js");
+const sidebar = require("../../mixins/sidebar/index.js");
 
 module.exports = {
     components: {
     },
-    mixins: [i18n],
+    mixins: [i18n, sidebar],
     data: function() {
         return {
             selectedApp: null,
@@ -122,6 +125,14 @@ module.exports = {
             let usable = typeof icon === "string" && icon.length <= 1024 * 1024
                 && /^data:image\/(png|jpeg|webp);base64,/.test(icon);
             window.Android.pinAppShortcut(app.name, app.gridDisplayName || app.displayName, usable ? icon : "");
+        },
+        inSidebar: function(app) {
+            return this.$store.state.sidebar.order.includes(sidebar.APP + app.name);
+        },
+        toggleInSidebar: function(e) {
+            let app = this.selectedApp;
+            this.closeMenu(e);
+            this.changeSidebar(this.inSidebar(app) ? {remove: app.name} : {add: app.name});
         },
         launch: function(app) {
             this.closeMenu();

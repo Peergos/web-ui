@@ -74,7 +74,9 @@ module.exports = Vuex.createStore({
         },
         shortcuts: {
             shortcutsMap: new Map()
-        }
+        },
+        // the sidebar as this account arranged it (mixins/sidebar); loaded once its file is read
+        sidebar: {order: [], hidden: [], loaded: false}
 	},
 
 	getters: {
@@ -291,6 +293,9 @@ module.exports = Vuex.createStore({
         },
         SET_SHORTCUTS(state, payload) {
             state.shortcuts.shortcutsMap = payload;
+        },
+        SET_SIDEBAR_LAYOUT(state, payload) {
+            state.sidebar = Object.assign({}, payload, {loaded: true});
         }
 	},
 

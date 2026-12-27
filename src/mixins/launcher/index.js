@@ -19,6 +19,8 @@ module.exports = {
                         let obj;
                         try {
                             obj = JSON.parse(new TextDecoder().decode(data));
+                            if (obj == null || typeof obj != "object" || Array.isArray(obj))
+                                obj = {};
                         } catch (unreadable) {
                             // nothing in it can be kept, so it is written afresh
                             obj = {};
