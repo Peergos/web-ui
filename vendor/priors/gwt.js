@@ -1980,7 +1980,7 @@ function encapsulate(pk) {
         var ssi8Array = new Int8Array(ssS);
         var ss = convertToByteArray(ssi8Array);
         future.complete(convertToByteArray([ss, c]));
-    });
+    }).catch(err => future.completeExceptionally(java.lang.Throwable.of(err)));
     return future;
 }
 
@@ -1991,7 +1991,7 @@ function decapsulate(ct, sk) {
         var ssi8Array = new Int8Array(ssS);
         var ss = convertToByteArray(ssi8Array);
         future.complete(ss);
-    });
+    }).catch(err => future.completeExceptionally(java.lang.Throwable.of(err)));
     return future;
 }
 
