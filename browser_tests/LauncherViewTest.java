@@ -149,6 +149,13 @@ public class LauncherViewTest {
             Page.gotoView(d, "Drive", "downloadFile", "__drive");
             d.waitUntil("the apps folder open", () -> Page.currentPath(d).replaceAll("/$", "").endsWith("/.apps") ? Boolean.TRUE : null, 30_000);
             System.out.println("  ok   Browse App Data opens the apps folder in the drive");
+            // htmlviewer is a hidden system folder; it once flashed up and was dropped when its properties loaded
+            d.waitForScript("the apps listed", "!window.__drive.showSpinner && window.__drive.files.length > 0"
+                    + " && window.__drive.files.every(f => !f.isWrapper)", 60_000);
+            List<String> apps = Page.driveListing(d);
+            if (! apps.containsAll(List.of("htmlviewer", "notes")))
+                throw new AssertionError("The apps folder doesn't list its apps: " + apps);
+            System.out.println("  ok   and lists the apps in it, hidden system folders included");
             System.out.println("PASS");
         } finally {
             if (own != null)
