@@ -101,7 +101,10 @@ public class SidebarEditTest {
                 click(d, row(d, null));
                 expectMenu(d, more, "a click on More");
                 d.waitForScript("the More button to say its menu shows", button + ".getAttribute('aria-expanded') == 'true'", 10_000);
-                click(d, row(d, null));
+                // a slow one, whose click comes long after the press that closed the menu
+                int[] again = row(d, null);
+                d.performActions(List.of(TapToOpenTest.pointer("mouse", List.of(again[0], again[1]), List.of(press(0), pause(700), release(0)))));
+                WebDriver.sleep(300);
                 expectMenu(d, "none", "a second click on More");
                 d.waitForScript("the More button to say its menu is closed", button + ".getAttribute('aria-expanded') != 'true'", 10_000);
                 d.script(button + ".focus(); return 1;");
@@ -289,6 +292,21 @@ public class SidebarEditTest {
             finger(d, want);
         else
             System.out.println("  skip " + engine + "'s driver has no touch screen to give, so a finger's hold and drag are not tried");
+        // a tablet held sideways: the widest page the panel lies over
+        d.setWindowRect(1024, 768);
+        d.waitForScript("the wider page", "innerWidth > 600", 30_000);
+        // a window can have borders of its own
+        d.setWindowRect(2048 - ((Number) d.script("return innerWidth;")).intValue(), 768);
+        d.waitForScript("a page 1024px wide", Page.VUE + ".root().$store.state.windowWidth == 1024", 30_000);
+        openPanel(d);
+        d.script("document.querySelector('.app-navigation .menu-item[data-id=Launcher] button').click(); return 1;");
+        d.waitForScript("the launcher to open from the panel", view(d) + " == 'Launcher'", 30_000);
+        WebDriver.sleep(500);
+        if (panelOpen(d))
+            throw new AssertionError("On a page 1024px wide the panel stayed open over the view picked in it");
+        System.out.println("  ok   on a page 1024px wide the panel closes too once a view is picked in it");
+        Page.gotoDrive(d);
+        openPanel(d);
         // a list that isn't at its top scrolls as the window widens, and a scroll closes the menu too
         d.script("document.querySelector('.app-navigation .menu-item[data-id=Drive] button').focus();"
                 + " document.querySelector('.app-navigation .nav-list').scrollTop = 0; return 1;");

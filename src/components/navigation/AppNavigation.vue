@@ -79,7 +79,7 @@ module.exports = {
                 window.addEventListener("pointerdown", this.pressElsewhere, true);
                 // a phone's panel starts closed however the last desktop session left it:
                 // restoring "open" here reopened it every time picking a view remounted this
-                if (this.$store.getters.isMobile) {
+                if (this.$store.state.windowWidth <= 1024) {
                     this.$store.commit("SET_SIDEBAR", false);
                     return;
                 }
@@ -170,7 +170,7 @@ module.exports = {
 			// only a desktop's rail is a preference worth keeping: a phone's panel opens
 			// and closes with the view, and writing it here decided how the next desktop
 			// session started - the same reason mounted() does not read it on a phone
-			if (! this.$store.getters.isMobile)
+			if (this.$store.state.windowWidth > 1024)
 				localStorage.setItem("side-bar-open", this.isOpen ? "true" : "false");
 		},
 		toggleTheme() {
@@ -209,7 +209,7 @@ module.exports = {
 			const entries = [];
 			// as a row does: a phone's panel doesn't stay open over the view
 			const open = view => () => {
-				if (this.$store.getters.isMobile)
+				if (this.overView)
 					this.$store.commit("SET_SIDEBAR", false);
 				this.openFileOrDir(view, this.context.username, {filename: ""});
 			};
@@ -409,8 +409,8 @@ module.exports = {
 			if (p == null)
 				return;
 			const dropped = this.drag;
-			// the click that ends a move or a hold is not a click on the row
-			if (dropped != null || p.held)
+			// the click that ends a move or a hold is not a click on the row, nor is a slow one whose press closed the menu
+			if (dropped != null || p.held || this.swallow != null)
 				this.swallow = Date.now() + 400;
 			this.endPress();
 			if (dropped != null && dropped.to != dropped.from) {

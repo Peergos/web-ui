@@ -57,7 +57,6 @@ module.exports = {
 		...Vuex.mapState([
 			'context'
 		]),...Vuex.mapGetters([
-		    'isMobile',
                     'getPath'
 		]),
 		isCurrentView() {
@@ -75,7 +74,7 @@ module.exports = {
 				this.$emit("press", event);
 				return;
 			}
-			if(this.isMobile){
+			if (this.$store.state.windowWidth <= 1024) {
 				// closed, not flipped: picking a view is never a reason to open the panel,
 				// and a selection that did not come from a tap on it opened it before
 				this.$store.commit("SET_SIDEBAR", false);
