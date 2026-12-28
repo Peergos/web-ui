@@ -113,7 +113,7 @@ module.exports = {
                 that.recovering = false;
                 that.$toast.dismiss('recover');
                 that.$toast(that.translate("RECOVER.DONE"));
-                that.$emit("recovered", start, context);
+                that.$emit("recovered", start, context, that.password);
             }).exceptionally(function(throwable) {
                 that.recovering = false;
                 that.$toast.error(that.translate("RECOVER.ERROR") + ": " + that.uriDecode(throwable.getMessage()), {timeout:false, id: 'recover'});

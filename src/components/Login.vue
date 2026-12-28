@@ -1,5 +1,6 @@
 <template>
-	<RecoverAccount v-if="recovery" v-on:recovered="recovered"/>
+	<SecureAccount v-if="securing != null" :context="securing.context" :password="securing.password" v-on:secured="secured"/>
+	<RecoverAccount v-else-if="recovery" v-on:recovered="recovered"/>
 	<div class="app-login pg-auth" v-else-if="stage === 'form'">
 		<FormUsername v-model="username" :placeholder="translate('LOGIN.USERNAME')" autocomplete="username" @keyup.enter="login()"/>
 		<MultiFactorAuth
@@ -32,6 +33,7 @@ const FormPassword = require("./form/FormPassword.vue");
 const FormUsername = require("./form/FormUsername.vue");
 const MultiFactorAuth = require("./auth/MultiFactorAuth.vue");
 const RecoverAccount = require("./auth/RecoverAccount.vue");
+const SecureAccount = require("./auth/SecureAccount.vue");
 const routerMixins = require("../mixins/router/index.js");
 const UriDecoder = require('../mixins/uridecoder/index.js');
 const offlineMixin = require("../mixins/offline/index.js");
@@ -45,6 +47,7 @@ module.exports = {
 		FormUsername,
 		MultiFactorAuth,
 		RecoverAccount,
+		SecureAccount,
 	},
 	emits: ['initApp', 'stage'],
 	props: {
@@ -60,6 +63,7 @@ module.exports = {
             autoLoggingIn: null,
             showMultiFactorAuth: false,
             recoveryOpen: false,
+            securing: null,
 		};
 	},
 	computed: {
@@ -269,6 +273,13 @@ module.exports = {
                     // one kept from an earlier sign-in, maybe someone else's, would sign in at the next start
                     if (! that.stayLoggedIn)
                         clearRootKeyCacheFully(() => {});
+                    if (context.securingStage() > 0) {
+                        loginReads.cancel();
+                        that.isLoggingIn = false;
+                        that.$toast.dismiss('login');
+                        that.securing = {context: context, password: that.password, start: creationStart};
+                        return;
+                    }
                     that.postLogin(creationStart, context);
 				})
 				.exceptionally(function (throwable) {
@@ -287,9 +298,18 @@ module.exports = {
 					}
 				});
 		},
-		recovered(creationStart, context) {
+		recovered(creationStart, context, password) {
 			window.history.replaceState(null, "", "/");
+			if (context.securingStage() > 0) {
+				this.securing = {context: context, password: password, start: creationStart};
+				return;
+			}
 			this.postLogin(creationStart, context);
+		},
+		secured(context) {
+			const start = this.securing.start;
+			this.securing = null;
+			this.postLogin(start, context);
 		},
 		postLogin(creationStart, context, restored) {
 			const that = this;
