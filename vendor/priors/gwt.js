@@ -1820,6 +1820,9 @@ function hashToKeyBytesProm(username, password, algorithm) {
             future.completeExceptionally(err);
         else
             future.complete(convertToByteArray(new Int8Array(result)));
+    }, function(err) {
+        // a browser short of memory refuses scrypt's 128 MB
+        future.completeExceptionally(java.lang.Throwable.of(err));
     });
     return future;
 }
