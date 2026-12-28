@@ -70,7 +70,7 @@ module.exports = {
         /** Enter, or move within, an archive, and list what is at entryPath.
          */
         openArchiveAt(file, filePath, entryPath, selectedFilename, callback) {
-            const that = this;
+            const that = this, from = this.getPath;
             const props = file.getFileProperties();
             // the index is only valid for this version of the file
             const stamp = this.getFileSize(props) + "@" + props.modified.toString();
@@ -83,11 +83,13 @@ module.exports = {
             this.showSpinner = true;
             peergos.shared.user.fs.archive.ZipReader.openJS(file, this.context.network, this.context.crypto)
                 .thenApply(function(reader) {
-                    if (that.movedOnFrom(filePath + "/" + (entryPath.length > 0 ? entryPath + "/" : ""), callback))
+                    if (that.movedOnFrom(from, callback))
                         return;
                     that.archive = {reader: reader, path: filePath, entry: entryPath, stamp: stamp, file: file};
                     that.showArchiveEntries(selectedFilename, callback);
                 }).exceptionally(function(throwable) {
+                    if (that.movedOnFrom(from, callback))
+                        return null;
                     that.archive = null;
                     that.showSpinner = false;
                     that.$toast.error(that.translate("DRIVE.ARCHIVE.UNREADABLE") + " " + throwable.getMessage());
@@ -112,6 +114,7 @@ module.exports = {
                 return that.buildArchiveEntry(archive, entry);
             });
             this.showSpinner = false;
+            this.opening = false;
             this.selectedFiles = selectedFilename == null ?
                 [] :
                 this.files.filter(function(f) { return f.getName() == selectedFilename; });

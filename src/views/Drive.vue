@@ -18,7 +18,7 @@
       webkitDirectory
     />
 
-    <Spinner v-if="showSpinner" :message="spinnerMessage"></Spinner>
+    <Spinner v-if="showSpinner || opening" :message="spinnerMessage"></Spinner>
 
     <a id="downloadAnchor" style="display: none"></a>
 
@@ -586,6 +586,8 @@ module.exports = {
             searchPath: null,
 			currentDir: null,
 			files: [],
+			// the folder in the path has yet to answer: these two are still those of the one before it
+			opening: false,
 			sortBy: "name",
 			normalSortOrder: true,
 			clipboard: {},
@@ -1150,9 +1152,15 @@ module.exports = {
 		},
 
 		path(newPath, oldPath) {
-            // one left open is for a file of the folder just left
-            this.closeMenu();
+            // Back comes here without changePath: what is open, asked or ticked is for the folder just left, whose
+            // rows stay until the new one answers, and what is done to one by then is done under the new path
+            this.opening = true;
+            this.selectedFiles = [];
             this.closePasteMenu();
+            this.closePrompt();
+            this.closeNewImageFilePrompt();
+            this.closeNewAppPrompt();
+            this.sharedWithState = null;
             this.updateCurrentDir();
 		},
 		forceSharedRefreshWithUpdate(newCounter, oldCounter) {
@@ -1740,6 +1748,9 @@ module.exports = {
                             return;
                         that.openArchiveAt(archiveFile, archivePath, entryPath, selectedFilename, callback);
                     }, function() {
+                        if (that.movedOnFrom(path, callback))
+                            return;
+                        that.showSpinner = false;
                         that.$toast.error(that.translate("DRIVE.MISSING.FOLDER"));
                         if (!that.isSecretLink && path.startsWith("/" + that.context.username)) {
                             if (path.endsWith("/"))
@@ -1747,7 +1758,8 @@ module.exports = {
                             let index = path.lastIndexOf("/");
                             that.changePath(path.substring(0, index));
                             that.updateCurrentDirectory(selectedFilename, callback);
-                        }
+                        } else
+                            that.stayUnopened(callback);
                     });
                 }
 		    }).exceptionally(function (throwable) {
@@ -1772,6 +1784,8 @@ module.exports = {
 		 *  view goes back up to the parent, which was readable, since the path already names
 		 *  the folder. */
 		folderNotOpened(path, throwable, selectedFilename, callback) {
+		    if (this.movedOnFrom(path.endsWith("/") ? path : path + "/", callback))
+			return;
 		    this.showSpinner = false;
 		    loginReads.finish(this.context);
 		    let message = this.noteOffline(throwable) || this.$store.state.offline ?
@@ -1784,7 +1798,24 @@ module.exports = {
 			let index = path.lastIndexOf("/");
 			this.changePath(path.substring(0, index));
 			this.updateCurrentDirectory(selectedFilename, callback);
+		    } else
+			this.stayUnopened(callback);
+		},
+
+		/** The drive stays at a folder it couldn't open. Nothing of the one before it does: what is done to
+		 *  a file goes by the path. A refresh that failed leaves its files. What waits goes on. */
+		stayUnopened(callback) {
+		    if (this.opening) {
+			this.opening = false;
+			if (this.files.length > 0)
+			    this.onUpdateCompletion = []; // a viewer, say, for a file that isn't here
+			this.leaveArchive();
+			this.currentDir = null;
+			this.updateSharedFolderSpace();
+			this.files = [];
 		    }
+		    if (callback != null)
+			callback();
 		},
 
 		/** What a failed write or download says: that we are offline, when that is why, or
@@ -1923,6 +1954,7 @@ module.exports = {
 					that.sharedWithState = updatedSharedWithState;
 					var arr = children.toArray();
 					that.showSpinner = false;
+					that.opening = false;
 					let notHiddenFiles = arr.filter(function (f) {
                                             return !f.getFileProperties().isHidden;
                                         });
@@ -1945,16 +1977,17 @@ module.exports = {
                                             callback();
                                        }
 			    }).exceptionally(function (throwable) {
-				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+				that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			    });
                         }).exceptionally(function (throwable) {
-			    that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+			    that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			});
 			
                         current.getChildrenCapabilities(that.context.crypto.hasher, that.context.network).thenApply(function(childCaps) {
                             if (that.movedOnFrom(listedPath, callback))
                                 return;
                             that.showSpinner = false;
+                            that.opening = false;
                             var arr = childCaps.toArray();
                             for (idx in arr) {
                                 arr[idx].name = function(){return this.name_0.name_0}
@@ -2025,10 +2058,10 @@ module.exports = {
                                         callback();
                                 });
                             }).exceptionally(function (throwable) {
-				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+				that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			    });
 			}).exceptionally(function (throwable) {
-				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
+				that.folderNotOpened(listedPath.slice(0, -1), throwable, selectedFilename, callback);
 			});
 		},
 
@@ -2600,6 +2633,10 @@ module.exports = {
         },
 	processFileUpload(files, retrying, stored) {
             let that = this;
+            if (this.currentDir == null) { // it couldn't be opened
+                this.$toast.error(this.translate("DRIVE.MISSING.FOLDER"));
+                return;
+            }
             if (this.isSecretLink && !this.currentDir.isWritable()) {
                 return;
             }
@@ -3670,7 +3707,7 @@ module.exports = {
 			});
 		},
 		checkAvailableSpace(fileSize) {
-		    if (this.currentDir.getOwnerName() != this.context.username) {
+		    if (this.currentDir != null && this.currentDir.getOwnerName() != this.context.username) {
 		        if (this.sharedFolderFree == null)
 		            return 0;
 		        return this.sharedFolderFree - fileSize;
