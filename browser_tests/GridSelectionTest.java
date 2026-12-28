@@ -404,10 +404,8 @@ public class GridSelectionTest {
 
     /** The cut files land in the folder whose menu was used, not in the one being looked at.
      *
-     *  isPasteOptionAvailable is a computed that writes multiSelectTargetFolder as a side
-     *  effect, setting it to the current directory. openMenu sets it to the folder the menu
-     *  belongs to. Which of those survives decides where the files go, so this follows the
-     *  move through and reads the listings back rather than trusting the menu appeared.
+     *  openMenu sets multiSelectTargetFolder to the folder the menu belongs to. This follows
+     *  the move through and reads the listings back rather than trusting the menu appeared.
      */
     private static void aCutPastesIntoTheFolderItWasAimedAt(WebDriver d) {
         clearSelection(d);
@@ -433,9 +431,7 @@ public class GridSelectionTest {
         List<String> inside = Page.driveListing(d);
         if (! inside.contains(PREFIX + "1.bin") || ! inside.contains(PREFIX + "2.bin"))
             throw new AssertionError("The cut files should be in " + FOLDER + ", the folder whose"
-                    + " menu pasted them, but it holds " + inside
-                    + " - if they went to the directory being looked at instead, the computed"
-                    + " that writes multiSelectTargetFolder overwrote the menu's target");
+                    + " menu pasted them, but it holds " + inside);
         System.out.println("  ok   they arrived in the folder whose menu was used");
     }
 

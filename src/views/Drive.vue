@@ -1079,16 +1079,11 @@ module.exports = {
 		},
 		isPasteOptionAvailable() {
 		    if (this.archive != null)
-		        return this.isPasteToArchiveAvailable();
-		    let singlePasteOption = this.isPasteToFolderAvailable();
-		    let multiPasteOption = this.isPasteToFolderMultiSelectAvailable(this.currentDir);
-		    if (multiPasteOption) {
-    		    this.multiSelectTargetFolder = this.currentDir;
-		    }
-		    return singlePasteOption || multiPasteOption;
+		        return this.isPasteToArchiveAvailable(this.pickedFiles);
+		    return this.isPasteToFolderAvailable(this.pickedFiles) || this.isPasteToFolderMultiSelectAvailable(this.currentDir);
 		},
 		isPasteAvailable() {
-			return this.archive != null ? this.isPasteToArchiveAvailable() : this.isPasteToFolderAvailable();
+			return this.archive != null ? this.isPasteToArchiveAvailable(this.selectedFiles) : this.isPasteToFolderAvailable(this.selectedFiles);
 		},
 	},
 
@@ -1137,8 +1132,11 @@ module.exports = {
 		// an empty selection is not a selection, whichever way it emptied: on the length, as
 		// a watch on the array itself misses a splice
 		"selectedFiles.length"(count) {
-			if (count == 0)
+			if (count == 0) {
 				this.picking = false;
+				// a menu whose file has gone would paste into the folder on screen
+				this.closeMenu();
+			}
 		},
 
 		// manually encode currentDir dependencies to get around infinite dependency chain issues with async-computed methods
@@ -1152,6 +1150,9 @@ module.exports = {
 		},
 
 		path(newPath, oldPath) {
+            // one left open is for a file of the folder just left
+            this.closeMenu();
+            this.closePasteMenu();
             this.updateCurrentDir();
 		},
 		forceSharedRefreshWithUpdate(newCounter, oldCounter) {
@@ -1974,8 +1975,13 @@ module.exports = {
                                 if (that.movedOnFrom(listedPath, callback))
                                     return;
                                 that.sharedWithState = updatedSharedWithState;
-                                if (allowedFiles.length == 0)
+                                if (allowedFiles.length == 0) {
+                                    // no rows to fill in, so what comes after them below is done here
                                     loginReads.finish(that.context);
+                                    that.selectedFiles = [];
+                                    if (callback != null)
+                                        callback();
+                                }
                                     
                                 current.getChildrenFromCaps(peergos.client.JsUtil.asSet(allowedFiles), {accept:function(results) {
                                     var arr = results.toArray();
@@ -2003,14 +2009,21 @@ module.exports = {
                                         } else {
                                             // A pick made on this listing while its entries were loading stands, or the
                                             // Copy or Cut that follows it does nothing; one from an earlier listing goes.
-                                            that.selectedFiles = that.selectedFiles.filter(f => that.files.indexOf(f) >= 0);
+                                            // A menu that is open stays with its file.
+                                            let menuFile = that.menuTarget;
+                                            that.selectedFiles = menuFile != null ? that.files.filter(f => f.cap.equals(menuFile.cap)) :
+                                                that.selectedFiles.filter(f => that.files.indexOf(f) >= 0);
                                         }
                                         if (callback != null) {
                                             callback();
                                         }
                                     }
                                            
-                                }}, that.context.crypto.hasher, that.context.network);
+                                }}, that.context.crypto.hasher, that.context.network).exceptionally(t => console.log(t)).thenApply(() => {
+                                    // a row that couldn't be read stays as it is, and what waits for the listing goes on
+                                    if (remaining.count > 0 && callback != null)
+                                        callback();
+                                });
                             }).exceptionally(function (throwable) {
 				that.folderNotOpened("/" + that.path.join("/"), throwable, selectedFilename, callback);
 			    });
@@ -3270,8 +3283,8 @@ module.exports = {
                 let fileTreeNode = fileTreeNodes[index];
                 let name = fileTreeNode.getFileProperties().name;
                 let filePath = peergos.client.PathUtils.toPath(path, name);
-                target.getLatest(this.context.network).thenApply(updatedTarget => {
-                    parent.getLatest(that.context.network).thenApply(updatedParent => {
+                target.getLatest(this.context.network).thenCompose(updatedTarget =>
+                    parent.getLatest(that.context.network).thenCompose(updatedParent =>
                         fileTreeNode.getLatest(that.context.network)
                         .thenCompose(updatedFile => updatedFile.moveTo(updatedTarget, updatedParent, filePath, that.context, callbacks.supplier(() => that.confirmMove()))).thenApply(() => {
                             multiSelectParams.progress.done += 1;
@@ -3282,16 +3295,14 @@ module.exports = {
                                 that.showSpinner = true;
                                 that.reduceMove(index + 1, path, updatedParent, updatedTarget, fileTreeNodes, multiSelectParams, future);
                             });
-                        }).exceptionally(function (throwable) {
+                        }))).exceptionally(function (throwable) {
                             that.updateCurrentDirectory(null , () => {
                                 that.errorTitle = that.translate("DRIVE.MOVE.ERROR").replace("$NAME", name);
-                                that.errorBody = throwable.getMessage();
+                                that.errorBody = throwable.getMessage() || that.failureText(throwable);
                                 that.showError = true;
                                 future.complete(false);
                             });
                         });
-                    });
-                });
             }
         },
         reduceCopy(index, fileTreeNodes, target, multiSelectParams, future) {
@@ -3302,7 +3313,7 @@ module.exports = {
                 future.complete(true);
             } else {
                 let fileTreeNode = fileTreeNodes[index];
-                target.getLatest(this.context.network).thenApply(updatedTarget => {
+                target.getLatest(this.context.network).thenCompose(updatedTarget =>
                     fileTreeNode.copyTo(updatedTarget, that.context).thenApply(function () {
                         multiSelectParams.progress.done += 1;
                         let title = '[' + multiSelectParams.progress.done + '/' + multiSelectParams.progress.max + '] '
@@ -3314,15 +3325,14 @@ module.exports = {
                                 that.reduceCopy(index + 1, fileTreeNodes, updatedTarget, multiSelectParams, future)
                             });
                         });
-                    }).exceptionally(function (throwable) {
+                    })).exceptionally(function (throwable) {
                         that.updateCurrentDirectory(null , () => {
                             that.errorTitle = that.translate("DRIVE.COPY.ERROR").replace("$NAME", fileTreeNode.getFileProperties().name);
-                            that.errorBody = throwable.getMessage();
+                            that.errorBody = throwable.getMessage() || that.failureText(throwable);
                             that.showError = true;
                             future.complete(false);
                         });
                     });
-                });
             }
         },
         reduceSizeCalculation(index, path, fileTreeNodes, accumApparentSize, sizeFuture) {
@@ -3359,16 +3369,16 @@ module.exports = {
                 });
             }
         },
-        isPasteToFolderAvailable() {
+        isPasteToFolderAvailable(chosen) {
             if (this.currentDir == null)
                 return false;
 
             if (typeof (this.clipboard) == undefined || this.clipboard == null || this.clipboard.op == null || typeof (this.clipboard.op) == "undefined")
                 return false;
 
-            if (this.selectedFiles.length > 1)
+            if (chosen.length > 1)
                 return false;
-            var target = this.selectedFiles.length == 1 ? this.selectedFiles[0] : this.currentDir;
+            var target = chosen.length == 1 ? chosen[0] : this.currentDir;
 
             if (target == null) {
                 return false;
@@ -3377,22 +3387,27 @@ module.exports = {
             if (this.clipboard.fileTreeNode != null && this.clipboard.fileTreeNode.samePointer(target)) {
                 return false;
             }
+            // what was cut in the folder on screen is there already
+            if (chosen.length == 0 && this.clipboard.op == "cut" && this.clipboard.path == this.getPath)
+                return false;
 
             return target.isWritable() && target.isDirectory();
         },
         pasteToFolder(e) {
+            // the header's Paste is for the folder on screen, not for one whose menu was opened and left
+            if (! this.picking)
+                this.selectedFiles = [];
             if (this.archive != null) {
                 this.pasteIntoArchive();
                 return;
             }
-            var target = this.multiSelectTargetFolder;
-            if (target == null) {
-                this.paste(e);
+            if (this.isPasteToFolderMultiSelectAvailable(this.currentDir)) {
+                this.pasteMultiSelect(e, null, this.currentDir);
             } else {
-                this.pasteMultiSelect(e);
+                this.paste(e);
             }
         },
-		pasteMultiSelect(e, retrying, pasteTarget) {
+		pasteMultiSelect(e, retrying, pasteTarget, pasted) {
 			var target = pasteTarget || this.multiSelectTargetFolder;
             if (target == null) {
                 return;
@@ -3401,15 +3416,23 @@ module.exports = {
 			if (!target.isDirectory()) {
 			    return;
             }
-            let clipboard = this.clipboardMultiSelect;
-            if (typeof (clipboard) == undefined || typeof (clipboard.op) == "undefined")
+            let clipboard = pasted || this.clipboardMultiSelect;
+            if (typeof (clipboard) == undefined || clipboard.op == null)
                 return;
-            let standIn = clipboard.fileTreeNodes.find(f => f.isWrapper);
+            // the folder pasted into can still be loading, too
+            let standIn = target.isWrapper ? target : clipboard.fileTreeNodes.find(f => f.isWrapper);
             if (standIn != null) {
+                // already now, as below: pressed again during the lookup, Paste pasted everything twice
+                this.closePasteMenu();
+                that.showSpinner = true;
                 standIn.getFile().thenApply(file => {
+                    that.showSpinner = false;
                     clipboard.fileTreeNodes = clipboard.fileTreeNodes.map(f => f === standIn ? file : f);
-                    that.pasteMultiSelect(e, retrying, target);
-                }).exceptionally(t => that.$toast.error(that.failureText(t), {timeout: false}));
+                    that.pasteMultiSelect(e, retrying, standIn === target ? file : target, clipboard);
+                }).exceptionally(t => {
+                    that.showSpinner = false;
+                    return that.standInFailed(standIn.getName(), t);
+                });
                 return;
             }
             for(var i=0; i < clipboard.fileTreeNodes.length; i++) {
@@ -3424,9 +3447,11 @@ module.exports = {
             let name = 'multiselect-' + this.uuid();
             let title = clipboard.op == "cut" ?
                 this.translate("DRIVE.MOVING.TITLE") : this.translate("DRIVE.COPYING.TITLE");
+            // a copy that stopped goes on from there in the same folder, and into another one goes all of it
+            let from = clipboard.stoppedIn == target.toLink() ? clipboard.stoppedAt : 0;
             let progress = {
                 title: title,
-                done:0,
+                done:from,
                 max:clipboard.fileTreeNodes.length,
                 name:name,
             };
@@ -3450,7 +3475,8 @@ module.exports = {
                         clipboard.op = null;
                         that.selectedFiles = [];
                     } else {
-                        // the move stopped at an item, and the error dialog says which
+                        // the move stopped at an item, and the error dialog says which: another Paste goes on from it
+                        clipboard.fileTreeNodes = clipboard.fileTreeNodes.slice(progress.done);
                         that.$toast.dismiss(name);
                     }
                 });
@@ -3462,10 +3488,10 @@ module.exports = {
                         this.updateQuota(quotaBytes => {
                             if (quotaBytes != null) {
                                 that.updateUsage(usageBytes => {
-                                    that.pasteMultiSelect(e, true);
+                                    that.pasteMultiSelect(e, true, target, clipboard);
                                 });
                             } else {
-                                that.pasteMultiSelect(e, true);
+                                that.pasteMultiSelect(e, true, target, clipboard);
                             }
                         });
                     } else {
@@ -3474,11 +3500,11 @@ module.exports = {
                     }
                 } else {
                     let sizeFuture = peergos.shared.util.Futures.incomplete();
-                    this.reduceSizeCalculation(0, clipboard.path, clipboard.fileTreeNodes, 0, sizeFuture);
+                    this.reduceSizeCalculation(from, clipboard.path, clipboard.fileTreeNodes, 0, sizeFuture);
                     sizeFuture.thenApply(res => {
                         if (res) {
                             let copyFuture = peergos.shared.util.Futures.incomplete();
-                            that.reduceCopy(0, clipboard.fileTreeNodes, target, multiSelectParams, copyFuture);
+                            that.reduceCopy(from, clipboard.fileTreeNodes, target, multiSelectParams, copyFuture);
                             copyFuture.thenApply(res2 => {
                                 if (res2) {
                                     that.showSpinner = false;
@@ -3486,6 +3512,8 @@ module.exports = {
                                     that.selectedFiles = [];
                                 } else {
                                     // the copy stopped at an item, and the error dialog says which
+                                    clipboard.stoppedIn = target.toLink();
+                                    clipboard.stoppedAt = progress.done;
                                     that.$toast.dismiss(name);
                                 }
                             });
@@ -3497,9 +3525,9 @@ module.exports = {
                 }
             }
 		},
-		paste(e, retrying, pasteTarget) {
-			// the target a paste was given before a stand-in on the clipboard was resolved, not wherever the
-			// drive is once it has been
+		paste(e, retrying, pasteTarget, pasted) {
+			// pasteTarget and pasted are what a paste began with, for after a wait: by then the drive can be
+			// elsewhere, and something else have been cut
 			if (pasteTarget == null && this.archive != null) {
 				this.pasteIntoArchive();
 				return;
@@ -3510,8 +3538,8 @@ module.exports = {
 			var that = this;
 			this.closeMenu();
 			if (target.isDirectory()) {
-				let clipboard = this.clipboard;
-				if (typeof (clipboard) == undefined || typeof (clipboard.op) == "undefined")
+				let clipboard = pasted || this.clipboard;
+				if (typeof (clipboard) == undefined || clipboard.op == null)
 					return;
 
 				if (clipboard.archiveCopy != null) {
@@ -3519,12 +3547,19 @@ module.exports = {
 					return;
 				}
 				// a cut or copy made while the folder was loading holds a stand-in, and the paste
-				// needs the file itself, as a delete does
-				if (clipboard.fileTreeNode.isWrapper) {
-					clipboard.fileTreeNode.getFile().thenApply(file => {
-						clipboard.fileTreeNode = file;
-						that.paste(e, retrying, target);
-					}).exceptionally(t => that.$toast.error(that.failureText(t), {timeout: false}));
+				// needs the file itself, as a delete does; so does a paste onto a folder still loading
+				let standIn = target.isWrapper ? target : clipboard.fileTreeNode;
+				if (standIn.isWrapper) {
+					that.showSpinner = true;
+					standIn.getFile().thenApply(file => {
+						that.showSpinner = false;
+						if (standIn !== target)
+							clipboard.fileTreeNode = file;
+						that.paste(e, retrying, standIn === target ? file : target, clipboard);
+					}).exceptionally(t => {
+						that.showSpinner = false;
+						return that.standInFailed(standIn.getName(), t);
+					});
 					return;
 				}
 
@@ -3538,8 +3573,8 @@ module.exports = {
 					let name = clipboard.fileTreeNode.getFileProperties().name;
 					console.log("paste-cut " + name + " -> " + target.getFileProperties().name);
 					let filePath = peergos.client.PathUtils.toPath(clipboard.path.split("/").filter(x => x.length > 0), name);
-                                        target.getLatest(this.context.network).thenApply(updatedTarget => {
-                                            clipboard.parent.getLatest(that.context.network).thenApply(updatedParent => {
+                                        target.getLatest(this.context.network).thenCompose(updatedTarget =>
+                                            clipboard.parent.getLatest(that.context.network).thenCompose(updatedParent =>
                                             clipboard.fileTreeNode.getLatest(that.context.network)
                                             .thenCompose(updatedFile => updatedFile.moveTo(updatedTarget, updatedParent, filePath, that.context, callbacks.supplier(() => that.confirmMove()))
 						.thenApply(function () {
@@ -3547,15 +3582,13 @@ module.exports = {
 							that.onUpdateCompletion.push(function () {
 								that.showSpinner = false;
 							});
-						}).exceptionally(function (throwable) {
+						})))).exceptionally(function (throwable) {
 							that.errorTitle = that.translate("DRIVE.MOVE.ERROR").replace("$NAME", name);
-							that.errorBody = throwable.getMessage();
+							that.errorBody = throwable.getMessage() || that.failureText(throwable);
 							that.showError = true;
 							that.showSpinner = false;
-						}));
-                                            });
-                                        });
-                        this.clipboard.op = null;
+						});
+                        clipboard.op = null;
 				} else if (clipboard.op == "copy") {
 					console.log("paste-copy");
                     if (this.quotaBytes.toString() == '0') {
@@ -3563,10 +3596,10 @@ module.exports = {
                             this.updateQuota(quotaBytes => {
                                 if (quotaBytes != null) {
                                     that.updateUsage(usageBytes => {
-                                        that.paste(e, true);
+                                        that.paste(e, true, target, clipboard);
                                     });
                                 } else {
-                                    that.paste(e, true);
+                                    that.paste(e, true, target, clipboard);
                                 }
                             });
                         } else {
@@ -3597,7 +3630,7 @@ module.exports = {
                                         });
                                     }).exceptionally(function (throwable) {
                                         that.errorTitle = that.translate("DRIVE.COPY.ERROR").replace("$NAME", clipboard.fileTreeNode.getName());
-                                        that.errorBody = throwable.getMessage();
+                                        that.errorBody = throwable.getMessage() || that.failureText(throwable);
                                         that.showError = true;
                                         that.showSpinner = false;
                                     });
@@ -3608,7 +3641,7 @@ module.exports = {
                             that.$toast.error(that.failureText(throwable), {timeout:false, id: 'upload'});
                             return null;
                         });
-                        this.clipboard.op = null;
+                        clipboard.op = null;
                     }
 				}
 			}
@@ -4177,11 +4210,12 @@ module.exports = {
                 // taken now: a source the move re-renders may never see its dragend
                 this.dragged = null;
                 that.showSpinner = true;
+                let folder = target.isWrapper ? target.getFile() : peergos.shared.util.Futures.of(target);
                 if (dragged.op == "cut") {
         		    var name = dragged.fileTreeNode.getFileProperties().name;
                     console.log("drop-cut " + name + " -> "+target.getFileProperties().name);
                     let filePath = peergos.client.PathUtils.toPath(that.path, name);
-                    dragged.fileTreeNode.moveTo(target, dragged.parent, filePath, this.context, callbacks.supplier(() => that.confirmMove()))
+                    folder.thenCompose(into => dragged.fileTreeNode.moveTo(into, dragged.parent, filePath, this.context, callbacks.supplier(() => that.confirmMove())))
                     .thenApply(function() {
                         that.currentDirChanged();
 			            that.onUpdateCompletion.push(function() {
@@ -4190,7 +4224,7 @@ module.exports = {
                     }).exceptionally(function(throwable) {
                         that.errorTitle = that.translate("DRIVE.MOVE.ERROR")
                             .replace("$NAME", dragged.fileTreeNode.getName());
-                        that.errorBody = throwable.getMessage();
+                        that.errorBody = throwable.getMessage() || that.failureText(throwable);
                         that.showError = true;
                         that.showSpinner = false;
                     });
@@ -4198,7 +4232,7 @@ module.exports = {
                     console.log("drop-copy");
                     var file = dragged.fileTreeNode;
                     var props = file.getFileProperties();
-                    file.copyTo(target, this.context)
+                    folder.thenCompose(into => file.copyTo(into, this.context))
                     .thenApply(function() {
                         that.currentDirChanged();
                         that.onUpdateCompletion.push(function() {
@@ -4207,7 +4241,7 @@ module.exports = {
                     }).exceptionally(function(throwable) {
                         that.errorTitle = that.translate("DRIVE.COPY.ERROR")
                             .replace("$NAME", dragged.fileTreeNode.getName());
-                        that.errorBody = throwable.getMessage();
+                        that.errorBody = throwable.getMessage() || that.failureText(throwable);
                         that.showError = true;
                         that.showSpinner = false;
                     });

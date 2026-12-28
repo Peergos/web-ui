@@ -634,13 +634,13 @@ module.exports = {
             return {op: single.op, files: [single.fileTreeNode]};
         },
 
-        isPasteToArchiveAvailable() {
+        isPasteToArchiveAvailable(chosen) {
             if (this.archive == null || ! this.canWriteToArchive())
                 return false;
-            if (this.selectedFiles.length > 1)
+            if (chosen.length > 1)
                 return false;
             // a paste lands in the directory being looked at, or in a directory selected in it
-            if (this.selectedFiles.length == 1 && ! this.selectedFiles[0].isDirectory())
+            if (chosen.length == 1 && ! chosen[0].isDirectory())
                 return false;
             return this.archiveClipboard() != null;
         },

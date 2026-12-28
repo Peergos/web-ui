@@ -88,7 +88,7 @@ public class DriveMenuKeyboardTest {
                 System.out.println("  ok   Enter on Rename renames the file to " + RENAMED);
 
                 // a row listed and not filled in yet, as every row is for a moment after the folder is read
-                d.script("window.__drive.currentDir.getChildrenFromCaps = () => {}; window.__drive.updateFiles(); return 1;");
+                d.script("window.__drive.currentDir.getChildrenFromCaps = () => peergos.shared.util.Futures.incomplete(); window.__drive.updateFiles(); return 1;");
                 d.waitForScript("a row still filling in", "window.__drive.files.some(f => f.isWrapper)", 30_000);
                 open(d, RENAMED);
                 expectFocus(d, 0, "Enter on the menu button of a row still filling in");
