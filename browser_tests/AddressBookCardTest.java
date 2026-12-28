@@ -516,7 +516,7 @@ public class AddressBookCardTest {
                 inFrame(d, pick, picture(0x2350c0), true);
                 String withPhoto = waitForCard(api, book, "sort-1", "PHOTO;ENCODING=b;TYPE=JPEG:");
                 Object pictured = waitInFrame(d, "the photo on the card", "const i = document.querySelector('#detail .detail-head img.avatar'); if (! (i && i.complete && i.naturalWidth)) return null;"
-                        + " const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(i, 256, 256, 1, 1, 0, 0, 1, 1);"
+                        + " const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(i, 256, 256, 1, 1, 0, 0, 1, 1);"
                         + " const p = g.getImageData(0, 0, 1, 1).data; return i.naturalWidth + 'x' + i.naturalHeight + (p[2] > p[0] ? ' blue' : ' red')");
                 Set<String> otherLines = lines(withPhoto);
                 otherLines.removeIf(l -> l.startsWith(" ") || l.startsWith("PHOTO"));
