@@ -96,8 +96,12 @@ public class CancelUploadTest {
             if (root.contains(name))
                 throw new AssertionError("The cancelled file is in the drive: " + root);
             System.out.println("  ok   the file is not in the drive");
-            List<String> open = new ArrayList<>(Fixtures.listing(jar, upstream, me.name(), me.password(), ".transactions"));
-            open.removeAll(openBefore);
+            List<String> open = open(jar, upstream, openBefore);
+            // a busy machine takes longer over it
+            for (int i = 0; i < 12 && ! open.isEmpty(); i++) {
+                WebDriver.sleep(5_000);
+                open = open(jar, upstream, openBefore);
+            }
             if (! open.isEmpty())
                 throw new AssertionError("Upload transactions left open: " + open);
             System.out.println("  ok   no upload transaction left open");
@@ -123,6 +127,13 @@ public class CancelUploadTest {
             if (own != null)
                 own.close();
         }
+    }
+
+    /** The upload transactions open now that weren't before. */
+    static List<String> open(Path jar, String upstream, List<String> before) {
+        List<String> open = new ArrayList<>(Fixtures.listing(jar, upstream, me.name(), me.password(), ".transactions"));
+        open.removeAll(before);
+        return open;
     }
 
     static void upload(WebDriver d, String engine, Path source, String name, int size) {

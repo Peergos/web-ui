@@ -58,6 +58,8 @@ public class AppShortcutTest {
             // the menu offers it only where the page can do it: in the Android app, for an app that opens
             Page.gotoView(d, "Launcher", "launchAppFromUI", "__launcher");
             awaitTile(d, A_SHOWN);
+            // the tile is there before its picture, and the phone is given the picture the tile shows
+            d.waitForScript("the app's picture", "!!document.querySelector('.app-grid-item[aria-label=\"" + A_SHOWN + "\"] .app-icon img')", 30_000);
             check(failures, "in a browser, no app's menu offers it", () -> {
                 List<String> items = menu(d, A_SHOWN, true);
                 if (items.contains(MENU_ITEM))
