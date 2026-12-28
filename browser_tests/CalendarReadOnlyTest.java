@@ -194,6 +194,24 @@ public class CalendarReadOnlyTest {
                 throw new AssertionError("A reader with no account was told what had been imported,"
                         + " when nothing was written and there is nowhere it could have been written to");
             System.out.println("  ok   and shows it without claiming to have imported anything");
+
+            // It can come with a time grid only just drawn, as on a calendar left on Day. The grid lays its
+            // hours out in the next frame, and scrolls to its morning then: the entry has to stay in sight.
+            CalendarApp.inFrame(d, "document.getElementById('popover-close').click(); addEventListener('message', () =>"
+                    + " document.querySelector('#view-menu [data-view=\"timeGridDay\"]').click(), {once: true, capture: true}); return 1;");
+            d.script("document.querySelector('" + CalendarApp.FRAME + "').contentWindow.postMessage("
+                    + "{type: 'importICSFile', loadCalendarAsGuest: true, contents: arguments[0]}, '*'); return 1;",
+                    String.join("\r\n", "BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:late-entry",
+                            "DTSTART:" + today.toString().replace("-", "") + "T220000", "SUMMARY:Late entry", "END:VEVENT", "END:VCALENDAR", ""));
+            String late = "Array.from(document.querySelectorAll('#calendar[data-view=\"timeGridDay\"] [data-search-event-id]')).find(el => el.textContent.includes('Late entry'))";
+            CalendarApp.waitInFrame(d, "the late entry on its day", late, 20_000);
+            WebDriver.sleep(1000);
+            Object shown = CalendarApp.inFrame(d, "let r = " + late + ".getBoundingClientRect(), detail = document.getElementById('event-popover').classList.contains('open')"
+                    + " && document.getElementById('popover-title').textContent; return 'detail ' + detail"
+                    + " + (r.top > 0 && r.bottom <= innerHeight ? ', in sight' : ', at ' + r.top + ' of ' + innerHeight);");
+            if (! "detail Late entry, in sight".equals(shown))
+                throw new AssertionError("A late entry should be in sight with its detail open: " + shown);
+            System.out.println("  ok   a late entry on a day only just drawn is still in sight beside its detail");
             System.out.println("PASS");
         } finally {
             if (own != null)
