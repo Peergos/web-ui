@@ -94,6 +94,7 @@ module.exports = {
                     that.showSpinner = false;
                     that.$toast.error(that.translate("DRIVE.ARCHIVE.UNREADABLE") + " " + throwable.getMessage());
                     that.changePath(that.archiveParentPath(filePath));
+                    that.updateCurrentDirectory(selectedFilename, callback);
                     return null;
                 });
         },
@@ -108,6 +109,7 @@ module.exports = {
                 this.showSpinner = false;
                 this.$toast.error(this.translate("DRIVE.MISSING.FOLDER"));
                 this.changePath(this.archiveParentPath(this.getPath));
+                this.updateCurrentDirectory(selectedFilename, callback);
                 return;
             }
             this.files = entries.map(function(entry) {

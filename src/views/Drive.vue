@@ -18,7 +18,8 @@
       webkitDirectory
     />
 
-    <Spinner v-if="showSpinner || opening" :message="spinnerMessage"></Spinner>
+    <!-- a move or an upload that asks something holds the lock a friend's folder may wait for, so it is answered first -->
+    <Spinner v-if="showSpinner || (opening && ! showConfirm && ! showReplace)" :message="spinnerMessage"></Spinner>
 
     <a id="downloadAnchor" style="display: none"></a>
 
@@ -332,7 +333,7 @@
     </transition>
 
     <Gallery
-      v-if="showGallery"
+      v-if="showGallery && viewerFile"
       @hide-gallery="back()"
       :files="sortedFiles"
       :initial-file-name="appArgs.filename"
@@ -1192,7 +1193,7 @@ module.exports = {
 				this.processPending();
 			} else {
 				for (var i = 0; i < oldFiles.length; i++)
-					if (!oldFiles[i].samePointer(newFiles[i]))
+					if (newFiles[i].isWrapper || !oldFiles[i].samePointer(newFiles[i]))
 						return this.processPending();
 			}
 		}
@@ -1789,7 +1790,7 @@ module.exports = {
 		    this.showSpinner = false;
 		    loginReads.finish(this.context);
 		    let message = this.noteOffline(throwable) || this.$store.state.offline ?
-			this.translate("DRIVE.OFFLINE.FOLDER") : this.uriDecode(throwable.getMessage());
+			this.translate("DRIVE.OFFLINE.FOLDER") : this.failureText(throwable);
 		    this.$toast.error(message, {id: 'folder'});
 		    // up a level, unless this was the root itself, which has nowhere to go
 		    if (!this.isSecretLink && this.context != null && path.startsWith("/" + this.context.username + "/")) {
@@ -1803,12 +1804,11 @@ module.exports = {
 		},
 
 		/** The drive stays at a folder it couldn't open. Nothing of the one before it does: what is done to
-		 *  a file goes by the path. A refresh that failed leaves its files. What waits goes on. */
+		 *  a file goes by the path. A refresh that failed leaves its files. What waits on the callback goes on. */
 		stayUnopened(callback) {
 		    if (this.opening) {
 			this.opening = false;
-			if (this.files.length > 0)
-			    this.onUpdateCompletion = []; // a viewer, say, for a file that isn't here
+			this.onUpdateCompletion = []; // a viewer, say, for a file that isn't here
 			this.leaveArchive();
 			this.currentDir = null;
 			this.updateSharedFolderSpace();
@@ -4539,7 +4539,8 @@ module.exports = {
 							that.updateFiles();
 							that.showSpinner = false;
 						}).exceptionally(function (throwable) {
-							that.updateFiles();
+							if (! that.movedOnFrom(from))
+								that.updateFiles();
 						    that.errorTitle = that.translate("DRIVE.RENAME.ERROR")
                                                         .replace("$TYPE", fileType)
                                                         .replace("$NAME", old_name);

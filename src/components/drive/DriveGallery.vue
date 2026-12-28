@@ -152,7 +152,7 @@ module.exports = {
 	mounted() {
         let that = this;
         if (this.showableFiles.length == 0) {
-            this.close();
+            return this.close();
         }
         let currentFile =  this.showableFiles[this.fileIndex];
         this.confirmView(currentFile, () => {

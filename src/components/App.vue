@@ -643,11 +643,11 @@ module.exports = {
             const that = this;
             const sidebarApps = ["Drive", "NewsFeed", "Social", "Calendar", "AddressBook", "Email", "Launcher", "SharedWith", "Sync", "Mount", "Trash"]
             const inDrive = this.currentView == "Drive";
-            // Opened once the drive has listed the folder; before sign-in there is no drive yet.
+            // Opened once the drive has listed the folder, unless it has been left; before sign-in there is no drive yet.
             const whenListed = function (then) {
-                const view = that.$refs.appView;
+                const view = that.$refs.appView, asked = window.location.hash;
                 if (view != null && Array.isArray(view.onUpdateCompletion))
-                    view.onUpdateCompletion.push(then);
+                    view.onUpdateCompletion.push(() => { if (window.location.hash == asked) then(); });
             };
 	    if (app === "Drive") {
                 if (inDrive) {
@@ -659,7 +659,7 @@ module.exports = {
 	    } else {
                 // Drive sub-apps
                 if (inDrive) {
-                    if (differentPath) {
+                    if (differentPath || that.$refs.appView.opening) {
                         whenListed(() => that.$refs.appView.openInApp(args, app));
                     } else
                         that.$refs.appView.openInApp(args, app);

@@ -45,7 +45,8 @@ public class DriveLoadOrderTest {
         Path jar = serverDir.resolve("Peergos.jar");
         Path zip = AppFromZipTest.zip(Temp.directory("peergos-load-order-zip-").resolve(ZIP), Map.of("dir/in-zip.txt", new byte[64]));
         Fixtures.commands(jar, url, me.name(), me.password(), "mkdir " + SLOW, "cd " + SLOW,
-                "put " + Fixtures.patternFile(IN_SLOW, 64).toAbsolutePath(), "put " + zip.toAbsolutePath());
+                "put " + Fixtures.patternFile(IN_SLOW, 64).toAbsolutePath(), "put " + zip.toAbsolutePath(),
+                "put " + PictureViewerTest.picture("there.png", 40).toAbsolutePath());
         Fixtures.commands(jar, url, me.name(), me.password(),
                 "mkdir " + OTHER, "cd " + OTHER, "put " + Fixtures.patternFile(IN_OTHER, 64).toAbsolutePath());
         try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-load-order-"), headless)) {
@@ -82,6 +83,9 @@ public class DriveLoadOrderTest {
 
             fromHome(d, home, me.name());
             leftBeforeItAnswers(d, home, FOLDER, "getChildren", "this.capTrie.isPresent()", "window.__drive.changePath('');");
+            d.script("window.__drive.changePath(''); return 1;");
+            Page.waitForInDrive(d, me.name(), 60_000);
+            listed(d);
             System.out.println("  ok   nor does the top folder, which is listed another way");
 
             fromHome(d, home, me.name());
@@ -119,39 +123,97 @@ public class DriveLoadOrderTest {
             Page.waitForInDrive(d, IN_OTHER, 60_000);
             listed(d);
             hold(d, FOLDER, "getLatest", OF_SLOW, "answer.complete(r)");
-            d.script("const v = window.__drive; v.selectedFiles = v.files.slice(); v.deleteFilesMultiSelect(); v.createBlankImageFile(); v.createNewApp();"
+            d.script("const v = window.__drive, file = v.files[0], renamed = peergos.shared.util.Futures.incomplete(); file.rename = () => renamed;"
+                    + "window.__fail = () => renamed.completeExceptionally(java.lang.Throwable.of(new Error('that name is taken')));"
+                    + "v.selectedFiles = [file]; v.rename(); v.prompt_consumer_func('taken.txt');"
+                    + "v.selectedFiles = v.files.slice(); v.deleteFilesMultiSelect(); v.createBlankImageFile(); v.createNewApp();"
                     + "history.back(); return 1;");
             d.waitForScript("Back to ask for the slow folder", "typeof window.__release === 'function'", 60_000);
-            // what was still going on in the folder left ends, and takes its spinner down
-            d.script("window.__drive.showSpinner = false; return 1;");
+            // what was still going on in the folder left, a rename, fails, and takes its spinner down
+            d.script("window.__fail(); return 1;");
+            d.waitForScript("the rename to say that it failed", "window.__drive.showError && ! window.__drive.showSpinner", 20_000);
+            listing(d, home + OTHER);
+            d.script("window.__drive.showError = false; return 1;");
             d.waitForScript("the files of " + OTHER + " to be out of use after Back to " + SLOW + ", which is still loading, and none ticked or asked about",
                     "(() => { const b = document.querySelector('.card__menu, .table__menu').getBoundingClientRect();"
                     + "return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2).closest('.pg-spinner') !== null"
                     + "  && window.__drive.selectedFiles.length === 0"
                     + "  && ! (window.__drive.showPrompt || window.__drive.showNewImageFilePrompt || window.__drive.showNewAppPrompt); })()", 20_000);
+            // a move or an upload has the lock that a friend's folder may wait for, until what it asks is answered
+            for (String ask : List.of("confirmMove()", "confirmReplaceFile({name: 'there.txt'}, () => {}, () => {})")) {
+                d.script("window.__drive." + ask + "; return 1;");
+                d.waitForScript("a question to be in reach while " + SLOW + " loads",
+                        "(() => { const b = document.querySelector('.pg-dialog .pg-btn--primary'); if (b === null) return false; const r = b.getBoundingClientRect();"
+                        + "return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()", 20_000);
+                d.click(d.find(".pg-dialog .pg-btn--primary"));
+            }
             d.script("window.__release(); return 1;");
             Page.waitForInDrive(d, IN_SLOW, 60_000);
             listed(d);
-            System.out.println("  ok   after Back, the files of the folder left can't be used while the other loads");
+            System.out.println("  ok   after Back, the files of the folder left can't be used while the other loads, and a question can be answered");
 
             // by the address of a file in it, as Back does: gone, from a folder, and unreadable, from a zip
-            for (String answer : List.of("answer.complete(r)", lost)) {
+            String mute = "answer.completeExceptionally(new peergos.shared.storage.RateLimitException())";
+            for (String answer : List.of("answer.complete(r)", mute)) {
                 fromSlow(d, home);
-                if (answer.equals(lost)) {
+                if (answer.equals(mute)) {
                     d.script("window.__drive.changePath(arguments[0]); return 1;", home + SLOW + "/" + ZIP);
                     Page.waitForInDrive(d, "dir", 60_000);
+                    listed(d);
                 }
-                hold(d, "window.__drive.context", "getByPath", "String(arguments[0]).startsWith('/someone-else/')", answer);
-                d.script("window.__drive.openFileOrDir('hex', '/someone-else/gone', {filename: 'in-it.txt'}); return 1;");
-                d.waitForScript("a folder of someone else's to be asked for", "typeof window.__release === 'function'", 60_000);
-                d.script("window.__release(); return 1;");
-                d.waitForScript("nothing to be left of the folder before, nor a viewer opened, where one of someone else's " + (answer.equals(lost) ? "can't be read" : "is gone"),
-                        "! document.querySelector('.drive-view > .pg-spinner') && ! document.querySelector('.grid-card, .table__item')"
-                        + " && window.__drive.currentDir === null && window.__drive.archive === null && ! window.__drive.showHexViewer", 60_000);
+                // twice, as the second leaves a drive that shows nothing already
+                for (String gone : List.of("gone", "gone-too")) {
+                    hold(d, "window.__drive.context", "getByPath", "String(arguments[0]).startsWith('/someone-else/')", answer);
+                    address(d, "hex", "/someone-else/" + gone, "in-it.txt");
+                    d.waitForScript("a folder of someone else's to be asked for", "typeof window.__release === 'function'", 60_000);
+                    d.script("window.__release(); return 1;");
+                    d.waitForScript("nothing to be left of the folder before, nor a viewer opened or waiting, where one of someone else's " + (answer.equals(mute) ? "can't be read" : "is gone"),
+                            "! document.querySelector('.drive-view > .pg-spinner') && ! document.querySelector('.grid-card, .table__item')"
+                            + " && window.__drive.currentDir === null && window.__drive.archive === null && ! window.__drive.showHexViewer && window.__drive.onUpdateCompletion.length === 0", 60_000);
+                }
                 // nor does a drop here, or a copy whose size was still being counted, trip over there being no folder
                 d.script("window.__drive.processFileUpload([new File(['x'], 'dropped.txt')]); window.__drive.checkAvailableSpace(1); return 1;");
             }
             System.out.println("  ok   a folder of someone else's that is gone, or can't be read, leaves no spinner and nothing of the folder before");
+
+            fromSlow(d, home);
+            address(d, "Gallery", home + SLOW, "gone.png");
+            d.waitForScript("no other picture to be shown for one that is gone", "! document.querySelector('.pg-gallery')", 20_000);
+            Page.openPath(d, home + OTHER, OTHER);
+            Page.waitForInDrive(d, IN_OTHER, 60_000);
+            listed(d);
+            address(d, "Gallery", home + OTHER, IN_OTHER);
+            d.waitForScript("no pictures to be shown where there are none", "! document.querySelector('.pg-gallery')", 20_000);
+            fromSlow(d, home);
+            System.out.println("  ok   the address of a picture that is gone, or of a file that is none, opens nothing, and the drive goes on");
+
+            Page.openPath(d, home + OTHER, OTHER);
+            Page.waitForInDrive(d, IN_OTHER, 60_000);
+            listed(d);
+            hold(d, FOLDER, "getLatest", OF_SLOW, "answer.complete(r)");
+            d.script("window.__drive.changePath(arguments[0]); return 1;", home + SLOW);
+            d.waitForScript(SLOW + " to be asked for", "typeof window.__release === 'function'", 60_000);
+            address(d, "hex", home + SLOW, IN_SLOW);
+            d.script("window.__release(); return 1;");
+            d.waitForScript(IN_SLOW + ", asked for while its folder was loading, to be shown", "window.__drive.showHexViewer && window.__drive.viewerFile !== null", 60_000);
+            d.script("window.__drive.closeApps(); return 1;");
+            // so it does when its folder was left with its rows still loading, and is back before the other one has answered
+            fromSlow(d, home);
+            hold(d, FOLDER, "getChildrenFromCaps", OF_SLOW, "answer.complete(r)");
+            d.script("window.__drive.updateCurrentDir(); return 1;");
+            d.waitForScript("rows that stay as they are", "typeof window.__release === 'function'", 60_000);
+            hold(d, FOLDER, "getLatest", "String(this.getName()) === '" + OTHER + "'", "answer.complete(r)");
+            address(d, "Drive", home + OTHER, "");
+            address(d, "hex", home + SLOW, IN_SLOW);
+            d.waitForScript(IN_SLOW + ", asked for as its folder's rows were still loading, to be shown", "window.__drive.showHexViewer && window.__drive.viewerFile !== null", 60_000);
+            d.script("window.__drive.closeApps(); return 1;");
+            System.out.println("  ok   a file asked for before its folder is listed, as by Forward twice, opens once it is");
+
+            fromHome(d, home, me.name());
+            leftBeforeItAnswers(d, home, FOLDER, "getLatest", OF_SLOW, "window.__drive.openFileOrDir('hex', arguments[0], {filename: '" + IN_OTHER + "'});");
+            if (! Boolean.TRUE.equals(d.script("return window.__drive.viewerFile === null;")))
+                throw new AssertionError("A file asked for in " + SLOW + ", which was left before it was listed, opened the one of that name in " + OTHER);
+            System.out.println("  ok   and doesn't open over the next folder, where its own was left before that");
 
             fromHome(d, home, me.name());
             listed(d);
@@ -162,7 +224,20 @@ public class DriveLoadOrderTest {
             d.waitForScript("what waited for " + home + " to go on, though it couldn't be read again", "window.__went", 60_000);
             if (! Page.driveListing(d).contains(SLOW))
                 throw new AssertionError(home + " couldn't be read again, and lists " + Page.driveListing(d));
-            System.out.println("  ok   a folder that can't be read again keeps its files, and what waited for it goes on");
+            String go = "window.__went = false; window.__drive.changePath(arguments[0]);"
+                    + "window.__drive.updateCurrentDirectory(null, () => { window.__went = true; }); return 1;";
+            fromSlow(d, home);
+            hold(d, "peergos.shared.user.fs.archive.ZipReader", "openJS", "true", lost);
+            d.script(go, home + SLOW + "/" + ZIP);
+            d.waitForScript("the zip to be read", "typeof window.__release === 'function'", 60_000);
+            d.script("window.__release(); return 1;");
+            d.waitForScript("what waited for a zip to go on, though it couldn't be read", "window.__went", 60_000);
+            fromSlow(d, home);
+            d.script("window.__drive.changePath(arguments[0]); return 1;", home + SLOW + "/" + ZIP);
+            Page.waitForInDrive(d, "dir", 60_000);
+            d.script(go, home + SLOW + "/" + ZIP + "/gone");
+            d.waitForScript("what waited for a folder in a zip to go on, though it was gone", "window.__went", 60_000);
+            System.out.println("  ok   a folder that can't be read again keeps its files, and what waited for it, or for a zip, goes on");
 
             fromSlow(d, home);
             d.script("window.__drive.buildNewAppSkeleton('App " + RUN + "', []); return 1;");
@@ -200,7 +275,22 @@ public class DriveLoadOrderTest {
     /** Every row filled in, which comes after who the folder is shared with */
     static void listed(WebDriver d) {
         d.waitForScript("the folder's rows to be filled in",
-                "window.__drive.files.length > 0 && window.__drive.files.every(f => ! f.isWrapper) && ! window.__drive.showSpinner", 60_000);
+                "window.__drive.files.length > 0 && window.__drive.files.every(f => ! f.isWrapper) && ! window.__drive.showSpinner && ! window.__drive.opening", 60_000);
+    }
+
+    /** A listing asked for now answers after any that was asked for before it. */
+    static void listing(WebDriver d, String path) {
+        d.script("window.__listed = false; const ctx = window.__drive.context;"
+                + "ctx.getByPath(arguments[0]).thenApply(o => o.get().getChildren(ctx.crypto.hasher, ctx.network)"
+                + "  .thenApply(kids => { window.__listed = true; return true; })); return 1;", path);
+        d.waitForScript("a listing of " + path, "window.__listed === true", 60_000);
+    }
+
+    /** Goes to a file's address, as Back and Forward do, and returns once the page shows what that leads to. */
+    static void address(WebDriver d, String app, String path, String name) {
+        d.script("window.__taken = false; window.addEventListener('hashchange', () => setTimeout(() => { window.__taken = true; }), {once: true});"
+                + "window.__drive.openFileOrDir(arguments[0], arguments[1], {filename: arguments[2]}); return 1;", app, path, name);
+        d.waitForScript("the address of " + name + " to be taken in", "window.__taken", 20_000);
     }
 
     /** Holds back the slow folder's next call of one method, until window.__release() gives it the answer. */
@@ -231,15 +321,11 @@ public class DriveLoadOrderTest {
         listed(d);
         d.script("window.__shared = window.__drive.sharedWithState; window.__release(); return 1;");
         d.waitForScript("the slow folder's " + held + " to answer", "window.__landed === true", 60_000);
-        // a listing of the slow folder asked for now answers after any the late answer asked for
-        d.script("window.__listed = false; const ctx = window.__drive.context;"
-                + "ctx.getByPath(arguments[0]).thenApply(o => o.get().getChildren(ctx.crypto.hasher, ctx.network)"
-                + "  .thenApply(kids => { window.__listed = true; return true; })); return 1;", home + SLOW);
-        d.waitForScript("a listing of " + SLOW, "window.__listed === true", 60_000);
+        listing(d, home + SLOW);
 
         Object in = d.script("return String(window.__drive.currentDir.getName());");
         List<String> listing = Page.driveListing(d);
-        boolean spinner = Boolean.TRUE.equals(d.script("return window.__drive.showSpinner === true;"));
+        boolean spinner = Boolean.TRUE.equals(d.script("return window.__drive.showSpinner || window.__drive.opening === true;"));
         boolean zip = Boolean.TRUE.equals(d.script("return window.__drive.archive != null;"));
         boolean shared = Boolean.TRUE.equals(d.script("return window.__drive.sharedWithState !== window.__shared;"));
         if (! OTHER.equals(in) || ! listing.equals(List.of(IN_OTHER)) || spinner || zip || shared)
