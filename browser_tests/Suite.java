@@ -56,6 +56,7 @@ public class Suite {
             // The one thing a phone does differently: its panel must not decide how the next
             // desktop session opens. Cheap, and no engine here is too wide to be a phone.
             t("the drive on a phone", () -> MobileNavTest.run(args1));
+            t("the sidebar arranged by mouse, keyboard and finger, and kept in the account", () -> SidebarEditTest.run(args1));
             t("the news feed and what it does", () -> NewsFeedViewTest.run(args1));
             t("a shared calendar entry as a feed tile", () -> FeedTileTest.run(args1));
             t("a shared file as a tile drawn by an installed app", () -> FeedAppTileTest.run(args1));

@@ -202,6 +202,7 @@ const routerMixins = require("../mixins/router/index.js");
 const ToastAction = require("./toast/ToastAction.vue");
 const launcherMixin = require("../mixins/launcher/index.js");
 const sandboxAppMixins = require("../mixins/sandbox/index.js");
+const sidebarMixin = require("../mixins/sidebar/index.js");
 const loopback = require("../mixins/loopback/index.js");
 const i18n = require("../i18n/index.js");
 
@@ -306,7 +307,7 @@ module.exports = {
             },
 	},
 
-	mixins: [routerMixins, sandboxAppMixins, launcherMixin, i18n, localServer, UriDecoder, offlineMixin],
+	mixins: [routerMixins, sandboxAppMixins, launcherMixin, sidebarMixin, i18n, localServer, UriDecoder, offlineMixin],
 
 	watch: {
 	    // the browser's own bar takes the page's colour, in either theme
@@ -518,6 +519,7 @@ module.exports = {
                 that.loadShortcutsFile(launcher).thenApply(shortcutsMap => {
                     that.$store.commit("SET_SHORTCUTS", shortcutsMap);
                 });
+                that.loadSidebar(launcher);
             }).exceptionally(t => {
                 console.log("Couldn't start the launcher: " + t);
                 return null;

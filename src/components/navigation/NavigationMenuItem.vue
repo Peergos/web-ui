@@ -1,7 +1,10 @@
 <template>
 	<li class="menu-item" :class="{ 'active': isCurrentView }" @mouseenter="placeTooltip">
-		<AppButton @click="setView(view)" :disabled="disabled">
-			<AppIcon class="menu__icon" :icon="icon"></AppIcon>
+		<AppButton @click="setView(view, $event)" :disabled="disabled" :aria-haspopup="own ? 'menu' : null" :aria-expanded="own ? open : null">
+			<!-- an installed app shows its own picture, or the grid's stand-in when it has none -->
+			<img v-if="image" class="menu__icon menu__image" :src="image" alt="" draggable="false"/>
+			<svg v-else-if="app" class="menu__icon menu__image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+			<AppIcon v-else class="menu__icon" :icon="icon"></AppIcon>
 			<span class="menu__name">{{ label }} </span>
 		</AppButton>
 		<span class="menu__tooltip" ref="tooltip">{{ label }}</span>
@@ -34,28 +37,53 @@ module.exports = {
 			type: Boolean,
 			default: false,
 		},
+		// an installed app's name, and its picture as a data: address
+		app: {
+			type: String,
+			default: "",
+		},
+		image: {
+			type: String,
+			default: "",
+		},
+		// whether the menu of a button of the sidebar's own is showing
+		open: {
+			type: Boolean,
+			default: false,
+		},
 	},
     	mixins:[router],
 	computed: {
 		...Vuex.mapState([
 			'context'
 		]),...Vuex.mapGetters([
-		    'isMobile',
                     'getPath'
 		]),
 		isCurrentView() {
-			return  this.view === this.$store.state.currentView;
+			return  this.view !== "" && this.view === this.$store.state.currentView;
+		},
+		// neither a view nor an app: a button of the sidebar's own, which opens its menu
+		own() {
+			return this.view === "" && this.app === "";
 		},
 
 	},
 	methods: {
-		setView(view) {
-			if(this.isMobile){
+		setView(view, event) {
+			if (this.own) {
+				this.$emit("press", event);
+				return;
+			}
+			if (this.$store.state.windowWidth <= 1024) {
 				// closed, not flipped: picking a view is never a reason to open the panel,
 				// and a selection that did not come from a tap on it opened it before
 				this.$store.commit("SET_SIDEBAR", false);
 			}
-			this.openFileOrDir(view, this.context.username, {filename:""});
+			// an app opens as its tile in the launcher opens it, by the link a home screen shortcut uses
+			if (this.app !== "")
+				this.openFileOrDir("Launcher", this.context.username, {filename: "", launch: this.app});
+			else
+				this.openFileOrDir(view, this.context.username, {filename:""});
 		},
 		placeTooltip() {
 			const row = this.$el.getBoundingClientRect();
@@ -99,6 +127,16 @@ module.exports = {
 	height: 32px;
 }
 
+/* an app's picture, the size of a glyph, with the corners its tile has */
+.menu-item button .menu__image {
+	width: 32px;
+	height: 32px;
+	padding: 2px;
+	border-radius: var(--radius-control);
+	object-fit: cover;
+	vertical-align: middle;
+}
+
 
 .app-navigation .menu__name {
 	opacity: 0;
@@ -111,6 +149,13 @@ module.exports = {
 	opacity: 1;
 	pointer-events: auto;
 	margin-left: 4px;
+}
+
+/* a name too long for the open sidebar, as an app's can be, ends in an ellipsis: a phone's panel
+   would scroll sideways for it */
+.app-navigation.expanded .menu-item button {
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 /* fixed, so the list's scrolling doesn't cut it off: placeTooltip puts it level with the row.
@@ -130,7 +175,11 @@ module.exports = {
 	transition: 0s;
 	opacity: 0;
 	color: var(--color-hover);
-
+	/* an app's name can be any length */
+	max-width: 320px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .app-navigation.expanded .menu__tooltip {
