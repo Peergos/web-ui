@@ -169,7 +169,7 @@ module.exports = {
                                 ).thenApply(function (context) {
                                       // kept without its salt (from before salts were kept, or when it couldn't be read), it takes it now
                                       if (rootKeyPair.salt == null)
-                                          setRootKeyIntoCacheProm(context.username, rootKeyPair.rootKey, context.network);
+                                          setRootKeyIntoCacheProm(context.loginName, rootKeyPair.rootKey, context.network);
                                       that.postLogin(creationStart, context, true);
                                 })
                                 .exceptionally(function (throwable) {
