@@ -10,7 +10,7 @@
 // get an engine the apps can run on.
 //
 // Closing the window hides it to the tray, leaving the server running and
-// syncing; the tray menu pauses and resumes that syncing, and "Close Peergos"
+// syncing; the tray menu pauses and resumes that syncing, and "Quit Peergos"
 // in it quits, exiting 0 so the Java server shuts down. If nothing on the bus is
 // hosting tray icons (stock GNOME without the AppIndicator extension) there is
 // nowhere to hide, so closing quits instead - otherwise the user is left with an
@@ -61,10 +61,27 @@ const LAUNCHABLE_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:'];
 // Menu item ids, shared with tray.py: it draws the menu we send and tells us
 // which id the user picked.
 const MENU_STATUS = 1;
-const MENU_SEPARATOR = 2;
 const MENU_AUTOSTART = 3;
 const MENU_QUIT = 4;
 const MENU_PAUSE = 5;
+// Not MENU_PAUSE again under another label: a panel can deliver a click on the
+// menu it drew before our last change, and it must do what its label said.
+const MENU_RESUME = 6;
+const MENU_ATTENTION = 7;
+const MENU_OPEN = 8;
+const MENU_DRIVE = 9;
+const MENU_SYNC_NOW = 10;
+const MENU_PAUSE_HOUR = 11;
+const MENU_PAUSE_DAY = 12;
+// and up: each separator needs an id of its own
+const MENU_SEPARATOR = 100;
+
+// tray.py's icons, by the tone the server gives the status
+const ICONS = {ok: 'SYNCED', busy: 'SYNCING', paused: 'PAUSED', pending: 'PENDING', error: 'ERROR'};
+
+// The page's own address for its Sync view: what its sidebar sets, and what a
+// sign in still to come goes to once it is done.
+const SYNC_PAGE = '#' + encodeURIComponent(JSON.stringify({app: 'Sync'}));
 
 // set by the server when it was itself started with -minimised true, which is
 // what the login item we write in ~/.config/autostart does
@@ -96,9 +113,11 @@ let win = null;
 let payment = null;
 let tray = null;
 let trayAvailable = false;
-// paused is kept apart from the state rather than read off it: an error while
-// paused is reported as ERROR, and the menu still has to offer resume.
-let status = {state: 'NONE', message: 'Peergos', paused: false};
+// What the tray shows. The words are the server's summary, which names no file
+// and no folder: a tray is read by whoever can see the screen. attention is set
+// when something needs the user, and is the summary itself unless syncing is
+// paused. tone none is no sync pairs configured.
+let status = {tone: 'none', summary: 'Peergos', attention: null, paused: false, mounted: false};
 
 // ------------------------------------------------------------ network fence
 
@@ -194,18 +213,48 @@ function sendTray(command) {
 }
 
 function menuItems() {
-    const items = [
-        // informational only, so it is shown disabled
-        {id: MENU_STATUS, label: status.message, enabled: false},
-        {id: MENU_SEPARATOR, type: 'separator'}
-    ];
-    // NONE is no sync pairs configured, and nothing to pause
-    if (status.state !== 'NONE')
-        items.push({id: MENU_PAUSE, label: status.paused ? 'Resume sync' : 'Pause sync'});
+    let separators = MENU_SEPARATOR;
+    const separator = () => ({id: separators++, type: 'separator'});
+    const items = [];
+    // informational only, so it is shown disabled
+    if (status.attention !== status.summary)
+        items.push({id: MENU_STATUS, label: status.summary, enabled: false});
+    // the Sync page says what is wrong and offers the way out, so this leads there
+    if (status.attention)
+        items.push({id: MENU_ATTENTION, label: status.attention});
+    items.push(separator());
+    items.push({id: MENU_OPEN, label: 'Open Peergos'});
+    if (status.mounted)
+        items.push({id: MENU_DRIVE, label: 'Open drive folder'});
+    // with no sync pairs there is nothing to run or to pause
+    if (status.tone !== 'none') {
+        items.push(separator());
+        if (status.paused) {
+            items.push({id: MENU_RESUME, label: 'Resume sync'});
+        } else {
+            // as on the Sync page, not offered over a pass that is running or due
+            if (status.tone !== 'busy' && status.tone !== 'pending')
+                items.push({id: MENU_SYNC_NOW, label: 'Sync now'});
+            items.push({id: MENU_PAUSE_HOUR, label: 'Pause for 1 hour'});
+            items.push({id: MENU_PAUSE_DAY, label: 'Pause until tomorrow'});
+            items.push({id: MENU_PAUSE, label: 'Pause until I resume'});
+        }
+    }
+    items.push(separator());
     // taken from the file on disk rather than from what we last did to it
     items.push({id: MENU_AUTOSTART, label: 'Start on boot', checked: autostartEnabled()});
-    items.push({id: MENU_QUIT, label: 'Close Peergos'});
+    items.push({id: MENU_QUIT, label: 'Quit Peergos'});
     return items;
+}
+
+// All three, whatever changed: tray.py passes on an icon or a label only if it
+// differs from the one it has.
+function drawTray() {
+    sendTray({cmd: 'icon', state: ICONS[status.tone] || 'NONE'});
+    sendTray({cmd: 'tooltip',
+              text: status.attention && status.attention !== status.summary
+                  ? status.summary + ', ' + status.attention : status.summary});
+    sendTray({cmd: 'menu', items: menuItems()});
 }
 
 function createTray() {
@@ -249,9 +298,7 @@ function createTray() {
         }
     });
 
-    sendTray({cmd: 'icon', state: status.state});
-    sendTray({cmd: 'tooltip', text: status.message});
-    sendTray({cmd: 'menu', items: menuItems()});
+    drawTray();
 }
 
 function onTrayEvent(event) {
@@ -266,42 +313,46 @@ function onTrayEvent(event) {
         if (event.id === MENU_AUTOSTART) {
             setAutostart(!autostartEnabled());
             sendTray({cmd: 'menu', items: menuItems()});
-        } else if (event.id === MENU_PAUSE) {
+        } else if (event.id === MENU_OPEN) {
+            showWindow();
+        } else if (event.id === MENU_ATTENTION) {
+            showSyncPage();
+        } else if (event.id === MENU_DRIVE) {
+            localPost('mount/open', pollStatus);
+        } else if (event.id === MENU_RESUME || event.id === MENU_SYNC_NOW) {
             // resuming runs a pass at once, as the web ui's resume button does.
             // Nothing is assumed of the reply: the poll behind it is what moves
             // the icon and the label, so a request that failed leaves both where
             // they were rather than claiming a state we did not reach.
-            localPost(status.paused ? 'sync-now' : 'pause', () => pollStatus());
+            localPost('sync/sync-now', pollStatus);
+        } else if (event.id === MENU_PAUSE_HOUR) {
+            localPost('sync/pause?until=' + (Date.now() + 60 * 60 * 1000), pollStatus);
+        } else if (event.id === MENU_PAUSE_DAY) {
+            // the next midnight here, which is when the server calls it tomorrow
+            localPost('sync/pause?until=' + new Date().setHours(24, 0, 0, 0), pollStatus);
+        } else if (event.id === MENU_PAUSE) {
+            localPost('sync/pause', pollStatus);
         } else if (event.id === MENU_QUIT) {
             app.quit();
         }
     }
 }
 
-function applyStatus(next) {
-    const changed = next.state !== status.state;
-    const said = next.message !== status.message;
-    // the status line is the first item, and the pause item comes and goes with
-    // the pairs and reads back what the sync is doing, so any of the three
-    // means the menu is out of date
-    const redraw = changed || said || next.paused !== status.paused;
-    status = next;
-    if (changed)
-        sendTray({cmd: 'icon', state: status.state});
-    if (said)
-        sendTray({cmd: 'tooltip', text: status.message});
-    if (redraw)
-        sendTray({cmd: 'menu', items: menuItems()});
+function applyStatus(update) {
+    const before = JSON.stringify(status);
+    Object.assign(status, update);
+    if (JSON.stringify(status) !== before)
+        drawTray();
 }
 
-// One local api call, as the sync apis all are: a POST with no body, answered
+// One local api call, as the sync and mount apis are: a POST with no body, answered
 // only over loopback, only when the Host header is the server's own, which is
 // what node sends by default, and only with the local api token. The reply is
 // handed over as text, or null if the server could not be reached.
 function localPost(api, onReply) {
     // the localhost API only answers POST - a GET is a 405
     const request = http.request(
-        {host: 'localhost', port: PORT, path: '/peergos/v0/sync/' + api, method: 'POST',
+        {host: 'localhost', port: PORT, path: '/peergos/v0/' + api, method: 'POST',
          headers: LOCAL_TOKEN ? {'X-Peergos-Local-Token': LOCAL_TOKEN} : {},
          timeout: STATUS_TIMEOUT_MS},
         response => {
@@ -317,21 +368,35 @@ function localPost(api, onReply) {
 // The sync loop only runs every 30s, so a ~10s poll is plenty. An unreachable
 // server is red: it should be there and isn't.
 function pollStatus() {
-    localPost('status', body => {
-        let parsed = null;
-        try {
-            parsed = body === null ? null : JSON.parse(body);
-        } catch (e) { /* not a reply we can read, so treat it as no reply */ }
-        if (parsed === null) {
-            // the pause is left as we last heard it: an unreachable server has
-            // not told us it resumed, and the menu has to say something
-            applyStatus({state: 'ERROR', message: 'Cannot reach Peergos', paused: status.paused});
+    localPost('sync/status', body => {
+        const reply = readReply(body);
+        if (reply === null) {
+            // the pause and the drive are left as we last heard them: an
+            // unreachable server has not told us otherwise, and the menu has to
+            // say something
+            applyStatus({tone: 'error', summary: 'Cannot reach Peergos', attention: null});
             return;
         }
-        applyStatus({state: parsed.state || 'NONE',
-                     message: parsed.error || parsed.msg || 'Peergos',
-                     paused: parsed.paused === true});
+        applyStatus({tone: reply.tone || 'none',
+                     summary: reply.summary || 'Peergos',
+                     attention: reply.attention || null,
+                     paused: reply.paused === true});
     });
+    // the drive's entry comes and goes with the mount
+    localPost('mount/get-config', body => {
+        const reply = readReply(body);
+        if (reply !== null)
+            applyStatus({mounted: !!reply.mountPoint});
+    });
+}
+
+function readReply(body) {
+    try {
+        return body === null ? null : JSON.parse(body);
+    } catch (e) {
+        // not a reply we can read, so treat it as no reply
+        return null;
+    }
 }
 
 // A child outliving its parent is reparented, so a ppid that has moved means the
@@ -388,6 +453,17 @@ function showWindow() {
         return;
     win.show();
     win.focus();
+}
+
+// From the tray, where something needs the user. The page takes its view from
+// the fragment, so this works signed in, and before sign in the page keeps it
+// for afterwards.
+function showSyncPage() {
+    showWindow();
+    if (win === null || win.isDestroyed())
+        return;
+    win.webContents.executeJavaScript('location.hash = ' + JSON.stringify(SYNC_PAGE))
+        .catch(error => console.error('Peergos: could not open the Sync page: ' + error.message));
 }
 
 function openInspector() {
