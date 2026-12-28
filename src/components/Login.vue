@@ -315,6 +315,8 @@ module.exports = {
 			const that = this;
 			this.isLoggingIn = false;
             that.$toast.dismiss('login');
+            if (context.identityUpgradeProblem().length > 0)
+                that.$toast.info(that.translate('LOGIN.UPGRADE.SERVER'), {timeout: false});
 
             that.$store.commit('SET_CONTEXT', context);
 

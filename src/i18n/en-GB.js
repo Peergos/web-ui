@@ -6,6 +6,7 @@ module.exports = {
     "LOGIN.USERNAME":"username",
     "LOGIN.PASSWORD":"password",
     "LOGIN.STAY":"Stay logged in",
+    "LOGIN.UPGRADE.SERVER": "Your account can't move to post-quantum keys until your server is updated. Your files are safe, and it will try again at your next sign in.",
     "LOGIN.SERVER.TITLE":"Peergos server",
     "LOGIN.SERVER.ACTIVE":"Current session",
     "LOGIN.SERVER.USE_CUSTOM":"Use self-hosted/local server",
