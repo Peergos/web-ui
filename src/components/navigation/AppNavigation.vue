@@ -101,6 +101,10 @@ module.exports = {
 		isOpen() {
 			this.menu = null;
 		},
+		// a phone was turned, say: the rows and the window's edge are elsewhere
+		"$store.state.windowWidth"() {
+			this.closeMenu(true);
+		},
 		// an app's picture is read once, when the app is first shown here
 		items: {
 			immediate: true,
@@ -194,7 +198,7 @@ module.exports = {
 		/* The menu, by the WAI-ARIA menu pattern: for a row its own entries first, then the views
 		   taken off, which is all an empty place offers. at: where the pointer was, or null for
 		   beside the element it was opened from. */
-		openMenu(id, opener, at) {
+		openMenu(id, opener, at, resting) {
 			const items = this.items, i = items.findIndex(item => item.id == id), item = items[i];
 			const entries = [];
 			if (item != null) {
@@ -237,7 +241,9 @@ module.exports = {
 				const left = Math.max(gap, Math.min(at.x, window.innerWidth - width - gap));
 				const top = Math.max(gap, Math.min(at.y, window.innerHeight - height - gap));
 				this.menu.style = {left: left + "px", top: top + "px"};
-				this.focusEntry(0);
+				// a finger still resting is waited for: Android's own long press gives the focus to the row, and a menu that loses it closes
+				if (! resting)
+					this.focusEntry(0);
 			});
 		},
 		menuEntries() {
@@ -356,7 +362,7 @@ module.exports = {
 			p.held = true;
 			// under the row rather than under the finger, which would cover its first entry
 			const row = p.id == null ? null : this.$el.querySelector('[data-id="' + CSS.escape(p.id) + '"]');
-			this.openMenu(p.id, null, {x: p.x, y: row == null ? p.y : row.getBoundingClientRect().bottom});
+			this.openMenu(p.id, null, {x: p.x, y: row == null ? p.y : row.getBoundingClientRect().bottom}, true);
 		},
 		travel(e) {
 			const p = this.pressed;
@@ -413,6 +419,9 @@ module.exports = {
 			window.removeEventListener("pointerup", this.release);
 			window.removeEventListener("pointercancel", this.endPress);
 			window.removeEventListener("keydown", this.dragKey, true);
+			// the finger has lifted, or the phone took the touch away
+			if (p != null && p.held)
+				this.focusEntry(0);
 		},
 		// only a click the browser makes of a press: Enter on a menu's entry clicks it too
 		swallowClick(e) {

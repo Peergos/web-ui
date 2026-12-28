@@ -252,15 +252,28 @@ public class SidebarEditTest {
             finger(d, want);
         else
             System.out.println("  skip " + engine + "'s driver has no touch screen to give, so a finger's hold and drag are not tried");
+        // a list that isn't at its top scrolls as the window widens, and a scroll closes the menu too
+        d.script("document.querySelector('.app-navigation .menu-item[data-id=Drive] button').focus();"
+                + " document.querySelector('.app-navigation .nav-list').scrollTop = 0; return 1;");
+        WebDriver.sleep(500);
+        shiftF10(d, engine);
+        expectMenu(d, ROW_MENU + " | Add Shared | Add Mount | Add Social | Add an app...", "Shift+F10 on Drive in the panel");
         d.setWindowRect(1280, 1000);
         d.waitForScript("the desktop's rail", Page.VUE + ".root().$store.state.windowWidth > 1024", 30_000);
+        expectMenu(d, "none", "a change of the window's width");
+        expectFocus(d, "Drive", "the menu closed by a change of the window's width");
+        System.out.println("  ok   a menu left open while the width changes, as when a phone is turned, closes, and its row has the focus again");
     }
 
     static void finger(WebDriver d, List<String> want) {
         // on the row's picture: the menu opens from the finger, and must leave room beside it for the tap that closes it
         int[] drive = row(d, "Drive");
+        // the row takes the focus once the menu is open, as Android's own long press can give it; no driver makes one
+        d.script("const b = document.querySelector('.app-navigation [data-id=Drive] button');"
+                + " window.addEventListener('pointerdown', () => setTimeout(() => b.focus(), 650), {once: true, capture: true}); return 1;");
         d.performActions(List.of(TapToOpenTest.finger(List.of(40, drive[1]), List.of(press(0), pause(900), release(0)))));
         expectMenu(d, ROW_MENU + " | Add Shared | Add Mount | Add Social | Add an app...", "a finger resting on Drive");
+        expectFocus(d, "Move up", "the menu a finger opened, once it has lifted");
         WebDriver.sleep(500);
         expectView(d, "Drive", "a finger resting on a row");
         if (! panelOpen(d))
