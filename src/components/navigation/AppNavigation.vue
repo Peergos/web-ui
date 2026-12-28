@@ -20,8 +20,9 @@
 				:label="item.label" :icon="item.icon" :view="item.view" :app="item.app" :image="item.image"
 				:class="{'menu-item--dragged': drag != null && drag.from == i, 'menu-item--shifted': drag != null && drag.from != i, 'menu-item--menu': menu != null && menu.id == item.id}"
 				:style="shift(i)" />
-			<!-- the way in that can be seen: the same menu a right-click on an empty place opens -->
-			<MenuItem class="nav-more" :label="translate('APPNAV.EDIT')" icon="more" :open="menu != null && menu.id == null"
+			<!-- there once a view is taken off: its menu opens the view, or puts it back -->
+			<MenuItem v-if="takenOff.length > 0" class="nav-more" :class="{active: takenOff.includes($store.state.currentView)}"
+				:label="translate('APPNAV.MORE')" icon="more" :open="menu != null && menu.more"
 				@press="openMenu(null, $event.currentTarget, null)" />
 		</ul>
 
@@ -29,7 +30,6 @@
 			:style="menu.style" @keydown="menuKey" @focusout="menuLeave">
 			<template v-for="entry in menu.entries">
 				<li v-if="entry.divider" class="divider" role="separator"></li>
-				<li v-else-if="entry.hint" class="nav-menu__hint" role="presentation">{{ entry.label }}</li>
 				<li v-else role="menuitem" tabindex="-1" :aria-disabled="entry.disabled ? 'true' : null"
 					@click="choose(entry, $event)">{{ entry.label }}</li>
 			</template>
@@ -66,7 +66,7 @@ module.exports = {
         mixins:[i18n, router, sidebar],
 	data() {
 		return {
-			// the open menu: {id, entries, style, title, opener}
+			// the open menu: {id, more, entries, style, title, opener}
 			menu: null,
 			// the row being moved: {from, to, height, dy, ...}
 			drag: null,
@@ -146,6 +146,10 @@ module.exports = {
 				return {id: id, app: app.name, label: app.displayName, image: image};
 			});
 		},
+		takenOff() {
+			const shown = this.items.map(item => item.id);
+			return Object.keys(VIEWS).filter(view => ! shown.includes(view));
+		},
 		// where a sidebar was arranged before, the rows wait a moment for the saved order rather than jump to it
 		waiting() {
 			const layout = this.$store.state.sidebar;
@@ -195,42 +199,46 @@ module.exports = {
 			});
 		},
 
-		/* The menu, by the WAI-ARIA menu pattern: for a row its own entries first, then the views
-		   taken off, which is all an empty place offers. at: where the pointer was, or null for
-		   beside the element it was opened from. */
+		/* The menu, by the WAI-ARIA menu pattern: for a row its own entries first, for More the views
+		   taken off, to open; then what can be added, which is all an empty place offers. at: where
+		   the pointer was, or null for beside the element it was opened from. */
 		openMenu(id, opener, at, resting) {
 			const items = this.items, i = items.findIndex(item => item.id == id), item = items[i];
+			// opened from the More row itself: an empty place has no opener
+			const more = item == null && opener != null;
 			const entries = [];
+			// as a row does: a phone's panel doesn't stay open over the view
+			const open = view => () => {
+				if (this.$store.getters.isMobile)
+					this.$store.commit("SET_SIDEBAR", false);
+				this.openFileOrDir(view, this.context.username, {filename: ""});
+			};
 			if (item != null) {
 				entries.push({label: this.translate("APPNAV.EDIT.UP"), disabled: i == 0,
 					run: () => this.changeSidebar({move: id, before: items[i - 1].id})});
 				entries.push({label: this.translate("APPNAV.EDIT.DOWN"), disabled: i == items.length - 1,
 					run: () => this.changeSidebar({move: id, before: i + 2 < items.length ? items[i + 2].id : null})});
 				if (id != sidebar.FIXED)
-					entries.push({label: this.translate("APPNAV.EDIT.REMOVE"), gone: true,
+					entries.push({label: this.translate("APPNAV.EDIT.REMOVE"),
 						run: () => this.changeSidebar(item.app != null ? {remove: item.app} : {hide: id})});
 				entries.push({divider: true});
 			}
-			const shown = items.map(item => item.id);
-			Object.keys(VIEWS).filter(view => ! shown.includes(view)).forEach(view => entries.push({
+			if (more) {
+				this.takenOff.forEach(view => entries.push({label: this.translate(VIEWS[view].label), run: open(view)}));
+				entries.push({divider: true});
+			}
+			this.takenOff.forEach(view => entries.push({
 				label: this.translate("APPNAV.EDIT.ADD").replace("$NAME", this.translate(VIEWS[view].label)),
 				run: () => this.changeSidebar({show: view})}));
-			entries.push({label: this.translate("APPNAV.EDIT.APPS"),
-				run: () => {
-					// as a row does: a phone's panel doesn't stay open over the view
-					if (this.$store.getters.isMobile)
-						this.$store.commit("SET_SIDEBAR", false);
-					this.openFileOrDir("Launcher", this.context.username, {filename: ""});
-				}});
-			if (item == null)
-				entries.push({hint: true, label: this.translate("APPNAV.EDIT.HINT")});
+			entries.push({label: this.translate("APPNAV.EDIT.APPS"), run: open("Launcher")});
 			if (opener == null)
-				opener = item == null ? this.$el.querySelector(".nav-more button") : this.$el.querySelector('[data-id="' + CSS.escape(id) + '"] button');
+				opener = item == null ? this.lastButton() : this.$el.querySelector('[data-id="' + CSS.escape(id) + '"] button');
 			if (at == null) {
 				const box = opener.getBoundingClientRect();
 				at = {x: box.right - 8, y: box.top + box.height / 2};
 			}
-			this.menu = {id: id, entries: entries, opener: opener, title: item != null ? item.label : this.translate("APPNAV.EDIT"),
+			this.menu = {id: id, more: more, entries: entries, opener: opener,
+				title: item != null ? item.label : this.translate(more ? "APPNAV.MORE" : "APPNAV.EDIT"),
 				style: {left: at.x + "px", top: at.y + "px"}};
 			// its size is only known once drawn: then, before it is painted, it is kept inside the window and takes the focus
 			this.$nextTick(() => {
@@ -265,6 +273,10 @@ module.exports = {
 			if (refocus && menu != null && menu.opener != null && menu.opener.isConnected)
 				menu.opener.focus({preventScroll: true});
 		},
+		// of the last row, which is More once a view is taken off
+		lastButton() {
+			return this.$el.querySelector(".nav-list .menu-item:last-child button");
+		},
 		choose(entry, e) {
 			if (entry.disabled)
 				return;
@@ -272,10 +284,9 @@ module.exports = {
 			this.closeMenu(false);
 			entry.run();
 			// once the rows are drawn again: a row that moved up was taken out and put back, which loses
-			// the focus, and one that is gone leaves it to the button that brings it back. Chosen by key,
-			// the list follows the focus; chosen by a pointer, it stays where it is.
-			this.$nextTick(() => (entry.gone || ! opener.isConnected
-				? this.$el.querySelector(".nav-more button") : opener).focus({preventScroll: e.detail > 0}));
+			// the focus, and one that is gone leaves it to the last. Chosen by key, the list follows the
+			// focus; chosen by a pointer, it stays where it is.
+			this.$nextTick(() => (opener.isConnected ? opener : this.lastButton()).focus({preventScroll: e.detail > 0}));
 		},
 		menuKey(e) {
 			const all = this.menuEntries(), at = all.indexOf(document.activeElement);
@@ -299,7 +310,7 @@ module.exports = {
 			this.closeMenu(false);
 			// beside the panel it closes the menu only, not the panel with it; on the button that opens
 			// the menu, not to open it again; and a finger's tap on the sidebar opens nothing, as in the drive
-			if (e.target.closest(".nav-dismiss") != null || (menu.id == null && menu.opener.contains(e.target))
+			if (e.target.closest(".nav-dismiss") != null || (menu.more && menu.opener.contains(e.target))
 					|| (e.pointerType != "mouse" && this.$el.contains(e.target)))
 				this.swallow = Date.now() + 400;
 		},
@@ -667,6 +678,8 @@ module.exports = {
 .app-navigation .nav-menu {
 	position: fixed;
 	z-index: 310;
+	/* its entries say how wide, not the room left beside the place it was asked for */
+	width: max-content;
 	min-width: 200px;
 	max-width: calc(100vw - 16px);
 	overscroll-behavior: contain;
@@ -682,21 +695,6 @@ module.exports = {
 }
 
 .app-navigation .nav-menu li[aria-disabled="true"]:hover {
-	background-color: transparent;
-}
-
-.app-navigation .nav-menu .nav-menu__hint {
-	display: block;
-	max-width: 240px;
-	min-height: 0;
-	padding: 8px 12px 6px;
-	font-size: 12px;
-	line-height: 1.35;
-	color: var(--pg-muted);
-	cursor: default;
-}
-
-.app-navigation .nav-menu .nav-menu__hint:hover {
 	background-color: transparent;
 }
 </style>

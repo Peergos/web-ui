@@ -4,10 +4,10 @@ import java.util.*;
 /** The sidebar as an account arranges it: rows moved, taken off and put back, an installed app added.
  *
  *  A row is dragged with the mouse, or moved from its menu, which a right-click, Shift+F10 or a finger
- *  that rests on it opens; a right-click on an empty place, and the "Edit sidebar" row, offer what was
- *  taken off. An app's tile in the launcher has "Add to sidebar". The arrangement is kept in the account,
- *  in .apps/launcher/data/sidebar.json, so it is there after signing in again and on another device, and
- *  a file a later version wrote is left as it is.
+ *  that rests on it opens; a right-click on an empty place offers what was taken off, and so does the More
+ *  row, which is there once a view was, and opens it too. An app's tile in the launcher has "Add to
+ *  sidebar". The arrangement is kept in the account, in .apps/launcher/data/sidebar.json, so it is there
+ *  after signing in again and on another device, and a file a later version wrote is left as it is.
  *
  *  Usage: java -cp ../server/Peergos.jar SidebarEditTest.java [engine] [url]
  */
@@ -15,7 +15,9 @@ public class SidebarEditTest {
     static final String RUN = Long.toString(System.currentTimeMillis() % 1_000_000);
     static final String APP = "sidebar" + RUN, APP_SHOWN = "Sidebar App with a name that is far too long for any row of the sidebar", APP_ROW = "app:" + APP;
     static final String ROW_MENU = "Move up | Move down | Remove from sidebar | --";
-    static final String HINT = "To move or remove an entry, right-click it, or press and hold it.";
+    // at a phone's width, where three views are taken off
+    static final String ADD = " | Add Shared to sidebar | Add Mount to sidebar | Add Social to sidebar | Add an app...";
+    static final String MORE_MENU = "Shared | Mount | Social | --" + ADD;
     static final String NEWER = "{\"version\":2,\"order\":[\"Trash\"],\"hidden\":[\"Drive\"],\"sections\":[1]}";
     static final String SHIFT = "\uE008", F10 = "\uE03A", DOWN = "\uE015", ENTER = "\uE007", ESCAPE = "\uE00C";
 
@@ -83,34 +85,68 @@ public class SidebarEditTest {
                 System.out.println("  ok   Escape ends a drag with nothing moved, and a press that travels 5 px is still a click");
 
                 // also before any right-click: with the right button held, the driver's next press is no new press
-                String expanded = "document.querySelector('.app-navigation .nav-more button').getAttribute('aria-expanded')";
+                expectNoMore(d, "every view in it");
+                d.script("document.querySelector('.app-navigation .menu-item[data-id=SharedWith] button').focus(); return 1;");
+                shiftF10(d, engine);
+                expectMenu(d, ROW_MENU + " | Add an app...", "Shift+F10 on Shared");
+                pick(d, "Remove from sidebar");
+                want.remove("SharedWith");
+                awaitRows(d, want, "Remove from sidebar on Shared");
+                awaitSaved(d, "Launcher,Drive,SharedWith,Sync,Mount,Trash,NewsFeed,Social,Calendar,AddressBook / SharedWith");
+                expectFocus(d, "More", "a row taken off");
+                String button = "document.querySelector('.app-navigation .nav-more button')", more = "Shared | -- | Add Shared to sidebar | Add an app...";
+                Object popup = d.script("return " + button + ".getAttribute('aria-haspopup');");
+                if (! "menu".equals(popup))
+                    throw new AssertionError("The More button doesn't say it opens a menu: aria-haspopup is " + popup);
                 click(d, row(d, null));
-                expectMenu(d, "Add an app... | " + HINT, "a click on the Edit sidebar row");
-                d.waitForScript("the Edit sidebar button to say its menu shows", expanded + " == 'true'", 10_000);
+                expectMenu(d, more, "a click on More");
+                d.waitForScript("the More button to say its menu shows", button + ".getAttribute('aria-expanded') == 'true'", 10_000);
                 click(d, row(d, null));
-                expectMenu(d, "none", "a second click on the Edit sidebar row");
-                d.waitForScript("the Edit sidebar button to say its menu is closed", expanded + " != 'true'", 10_000);
-                System.out.println("  ok   the Edit sidebar row opens its menu and says so, and a second click closes it");
+                expectMenu(d, "none", "a second click on More");
+                d.waitForScript("the More button to say its menu is closed", button + ".getAttribute('aria-expanded') != 'true'", 10_000);
+                d.script(button + ".focus(); return 1;");
+                shiftF10(d, engine);
+                expectMenu(d, more, "Shift+F10 on More");
+                keys(d, ESCAPE);
+                expectMenu(d, "none", "Escape in More's menu");
+                expectFocus(d, "More", "its menu closed");
+                System.out.println("  ok   a More row comes with the first view taken off; a click opens its menu, which it says, and a second one closes it");
+
+                click(d, row(d, null));
+                expectMenu(d, more, "a click on More");
+                click(d, entry(d, "Shared"));
+                d.waitForScript("Shared to open from More", view(d) + " == 'SharedWith'", 30_000);
+                d.waitForScript("More to be marked as where the open view is", "document.querySelector('.app-navigation .nav-more.active')", 10_000);
+                awaitRows(d, want, "a view opened from More");
+                click(d, row(d, null));
+                expectMenu(d, more, "a click on More");
+                click(d, entry(d, "Add Shared to sidebar"));
+                want.add(2, "SharedWith");
+                awaitRows(d, want, "Add Shared to sidebar");
+                expectNoMore(d, "the last view back in it");
+                expectFocus(d, "AddressBook", "the More row gone");
+                awaitSaved(d, String.join(",", want) + " / ");
+                System.out.println("  ok   a view opens from More, or comes back where it was, and More goes with the last one");
 
                 rightClick(d, engine, row(d, "Calendar"));
                 expectMenu(d, ROW_MENU + " | Add an app...", "a right-click on Calendar");
                 expectFocus(d, "Move up", "the menu a right-click opened");
                 // WebKitGTK's driver ends a right-click in a left click, as Ctrl and a click on a Mac can
-                expectView(d, "Social", "a right-click on a row");
+                expectView(d, "SharedWith", "a right-click on a row");
                 int[] remove = entry(d, "Remove from sidebar");
                 d.performActions(List.of(TapToOpenTest.pointer("mouse", List.of(remove[0], remove[1]), List.of(press(0), release(0)))));
                 want.remove("Calendar");
                 awaitRows(d, want, "Remove from sidebar on Calendar");
                 awaitSaved(d, "Launcher,Drive,SharedWith,Sync,Mount,Trash,NewsFeed,Social,Calendar,AddressBook / Calendar");
-                expectFocus(d, "Edit sidebar", "a row taken off");
-                expectView(d, "Social", "taking off a row");
+                expectFocus(d, "More", "a row taken off");
+                expectView(d, "SharedWith", "taking off a row");
                 System.out.println("  ok   a right-click opens a row's menu, focused, and Remove from sidebar takes the row off");
 
                 rightClick(d, engine, emptyPlace(d));
-                expectMenu(d, "Add Calendar | Add an app... | " + HINT, "a right-click on an empty place");
-                pick(d, "Add Calendar");
+                expectMenu(d, "Add Calendar to sidebar | Add an app...", "a right-click on an empty place");
+                pick(d, "Add Calendar to sidebar");
                 want.add(want.indexOf("Social") + 1, "Calendar");
-                awaitRows(d, want, "Add Calendar");
+                awaitRows(d, want, "Add Calendar to sidebar");
                 awaitSaved(d, String.join(",", want) + " / ");
                 System.out.println("  ok   a right-click on an empty place offers the row taken off, and it comes back where it was");
 
@@ -138,34 +174,20 @@ public class SidebarEditTest {
                 awaitSaved(d, String.join(",", want) + " / ");
                 System.out.println("  ok   Shift+F10 opens the menu, the arrows and Enter move the row, and the focus stays on it");
 
-                Object popup = d.script("return document.querySelector('.app-navigation .nav-more button').getAttribute('aria-haspopup');");
-                if (! "menu".equals(popup))
-                    throw new AssertionError("The Edit sidebar button doesn't say it opens a menu: aria-haspopup is " + popup);
-                int[] edit = row(d, null);
-                d.performActions(List.of(TapToOpenTest.pointer("mouse", List.of(edit[0], edit[1]), List.of(press(0), release(0)))));
-                expectMenu(d, "Add an app... | " + HINT, "the Edit sidebar row");
-                keys(d, ESCAPE);
-                expectMenu(d, "none", "Escape in the Edit sidebar menu");
-                expectFocus(d, "Edit sidebar", "its menu closed");
-                System.out.println("  ok   the Edit sidebar row opens the same menu");
-
-                click(d, edit);
-                expectMenu(d, "Add an app... | " + HINT, "the Edit sidebar row");
+                rightClick(d, engine, emptyPlace(d));
+                expectMenu(d, "Add an app...", "a right-click on an empty place with every view in the sidebar");
                 click(d, entry(d, "Add an app..."));
                 d.waitForScript("Add an app... to open the launcher", view(d) + " == 'Launcher'", 30_000);
                 System.out.println("  ok   Add an app... opens the launcher");
                 Page.gotoView(d, "Launcher", "launchAppFromUI", "__launcher");
                 AppShortcutTest.awaitTile(d, APP_SHOWN);
-                List<String> tile = AppShortcutTest.menu(d, APP_SHOWN, false);
-                if (! tile.contains("Add to sidebar"))
-                    throw new AssertionError("The app's menu in the launcher has no Add to sidebar: " + tile);
-                d.script("[...document.querySelectorAll('#appMenu li')].find(li => li.textContent.trim() === 'Add to sidebar').click(); return 1;");
+                addFromTile(d);
                 want.add(APP_ROW);
                 awaitRows(d, want, "Add to sidebar on the app's tile");
                 awaitSaved(d, String.join(",", want) + " / ");
                 d.waitForScript("the app's picture in its row", "(document.querySelector('.app-navigation .menu-item[data-id=\"" + APP_ROW
                         + "\"] img') || {src: ''}).src.startsWith('data:image/')", 60_000);
-                tile = AppShortcutTest.menu(d, APP_SHOWN, true);
+                List<String> tile = AppShortcutTest.menu(d, APP_SHOWN, true);
                 if (! tile.contains("Remove from sidebar") || tile.contains("Add to sidebar"))
                     throw new AssertionError("With the app in the sidebar, its menu in the launcher offers " + tile);
                 Page.gotoDrive(d);
@@ -175,6 +197,19 @@ public class SidebarEditTest {
                 d.script("document.querySelector('.pg-viewer .pg-dialog__close').click(); return 1;");
                 d.waitForScript("the app to close", "! window.__launcher.showAppSandbox", 30_000);
                 System.out.println("  ok   an app's tile adds it to the sidebar, with its picture, and its row opens it");
+
+                removeRow(d, engine, APP_ROW);
+                want.remove(APP_ROW);
+                awaitRows(d, want, "Remove from sidebar on the app's row");
+                // before it is added again, which the file as it was would pass for
+                awaitSaved(d, String.join(",", want) + " / ");
+                expectNoMore(d, "an app taken off, and every view in it");
+                expectFocus(d, "AddressBook", "the last row taken off");
+                addFromTile(d);
+                want.add(APP_ROW);
+                awaitRows(d, want, "Add to sidebar on the app's tile again");
+                awaitSaved(d, String.join(",", want) + " / ");
+                System.out.println("  ok   an app taken off is back on its tile's menu, and leaves no More row");
 
                 Page.logout(d);
                 signIn(d, url, me);
@@ -233,19 +268,21 @@ public class SidebarEditTest {
         if (! "".equals(wide))
             throw new AssertionError("With an app named \"" + APP_SHOWN + "\" in the phone's panel, " + wide);
         System.out.println("  ok   an app's name too long for the panel is cut, and the list is no wider for it");
-        row(d, null);
-        // the list tells of that scroll a frame later, and a scroll closes the menu
-        WebDriver.sleep(500);
-        d.script("document.querySelector('.app-navigation .nav-more button').click(); return 1;");
-        d.waitForScript("the menu of the Edit sidebar row", "document.querySelector('.app-navigation .nav-menu')", 10_000);
-        pick(d, "Add an app...");
-        d.waitForScript("Add an app... to open the launcher", view(d) + " == 'Launcher'", 30_000);
-        WebDriver.sleep(500);
-        if (panelOpen(d))
-            throw new AssertionError("Add an app... left the phone's panel open over the launcher");
-        System.out.println("  ok   there Add an app... opens the launcher and closes the panel");
-        Page.gotoDrive(d);
-        openPanel(d);
+        for (List<String> way : List.of(List.of("Shared", "SharedWith"), List.of("Add an app...", "Launcher"))) {
+            row(d, null);
+            // the list tells of that scroll a frame later, and a scroll closes the menu
+            WebDriver.sleep(500);
+            d.script("document.querySelector('.app-navigation .nav-more button').click(); return 1;");
+            expectMenu(d, MORE_MENU, "a click on More");
+            pick(d, way.get(0));
+            d.waitForScript(way.get(0) + " to open from More", view(d) + " == '" + way.get(1) + "'", 30_000);
+            WebDriver.sleep(500);
+            if (panelOpen(d))
+                throw new AssertionError(way.get(0) + " in More left the phone's panel open over the view");
+            Page.gotoDrive(d);
+            openPanel(d);
+        }
+        System.out.println("  ok   there a view taken off, or the launcher, opens from More and closes the panel");
         d.script("document.querySelector('.app-navigation .nav-list').scrollTop = 0; return 1;");
         WebDriver.sleep(500);
         if (TapToOpenTest.givesTouch(engine))
@@ -257,7 +294,7 @@ public class SidebarEditTest {
                 + " document.querySelector('.app-navigation .nav-list').scrollTop = 0; return 1;");
         WebDriver.sleep(500);
         shiftF10(d, engine);
-        expectMenu(d, ROW_MENU + " | Add Shared | Add Mount | Add Social | Add an app...", "Shift+F10 on Drive in the panel");
+        expectMenu(d, ROW_MENU + ADD, "Shift+F10 on Drive in the panel");
         d.setWindowRect(1280, 1000);
         d.waitForScript("the desktop's rail", Page.VUE + ".root().$store.state.windowWidth > 1024", 30_000);
         expectMenu(d, "none", "a change of the window's width");
@@ -272,7 +309,7 @@ public class SidebarEditTest {
         d.script("const b = document.querySelector('.app-navigation [data-id=Drive] button');"
                 + " window.addEventListener('pointerdown', () => setTimeout(() => b.focus(), 650), {once: true, capture: true}); return 1;");
         d.performActions(List.of(TapToOpenTest.finger(List.of(40, drive[1]), List.of(press(0), pause(900), release(0)))));
-        expectMenu(d, ROW_MENU + " | Add Shared | Add Mount | Add Social | Add an app...", "a finger resting on Drive");
+        expectMenu(d, ROW_MENU + ADD, "a finger resting on Drive");
         expectFocus(d, "Move up", "the menu a finger opened, once it has lifted");
         WebDriver.sleep(500);
         expectView(d, "Drive", "a finger resting on a row");
@@ -287,7 +324,7 @@ public class SidebarEditTest {
         System.out.println("  ok   a finger resting on a row opens its menu and no view, and a tap beside closes the menu alone");
 
         d.performActions(List.of(TapToOpenTest.finger(List.of(40, drive[1]), List.of(press(0), pause(900), release(0)))));
-        expectMenu(d, ROW_MENU + " | Add Shared | Add Mount | Add Social | Add an app...", "a finger resting on Drive again");
+        expectMenu(d, ROW_MENU + ADD, "a finger resting on Drive again");
         // another row, at a place the menu leaves in sight
         List<?> free = (List<?>) d.script("for (const row of document.querySelectorAll('.app-navigation .menu-item[data-id]')) {"
                 + " const b = row.getBoundingClientRect(), x = Math.round(b.left + 20), y = Math.round(b.top + b.height / 2);"
@@ -325,6 +362,15 @@ public class SidebarEditTest {
         WebDriver.sleep(500);
         expectView(d, "Drive", "a row moved by a finger");
         System.out.println("  ok   a finger that rests and then travels moves the row, and opens nothing");
+
+        int[] more = row(d, null);
+        WebDriver.sleep(500);
+        for (String menu : List.of(MORE_MENU, "none")) {
+            d.performActions(List.of(TapToOpenTest.finger(List.of(40, more[1]), List.of(press(0), pause(50), release(0)))));
+            expectMenu(d, menu, "a tap on More");
+            WebDriver.sleep(500);
+        }
+        System.out.println("  ok   a tap on More opens its menu, and a second one closes it");
     }
 
     /** A file a later version wrote: the usual rows, a change refused and said so, the file as it was. */
@@ -410,14 +456,19 @@ public class SidebarEditTest {
         }
     }
 
-    /** The middle of a row and its height, by the view or app it is for; of the Edit sidebar row for null. */
+    /** The middle of a row and its height, by the view or app it is for; of the More row for null. */
     static int[] row(WebDriver d, String id) {
         List<?> p = (List<?>) d.script("const r = document.querySelector('.app-navigation ' + (arguments[0] == null ? '.nav-more' : '.menu-item[data-id=\"' + arguments[0] + '\"]'));"
                 + " if (! r) return null; r.scrollIntoView({block: 'nearest'}); const b = r.getBoundingClientRect();"
                 + " return [Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2), Math.round(b.height)];", id);
         if (p == null)
-            throw new AssertionError("The sidebar has no row of its own for " + (id == null ? "Edit sidebar" : id) + ": its rows are [" + rows(d) + "]");
+            throw new AssertionError("The sidebar has no row of its own for " + (id == null ? "More" : id) + ": its rows are [" + rows(d) + "]");
         return new int[] {((Number) p.get(0)).intValue(), ((Number) p.get(1)).intValue(), ((Number) p.get(2)).intValue()};
+    }
+
+    static void expectNoMore(WebDriver d, String with) {
+        if (! Boolean.TRUE.equals(d.script("return document.querySelector('.app-navigation .nav-more') == null;")))
+            throw new AssertionError("The sidebar has a More row with " + with);
     }
 
     /** Between the rows and the storage line, or the crest where the rows leave no room. */
@@ -451,6 +502,13 @@ public class SidebarEditTest {
 
     static void pick(WebDriver d, String label) {
         d.script("[...document.querySelectorAll('.app-navigation .nav-menu li[role=menuitem]')].find(li => li.textContent.trim() === arguments[0]).click(); return 1;", label);
+    }
+
+    static void addFromTile(WebDriver d) {
+        List<String> tile = AppShortcutTest.menu(d, APP_SHOWN, false);
+        if (! tile.contains("Add to sidebar"))
+            throw new AssertionError("The app's menu in the launcher has no Add to sidebar: " + tile);
+        d.script("[...document.querySelectorAll('#appMenu li')].find(li => li.textContent.trim() === 'Add to sidebar').click(); return 1;");
     }
 
     static void removeRow(WebDriver d, String engine, String id) {
