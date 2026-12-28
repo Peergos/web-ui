@@ -305,6 +305,8 @@ module.exports = {
 			status: "",
 			globalState: "NONE",
 			paused: false,
+			// when a pause set for a time ends, in epoch millis, or 0 for one that lasts until a resume
+			pausedUntil: 0,
 			expanded: {},
 			syncPending: false,
 			syncPendingTimeoutID: null,
@@ -319,6 +321,8 @@ module.exports = {
 			fastPollTimeoutID: null,
 			updateStatusIntervalID: "",
 			error: null,
+			// the last pass could not reach the server
+			unreachable: false,
 			batteryOptimized: false,
 		}
 	},
@@ -360,7 +364,7 @@ module.exports = {
 		 *  own, so the cause is always stated somewhere, and never twice. */
 		globalError() {
 			// offline, a failure is the missing connection restated in java's words
-			if (this.offline || ! this.error || this.wasStopped(this.error))
+			if (this.noConnection || ! this.error || this.wasStopped(this.error))
 				return null;
 			// a folder reporting a failure of its own says it on its own card, so the
 			// banner stays out of the way rather than repeating it
@@ -380,7 +384,7 @@ module.exports = {
 			if (this.counts.ERROR > 0 || this.globalError != null)
 				return "error";
 			// nothing was checked against the server, so this is not a settled state
-			if (this.offline || this.awaitingPass || this.pendingWithNoPass)
+			if (this.noConnection || this.awaitingPass || this.pendingWithNoPass)
 				return "pending";
 			// a folder yet to be reached is work outstanding, so the banner stays
 			// busy rather than claiming everything is settled
@@ -394,8 +398,14 @@ module.exports = {
 			return this.toneOfState(state);
 		},
 		summaryHeadline() {
-			if (this.tone === 'paused')
-				return this.translate("SYNC.SUMMARY.PAUSED.TITLE");
+			if (this.tone === 'paused') {
+				if (! this.pausedUntil)
+					return this.translate("SYNC.SUMMARY.PAUSED.TITLE");
+				// in the tray's words: the only pause that ends at midnight is the one until tomorrow
+				let end = new Date(this.pausedUntil).toTimeString().slice(0, 5);
+				return end === "00:00" ? this.translate("SYNC.SUMMARY.PAUSED.TOMORROW")
+					: this.fmt("SYNC.SUMMARY.PAUSED.UNTIL", end);
+			}
 			if (this.syncPairs.length === 0)
 				return this.translate("SYNC.SUMMARY.NONE");
 			if (this.tone === 'error') {
@@ -404,7 +414,7 @@ module.exports = {
 				return this.counts.ERROR === 1 ? this.translate("SYNC.SUMMARY.ERROR.ONE")
 					: this.fmt("SYNC.SUMMARY.ERROR.MANY", this.counts.ERROR);
 			}
-			if (this.offline)
+			if (this.noConnection)
 				return this.translate("SYNC.SUMMARY.OFFLINE");
 			if (this.awaitingPass || this.pendingWithNoPass)
 				return this.translate("SYNC.STATE.PENDING");
@@ -414,6 +424,10 @@ module.exports = {
 					// which folder the pass is on, so the count climbs rather than counts down
 					this.fmt2("SYNC.SUMMARY.SYNCING", Math.max(this.syncingIndex + 1, 1), this.syncPairs.length);
 			return this.translate("SYNC.SUMMARY.OK");
+		},
+		// no way to the server, by this device's word or by the last pass's: waited for, as the tray does
+		noConnection() {
+			return this.offline || this.unreachable;
 		},
 		// a folder pending with no pass running waits for the next pass, whether no pass
 		// has reached it yet or the last one left it because it changed elsewhere
@@ -523,7 +537,7 @@ module.exports = {
 				return "ERROR";
 			// offline: this folder was not checked against the Drive, so it is queued,
 			// not settled. The cause is the device, so the banner names it once
-			if (this.offline || this.awaitingPass)
+			if (this.noConnection || this.awaitingPass)
 				return "PENDING";
 			if (this.syncPending)
 				return "PENDING";
@@ -641,6 +655,7 @@ module.exports = {
 					: (result.state === "ERROR"
 						? String(result.msg || "").replace(/ at \d{4}-\d\d-\d\d \d\d:\d\d(:\d\d)?$/, "")
 						: null);
+				that.unreachable = result.unreachable === true;
 				that.globalState = result.state != null ? result.state : "NONE";
 				let wasPaused = that.paused;
 				// polling stops while the window is hidden, so a stale reading means the resume
@@ -648,6 +663,7 @@ module.exports = {
 				// it would sit on "waiting" until the next pass, half a minute away
 				let watched = Date.now() - that.lastStatusAt < 3000;
 				that.paused = result.paused === true;
+				that.pausedUntil = result.pausedUntil || 0;
 				// a resume from anywhere - this tab, another client, the phone - leaves the
 				// pair reporting its pre pause state until the pass starts a moment later
 				if (wasPaused && ! that.paused && watched)
@@ -673,8 +689,9 @@ module.exports = {
 					if (s == null || (! s.msg && p.msg))
 						continue;
 					p.msg = s.msg;
-					p.state = s.state ? s.state : 'SYNCED';
-					p.error = s.error;
+					// a folder the connection cut off waits to be reached again, and is not at fault
+					p.state = s.unreachable ? 'PENDING' : s.state ? s.state : 'SYNCED';
+					p.error = s.unreachable ? null : s.error;
 				}
 				that.lastStatusAt = Date.now();
 			}).catch(function(e) {

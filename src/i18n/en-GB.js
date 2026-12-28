@@ -764,6 +764,8 @@ module.exports = {
     "SYNC.PROGRESS.FILES":"{n} of {m} files",
     "SYNC.STATE.ERROR":"Needs attention",
     "SYNC.SUMMARY.PAUSED.TITLE":"Syncing is paused",
+    "SYNC.SUMMARY.PAUSED.UNTIL":"Syncing is paused until {n}",
+    "SYNC.SUMMARY.PAUSED.TOMORROW":"Syncing is paused until tomorrow",
     "SYNC.SUMMARY.OK":"Everything is up to date",
     "SYNC.SUMMARY.SYNCING":"Syncing {n} of {m} folders",
     "SYNC.SUMMARY.SYNCING.ONE":"Syncing 1 folder",
