@@ -1309,9 +1309,9 @@ module.exports = {
         let entry = this.requestedEntry;
         this.requestedEntry = null;
         this.postMessage({type: 'showEntry', id: entry.id, at: entry.at});
-        // a reload, or the app coming back to this page, is not the user asking for it again
+        // a reload, or coming back to this page, by Back too, is not the user asking for it again
         if (! this.isSecretLink)
-            this.updateHistory("Calendar", this.context.username, {});
+            this.updateHistory("Calendar", this.context.username, {}, false, true);
     },
     // A link followed while the calendar is already open: the view stays, so nothing else
     // would read it.
