@@ -4406,7 +4406,6 @@ module.exports = {
                 commitWatcher, transfers.never).thenApply(res => {
                     that.showSpinner = false;
                     that.updateCurrentDir();
-                    that.updateFiles();
                     that.updateUsage();
             }).exceptionally(function (throwable) {
                 that.errorTitle = that.translate("DRIVE.APP.ERROR");

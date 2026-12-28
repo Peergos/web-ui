@@ -164,6 +164,15 @@ public class DriveLoadOrderTest {
                 throw new AssertionError(home + " couldn't be read again, and lists " + Page.driveListing(d));
             System.out.println("  ok   a folder that can't be read again keeps its files, and what waited for it goes on");
 
+            fromSlow(d, home);
+            d.script("window.__drive.buildNewAppSkeleton('App " + RUN + "', []); return 1;");
+            Page.waitForInDrive(d, "app" + RUN, 60_000);
+            listed(d);
+            Object error = d.script("return window.__drive.showError ? window.__drive.errorBody : '';");
+            if (! "".equals(error))
+                throw new AssertionError("A new app was made and is listed, and the drive says: " + error);
+            System.out.println("  ok   a new app is listed, without an error");
+
             // last, as the file has another name after it; a row that is filled in has a rename of its own
             fromSlow(d, home);
             String row = "window.__drive.files.find(f => f.getName() === '" + IN_SLOW + "')";
