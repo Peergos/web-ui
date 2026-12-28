@@ -1898,6 +1898,8 @@ module.exports = {
 			// let context = this.getContext();
 			let path = that.path.length == 0 ? ["/"] : that.path;
 			let directoryPath = peergos.client.PathUtils.directoryToPath(path);
+			// app folders are hidden system folders, but the launcher's Browse App Data comes here to show them
+			let showHidden = that.path.length >= 2 && that.path[1] == ".apps";
                         if (current.capTrie.isPresent())
                             return that.context.getDirectorySharingState(directoryPath).thenApply(function (updatedSharedWithState) {
                                 return current.getChildren(that.context.crypto.hasher, that.context.network).thenApply(function (children) {
@@ -1905,7 +1907,7 @@ module.exports = {
 					var arr = children.toArray();
 					that.showSpinner = false;
 					let notHiddenFiles = arr.filter(function (f) {
-                                            return !f.getFileProperties().isHidden;
+                                            return showHidden || !f.getFileProperties().isHidden;
                                         });
                                         let allowedFiles = notHiddenFiles.filter(function (f) {
                                             return that.disallowedFilenames.get(f.getName()) == null
@@ -1958,7 +1960,7 @@ module.exports = {
                                 current.getChildrenFromCaps(peergos.client.JsUtil.asSet(allowedFiles), {accept:function(results) {
                                     var arr = results.toArray();
                                     // the names above are listed before we know which are hidden
-                                    let hiddenWrappers = arr.filter(f => f.getFileProperties().isHidden).map(f => byName[f.getName()]);
+                                    let hiddenWrappers = showHidden ? [] : arr.filter(f => f.getFileProperties().isHidden).map(f => byName[f.getName()]);
                                     if (hiddenWrappers.length > 0)
                                         that.files = that.files.filter(w => hiddenWrappers.indexOf(w) == -1);
                                     for (var idx=0; idx < arr.length; idx++) {
