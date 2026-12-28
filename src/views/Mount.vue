@@ -387,7 +387,7 @@ module.exports = {
             return parts.length === 0 ? this.translate("MOUNT.SUMMARY.MOUNTED") : parts.join(", ");
         },
         /** Calendars and contacts go into this device's own apps, as on Android, rather than to a
-         *  client pointed at the bridge. Tasks don't: the phone's Calendar app can't hold them. */
+         *  client pointed at the bridge. Tasks with a due date go there too, to be read only. */
         deviceSync() {
             return ! this.config.davClients && (this.config.canSyncCalendar || this.config.canSyncContacts);
         },

@@ -40,8 +40,8 @@ public class MountCardTest {
             // Android: calendars and contacts go to the phone's own apps. The note says which, and there
             // is no card, which would hold nothing but its status
             String[][] platform = {
-                {"syncCalendar: true, syncContacts: true", "Your calendars and contacts appear in this device's Calendar and Contacts apps, and tasks stay in the Peergos calendar."},
-                {"syncCalendar: true, syncContacts: false", "Your calendars appear in this device's Calendar app, and tasks stay in the Peergos calendar."},
+                {"syncCalendar: true, syncContacts: true", "Your calendars and contacts appear in this device's Calendar and Contacts apps. Unfinished tasks with a due date are in the Calendar app too, in a read-only calendar called \u201cPeergos tasks\u201d."},
+                {"syncCalendar: true, syncContacts: false", "Your calendars appear in this device's Calendar app. Unfinished tasks with a due date are there too, in a read-only calendar called \u201cPeergos tasks\u201d."},
                 {"syncCalendar: false, syncContacts: true", "Your contacts appear in this device's Contacts app."}};
             for (String[] c : platform) {
                 String shown = card(d, "{enabled: true, mountPoint: '', mountDrive: false, " + c[0] + ", davClients: false}");
@@ -67,8 +67,8 @@ public class MountCardTest {
             // Android drive, alone or with calendars and contacts: the endpoints, and one note for all of it
             String[][] drives = {
                 {"syncCalendar: false, syncContacts: false", "Any files downloaded will remain in the local folder after unmount."},
-                {"syncCalendar: true, syncContacts: true", "Your calendars and contacts appear in this device's Calendar and Contacts apps, and tasks stay in the Peergos calendar. Any files downloaded will remain in the local folder after unmount."},
-                {"syncCalendar: true, syncContacts: false", "Your calendars appear in this device's Calendar app, and tasks stay in the Peergos calendar. Any files downloaded will remain in the local folder after unmount."},
+                {"syncCalendar: true, syncContacts: true", "Your calendars and contacts appear in this device's Calendar and Contacts apps. Unfinished tasks with a due date are in the Calendar app too, in a read-only calendar called \u201cPeergos tasks\u201d. Any files downloaded will remain in the local folder after unmount."},
+                {"syncCalendar: true, syncContacts: false", "Your calendars appear in this device's Calendar app. Unfinished tasks with a due date are there too, in a read-only calendar called \u201cPeergos tasks\u201d. Any files downloaded will remain in the local folder after unmount."},
                 {"syncCalendar: false, syncContacts: true", "Your contacts appear in this device's Contacts app. Any files downloaded will remain in the local folder after unmount."}};
             for (String[] c : drives) {
                 String drive = card(d, "{enabled: true, mountPoint: 'Files app', mountDrive: true, " + c[0] + ", davClients: false, peergosUsername: 'peergos'}");
