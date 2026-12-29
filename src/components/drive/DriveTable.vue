@@ -12,7 +12,7 @@
 		</thead>
 		<tbody role="presentation">
 			<!-- Enter on the row opens it, as a click on its name does; not on the checkbox or menu inside it -->
-			<tr v-for="file in files" tabindex="0" role="row" class="table__item" :class="{ 'is-selected': selectedSet.has(file), 'is-menu-target': file === menuTarget }"
+			<tr v-for="file in files" :key="file.getFileProperties().name" tabindex="0" role="row" class="table__item" :class="{ 'is-selected': selectedSet.has(file), 'is-menu-target': file === menuTarget }"
                 :id="file.getFileProperties().name" @keydown.enter.self="$event.repeat || $emit('navigateDrive', file, $event)"
                 :draggable="! isTouchLayout" @dragover.prevent @dragstart="dragstartFunc($event, file)" @drop="dropFunc($event, file)">
                 <td class="select">
@@ -20,12 +20,11 @@
                         <input
                         type="checkbox"
                         :name="file.getFileProperties().name"
-                        v-model="selected"
-                        :value="file"
+                        :checked="selectedSet.has(file)"
                         tabindex="0"
-                        @click.shift="clickShiftHandler"
+                        @change="$emit('toggleSelection', file)"
                         />
-                        <span class="checkmark" @click.shift.prevent="shiftClickMark"></span>
+                        <span class="checkmark"></span>
                     </label>
                 </td>
                 <td class="glyph">
@@ -127,8 +126,6 @@ module.exports = {
     mixins:[downloader, i18n, fileIcon, sortColumn],
     data: function () {
         return {
-            selected: this.selectedFiles,
-            isShiftModifierOn: false,
             columns,
         }
     },
@@ -139,46 +136,10 @@ module.exports = {
         // a set, not indexOf per row: a folder with thousands of files would
         // otherwise scan the selection once for every row it draws
         selectedSet() {
-            return new Set(this.selected);
-        }
-    },
-    watch: {
-        selected(newSelected, oldSelected) {
-              if (this.isShiftModifierOn && newSelected.length == oldSelected.length +1) {
-                  if(newSelected != this.selectedFiles){
-                      let difference = newSelected.filter(x => !oldSelected.includes(x))[0];
-                      let newIndex = this.files.indexOf(difference);
-                      var largestIndex = -1;
-                      for(var i=0; i < newSelected.length; i++) {
-                          let index = this.files.indexOf(newSelected[i]);
-                          if (index < newIndex && index > largestIndex) {
-                              largestIndex = index;
-                          }
-                      }
-                      let selectedWithShift = newSelected.concat(this.files.slice(largestIndex +1, newIndex));
-                      this.$emit('update:selectedFiles', selectedWithShift);
-                  }
-              } else {
-                  if(newSelected != this.selectedFiles){
-                      this.$emit('update:selectedFiles', newSelected)
-                  }
-              }
-        },
-        selectedFiles(newSelected, oldSelected){
-            this.selected = newSelected;
-            this.isShiftModifierOn = false;
+            return new Set(this.selectedFiles);
         }
     },
     methods: {
-        clickShiftHandler() {
-            this.isShiftModifierOn = true;
-        },
-        // Firefox passes no click on from a label to its box while Shift is held
-        shiftClickMark(event) {
-            this.clickShiftHandler();
-            event.target.previousElementSibling.click();
-        },
-
 		getThumbnailURL(file) {
 			// cache thumbnail to avoid recalculating it
 			if (file.thumbnail != null)

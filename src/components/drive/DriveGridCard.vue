@@ -13,7 +13,7 @@
             :icon="selected ? 'check' : null"
             round 
             outline 
-            @click.stop="toggleSelection($event)"
+            @click.stop="$emit('toggleSelection')"
         />
         <AppButton
 			v-if="! menuStandsDown(file)"
@@ -114,17 +114,13 @@ module.exports = {
 		onLongPress() {
 			if (! this.isTouchLayout)
 				return;
-			this.$emit('toggleSelection', false);
+			this.$emit('toggleSelection');
 		},
 
 		showMenu(e){
 			this.$store.commit('SET_DRIVE_MENU_TARGET', e.currentTarget)
 			this.$emit('openMenu')
-		},
-        toggleSelection(event){
-            let shift = event.shiftKey;
-            this.$emit('toggleSelection', shift);
-        }
+		}
 	},
     directives: {
         /* Press and hold, which is how a selection starts on a phone.

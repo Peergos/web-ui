@@ -10,6 +10,7 @@
             @click="$emit('selectAllOrNone', 0 )">
         </AppButton>
         <AppDropdown
+          ref="actions"
           v-if="selectedFiles.length"
           icon="chevron-down"
         >
@@ -43,6 +44,22 @@ module.exports = {
     totalFiles: {
         type: Number,
         default: 0,
+    },
+  },
+  methods: {
+    // the actions at the pointer, for a right click on one of the files
+    openAt(x, y) {
+      const actions = this.$refs.actions;
+      actions.isActive = true;
+      this.$nextTick(() => {
+        const menu = actions.$el.querySelector('.dropdown__content');
+        const left = Math.max(8, Math.min(x, document.documentElement.clientWidth - menu.offsetWidth - 8));
+        // no higher than the bar, as the header lies over that
+        const top = Math.max(this.$el.getBoundingClientRect().top, Math.min(y, window.innerHeight - menu.offsetHeight - 8));
+        Object.assign(menu.style, {position: 'fixed', left: left + 'px', top: top + 'px', maxHeight: window.innerHeight - top - 8 + 'px'});
+        // it goes when the focus does
+        actions.$el.focus({preventScroll: true});
+      });
     },
   },
 };

@@ -97,7 +97,7 @@
     />
 
     <transition name="fade" mode="out-in" appear>
-    <DriveSelected v-if="selectionBarShown" :totalFiles="files.length" :selectedFiles="selectedFiles" @selectAllOrNone="selectAllOrNone()">
+    <DriveSelected ref="selectionBar" v-if="selectionBarShown" :totalFiles="files.length" :selectedFiles="selectedFiles" @selectAllOrNone="selectAllOrNone()">
       <li id="copy" v-if="allowCopy" @keyup.enter="copyMultiSelect()" @click="copyMultiSelect()">{{ translate("DRIVE.COPY") }}</li>
       <li id="cut" v-if="isWritable" @keyup.enter="cutMultiSelect()" @click="cutMultiSelect()">{{ translate("DRIVE.CUT") }}</li>
       <li id="download" @keyup.enter="downloadAllMultiSelect()" @click="downloadAllMultiSelect()">{{ translate("DRIVE.DOWNLOAD") }}</li>
@@ -125,6 +125,9 @@
       @pointerdown.capture="menuAtPress = viewMenu || viewPasteMenu"
       @drop="dndDrop($event)"
       @dragover.prevent
+      @mousedown="onPress"
+      @contextmenu="onContextMenu"
+      @click.capture="onFileClick"
       @click="clearSelectionOnEmptySpace($event)"
       :class="{ not_owner: isNotMe, dnd: 'dnd' }"
     >
@@ -148,7 +151,7 @@
               :menuOpen="menuTarget === file"
               :selecting="picking"
               :menuStandsDown="menuStandsDown"
-              @toggleSelection="toggleSelection(file, $event)"
+              @toggleSelection="toggleSelection(file)"
             />
           </DriveGrid>
 
@@ -158,7 +161,7 @@
             :selectedFiles="pickedFiles"
             :menuTarget="menuTarget"
             :menuStandsDown="menuStandsDown"
-            @update:selectedFiles="pickFromList"
+            @toggleSelection="toggleSelection"
             :sortBy="sortBy"
             :normalSortOrder="normalSortOrder"
             :shareKinds="shareKinds"
@@ -175,6 +178,7 @@
           </transition>
         </div>
       </transition>
+      <div ref="box" class="drive-box" hidden></div>
     </div>
 
     <transition name="drop">
@@ -537,6 +541,7 @@ const sandboxMixin = require("../mixins/sandbox/index.js");
 const errorsMixin = require("../mixins/errors/index.js");
 const loginReads = require("../mixins/login-reads/index.js");
 const trashMixin = require("../mixins/trash/index.js");
+const driveSelection = require("../mixins/driveselection/index.js");
 
 module.exports = {
 	components: {
@@ -708,7 +713,7 @@ module.exports = {
             disallowedFilenames: new Map(),
 		};
 	},
-	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder, localServer, trashMixin],
+	mixins:[downloaderMixins, router, zipMixin, archiveMixin, launcherMixin, i18n, sandboxMixin, errorsMixin, offlineMixin, UriDecoder, localServer, trashMixin, driveSelection],
         mounted: function() {
                         let grid = localStorage.getItem("isGrid");
                         if (grid != null)
@@ -763,7 +768,7 @@ module.exports = {
         // sticky header is pushed down to clear the bar, and a header that clears a bar which
         // is not there - or sits under one that is - is the visible half of getting it wrong.
         selectionBarShown() {
-            return this.picking && this.selectedFiles.length > 0;
+            return this.barWhileBoxing != null ? this.barWhileBoxing : this.picking && this.selectedFiles.length > 0;
         },
 
         // an empty folder you can write to: the one place the drop target belongs,
@@ -1110,7 +1115,6 @@ module.exports = {
                                   ];
 		illegalFilenames.forEach(item => that.disallowedFilenames.set(item, ""));
 		window.addEventListener('resize', this.onResize, {passive: true} );
-		document.addEventListener('keydown', this.onDeleteKey);
         // Straight to init: listing a folder needs no launcher app, and only adding a
         // shortcut does - which asks for it then. Starting up behind it raced the same
         // init at sign in, and on a new account the loser of that race came back with a
@@ -1120,7 +1124,6 @@ module.exports = {
 
 	beforeUnmount() {
 		window.removeEventListener('resize', this.onResize );
-		document.removeEventListener('keydown', this.onDeleteKey);
 		// a question left open, by going to another view, still has to be answered
 		this.confirmHidden();
 		// an open still waiting for the apps would otherwise bring the drive back
@@ -3263,6 +3266,7 @@ module.exports = {
 			if (this.selectedFiles.length < 1)
 				return;
 			let files = this.selectedFiles.slice();
+			this.clipboard = {};
 			this.clipboardMultiSelect = {
 				fileTreeNodes: files,
 				op: "copy",
@@ -3274,6 +3278,7 @@ module.exports = {
 			if (this.selectedFiles.length < 1)
 				return;
 			let files = this.selectedFiles.slice();
+			this.clipboard = {};
 			this.clipboardMultiSelect = {
 				parent: this.currentDir,
 				fileTreeNodes: files,
@@ -3286,6 +3291,7 @@ module.exports = {
             if (this.selectedFiles.length != 1)
                 return;
             var file = this.selectedFiles[0];
+            this.clipboardMultiSelect = null;
             this.clipboard = {
                 fileTreeNode: file,
                 op: "copy",
@@ -3303,6 +3309,7 @@ module.exports = {
                 return;
             var file = this.selectedFiles[0];
 
+            this.clipboardMultiSelect = null;
             this.clipboard = {
                 parent: this.currentDir,
                 fileTreeNode: file,
@@ -4129,13 +4136,14 @@ module.exports = {
 		// menu's Select. With nothing being picked, a click opens - unless it closed a file's menu,
 		// which the press it began with does, a bottom sheet on a phone with nothing else to tap.
 		openOrSelect(file, event) {
-			// Enter has no press
-			if (this.menuAtPress && ! (event != null && event.type == "keydown"))
+			// Enter has no press, and opens while files are being picked too: Space is the key that picks
+			let key = event != null && event.type == "keydown";
+			if (this.menuAtPress && ! key)
 				return;
-			if (this.picking)
-				this.toggleSelection(file, event != null && event.shiftKey);
-			else
-				this.navigateDrive(file, event);
+			if (this.picking && ! key)
+				return this.toggleSelection(file);
+			this.picking = false;
+			this.navigateDrive(file, event);
 		},
 
 		navigateDrive(file, event) {
@@ -4222,6 +4230,12 @@ module.exports = {
                     op: "copy"
                 };
             }
+            // not in a secret link: a copy of several counts the space first, which is never told there
+            if (this.isMarked(treeNode) && this.selectedFiles.length > 1 && ! this.isSecretLink) {
+                Object.assign(this.dragged, {fileTreeNodes: this.selectedFiles.slice(), path: this.getPath});
+                // the count is what is seen to move
+                ev.dataTransfer.setDragImage(this.$refs.selectionBar.$el.querySelector('.app-dropdown'), 0, 0);
+            }
             // over when it ends, dropped or not; a drop has taken what it needs by then
             ev.target.addEventListener('dragend', () => { this.dragged = null; }, {once: true});
         },
@@ -4248,6 +4262,11 @@ module.exports = {
                     return;
                 // taken now: a source the move re-renders may never see its dragend
                 this.dragged = null;
+                if (dragged.fileTreeNodes != null) {
+                    if (! dragged.fileTreeNodes.includes(target))
+                        this.pasteMultiSelect(ev, null, target, dragged);
+                    return;
+                }
                 that.showSpinner = true;
                 let folder = target.isWrapper ? target.getFile() : peergos.shared.util.Futures.of(target);
                 if (dragged.op == "cut") {
@@ -4556,20 +4575,6 @@ module.exports = {
 			this.showPrompt = true;
 		},
 
-		// Delete moves what is picked to the trash, and where there is none asks to delete it, as the selection bar offers
-		onDeleteKey(event) {
-			if (event.key !== 'Delete' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
-				return;
-			if (! this.picking || this.showSpinner || ! (this.isWritable || this.canEditArchive))
-				return;
-			// a key for a field, or for a dialog or viewer over the drive
-			if (event.target.closest('input:not([type=checkbox]), textarea, [contenteditable]') || document.querySelector('[aria-modal=true]'))
-				return;
-			if (this.canTrashHere)
-				this.trashFilesMultiSelect();
-			else
-				this.deleteFilesMultiSelect();
-		},
 		deleteFilesMultiSelect() {
 			var selectedCount = this.selectedFiles.length;
 			if (selectedCount == 0)
@@ -4784,9 +4789,8 @@ module.exports = {
 		// other file manager does. A row, a tile or any control inside one is not
 		// empty space, and neither is a menu opened over it.
 		clearSelectionOnEmptySpace(event) {
-			if (this.selectedFiles.length == 0)
-				return;
-			if (event.target.closest(".grid-card, .table__item, thead, .drive-menu, .app-dropdown, button, input, label, a") != null)
+			// with one of these keys held it is a click that missed its file
+			if (this.selectedFiles.length == 0 || this.boxDrawn || event.ctrlKey || event.metaKey || event.shiftKey || ! this.isEmptySpace(event.target))
 				return;
 			this.selectedFiles = [];
 		},
@@ -4808,19 +4812,14 @@ module.exports = {
 		// has to say that the user meant it, and get out of the way.
 		selectFromMenu() {
 		    this.picking = true;
+		    this.startRange(this.selectedFiles[0]);
 		    this.closeMenu();
 		},
 		closePasteMenu() {
 			this.viewPasteMenu = false
 		},
-        isSelected(file) {
-            return this.selectedFiles.findIndex(selected => selected == file) > -1
-        },
-
-        // The list view picks through a checkbox on every row rather than through the tile,
-        // so its changes arrive here instead of at toggleSelection. Ticking a box is a pick
-        // like any other and has to put the drive into selection mode, or the files are
-        // picked with no bar to do anything with them.
+        // A box, a range or Ctrl+A picks several at once, and that has to put the drive into
+        // selection mode, or the files are picked with no bar to do anything with them.
         pickFromList(files) {
             this.selectedFiles = files;
             this.picking = files.length > 0;
@@ -4840,9 +4839,9 @@ module.exports = {
 
         // Picked by the user. A file only named by its open menu is menuTarget, and is not ticked.
         isMarked(file) {
-            return this.picking && this.isSelected(file);
+            return this.marked.has(file);
         },
-        toggleSelection(file, shiftModifier) {
+        toggleSelection(file) {
             // Whatever is in the list when nothing is being picked was put there by openMenu
             // naming the file its actions apply to, not by anyone picking it. A pick starts
             // from empty rather than adding to that - otherwise dismissing a file's menu and
@@ -4851,23 +4850,12 @@ module.exports = {
             if (! this.picking)
                 this.selectedFiles = [];
             this.picking = true;
+            this.startRange(file);
             let index = this.selectedFiles.findIndex(selected=> selected == file)
             if (index > -1) {
                 this.selectedFiles.splice(index, 1)
             } else {
-                if (shiftModifier) {
-                    let newIndex = this.sortedFiles.indexOf(file);
-                    var largestIndex = -1;
-                    for(var i=0; i < this.selectedFiles.length; i++) {
-                        let index = this.sortedFiles.indexOf(this.selectedFiles[i]);
-                        if (index < newIndex && index > largestIndex) {
-                            largestIndex = index;
-                        }
-                    }
-                    this.selectedFiles = this.selectedFiles.concat(this.sortedFiles.slice(largestIndex +1, newIndex +1));
-                } else {
-                    this.selectedFiles.push(file);
-                }
+                this.selectedFiles.push(file);
             }
         }
 
@@ -4915,6 +4903,32 @@ module.exports = {
   display: flex;
   flex-direction: column;
   flex-grow: 1;
+}
+
+/* a click with Shift, or a box drawn from between the files, would mark what is written there */
+@media (pointer: fine) {
+  .dnd {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+/* a file the arrow keys go to stays clear of the bars above it, a tile as far as the window has room */
+.dnd .table__item {
+  scroll-margin: 168px 0 16px;
+}
+.dnd .grid-card {
+  scroll-margin: clamp(0px, 100vh - 290px, 120px) 0 16px;
+}
+
+/* the box drawn to pick files, under the bars */
+.drive-box {
+  position: fixed;
+  z-index: 15;
+  border: 1px solid var(--green-500);
+  /* the same green, see-through */
+  background-color: rgba(38, 185, 154, 0.15);
+  pointer-events: none;
 }
 
 @media (max-width: 1024px) {
