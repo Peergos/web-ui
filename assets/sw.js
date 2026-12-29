@@ -21,7 +21,7 @@ self.onmessage = event => {
 
   var filename = event.data.filename
   var headers
-  if (filename.startsWith("media")) {
+  if (filename.startsWith("media/")) { // the player's own mark, which no file's name can start with
       var entry = new CacheEntry(event.data.size);
       setupStreamingEntry(port, entry)
       streamingMap = new Map()
