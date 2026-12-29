@@ -420,6 +420,12 @@ module.exports = {
             return headerBytes;
         },
         formatDOSDateTime(date, into, offset = 0) {
+            // The DOS date stores a seven-bit year offset from 1980.
+            if (date.getFullYear() < 1980)
+                date = new Date(1980, 0, 1)
+            else if (date.getFullYear() > 2107)
+                date = new Date(2107, 11, 31, 23, 59, 58)
+
             const dosTime = date.getSeconds() >> 1
             | date.getMinutes() << 5
             | date.getHours() << 11
