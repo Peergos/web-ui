@@ -105,6 +105,8 @@ module.exports = {
     "DRIVE.DETAILS":"Details",
     "DRIVE.ADD.LAUNCH":"Add to Launcher",
     "DRIVE.RUN":"Run App",
+    "DRIVE.RUN.OTHERS":"This app is in another user's folder and isn't installed. Only run it if you trust them: it can use what is listed below, and any folder you choose for it while it runs.",
+    "DRIVE.RUN.OWNER":"From",
     "DRIVE.INSTALL":"Install App",
     "DRIVE.DELETE.FILE":"Are you sure you want to delete",
     "DRIVE.DELETE.FILE2":"and all its contents",

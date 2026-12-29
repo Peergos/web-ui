@@ -232,6 +232,7 @@ module.exports = {
             workspaceName: '',
             navigateTo: null,
             appProperties: null,
+            isRunInPlace: false,
             appRegisteredWithFileAssociation: false,
             appRegisteredWithWildcardFileAssociation : false,
             targetFile: null,
@@ -401,6 +402,7 @@ module.exports = {
             this.workspaceName = this.extractWorkspace(this.appPath);
         } else {
             if (this.currentProps != null && this.currentFile == null) {
+                this.isRunInPlace = true;
                 this.workspaceName = this.getPath;
             } else if (this.currentProps != null && this.currentFile != null) {
                 this.isFileViewerMode = true;
@@ -463,7 +465,10 @@ module.exports = {
                         } else {
                             that.currentChatId = that.sandboxAppChatId != null ? that.sandboxAppChatId : '';
                         }
-                        peergos.shared.user.App.init(that.context, that.currentAppName).thenApply(sandboxedApp => {
+                        // an app that isn't installed only has its manifest's word for its name, which can be an installed app's
+                        (that.isRunInPlace ?
+                                peergos.shared.user.App.initInPlace(that.context, that.currentAppName) :
+                                peergos.shared.user.App.init(that.context, that.currentAppName)).thenApply(sandboxedApp => {
                             that.sandboxedApp = sandboxedApp;
                             that.getAppSubdomain().thenApply(appSubdomain => {
                                 that.appSubdomain = appSubdomain;
