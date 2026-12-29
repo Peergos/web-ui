@@ -24,8 +24,10 @@ self.onmessage = event => {
   if (filename.startsWith("media/")) { // the player's own mark, which no file's name can start with
       var entry = new CacheEntry(event.data.size);
       setupStreamingEntry(port, entry)
+      // whoever wrote the file chose its type, and this address can be opened as a page of its own
+      const mimeType = /^(audio|video)\/[\w.-]+$/.test(event.data.mimeType) ? event.data.mimeType : 'application/octet-stream'
       streamingMap = new Map()
-      streamingMap.set(uniqLink, {entry: entry, port: port, mimeType: event.data.mimeType})
+      streamingMap.set(uniqLink, {entry: entry, port: port, mimeType: mimeType})
   } else if (event.data.mimeType != null) {
       // Make filename RFC5987 compatible
       filename = encodeURIComponent(filename).replace(/['()]/g, escape)
