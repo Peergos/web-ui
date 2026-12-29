@@ -934,6 +934,12 @@ module.exports = {
                     that.buildResponse(headerFunc(), null, that.ACTION_FAILED);
                     return;
                 }
+                // every page shares the one app name, so anything granted to one page would be every page's
+                let allowed = api == '' || (this.isAppGalleryMode && api == '/peergos-api/v0/install-app/');
+                if (!allowed) {
+                    that.buildResponse(headerFunc(), null, that.ACTION_FAILED);
+                    return;
+                }
             }
             try {
                 if (api =='/peergos-api/v0/install-app/') {
