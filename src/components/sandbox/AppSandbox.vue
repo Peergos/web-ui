@@ -1834,8 +1834,8 @@ module.exports = {
                     let body = type == 'Application' ? payload.body.toArray() : payload.content.body.toArray();
                     if (body.length > 1) {
                         for(var i = 1; i < body.length; i++) {
-                            let mediaRef = body[i].reference().ref;
-                            if (refs.findIndex(v => v.path == mediaRef.path) == -1) {
+                            let mediaRef = body[i].reference().ref; // null for a part that isn't an attachment
+                            if (mediaRef != null && refs.findIndex(v => v.path == mediaRef.path) == -1) {
                                 refs.push(mediaRef);
                             }
                         }
@@ -1843,6 +1843,11 @@ module.exports = {
                 }
             }
             return refs;
+        },
+        // a chat can hold a message with an empty body, from before those were dropped
+        firstText: function(body) {
+            let parts = body.toArray();
+            return parts.length == 0 ? "" : parts[0].inlineText();
         },
         decodeLatestMessage: function (controller, message) {
             let chatEnvelope = message;
@@ -1865,13 +1870,13 @@ module.exports = {
                 let username = chatEnvelope.payload.username;
                 return username + " joined the chat";
             } else if(type == 'Application') {
-                return payload.body.toArray()[0].inlineText();
+                return this.firstText(payload.body);
             } else if(type == 'Edit') {
-                return payload.content.body.toArray()[0].inlineText();
+                return this.firstText(payload.content.body);
             } else if(type == 'Delete') {
                 return "[Message Deleted]";
             } else if(type == 'ReplyTo') {
-                return payload.content.body.toArray()[0].inlineText();
+                return this.firstText(payload.content.body);
             }
         },
         fromUTCtoLocal: function(dateTime) {
@@ -1963,7 +1968,7 @@ module.exports = {
                 refs.forEach(ref => {
                     //Load media from local mirror
                     let mirrorPath = that.replaceOwnerInPath(that.context.username, ref.path);
-                    that.context.getByPath(mirrorPath).thenApply(function(optFile) {
+                    peergos.shared.util.Futures.of(mirrorPath).thenCompose(path => that.context.getByPath(path)).thenApply(function(optFile) {
                         let mediaFile = optFile.ref;
                         if (mediaFile != null) {
                             let fullPath = ref.path.startsWith("/") ? ref.path : "/" + ref.path;
@@ -3109,11 +3114,11 @@ module.exports = {
                 } else if (startIndex != null){
                     let index = this.parsePositiveInt(startIndex);
                     this.messenger.getChat(chatId).thenApply(function(controller) {
-                        that.messenger.mergeAllUpdates(controller, that.socialData).thenApply(updatedController => {
-                            that.getAllMessages(updatedController, index).thenApply(messageResults => {
-                                that.generateMessageHashes(updatedController, messageResults.messages).thenApply(messagePairs => {
+                        that.messenger.mergeAllUpdates(controller, that.socialData).thenCompose(updatedController => {
+                            return that.getAllMessages(updatedController, index).thenCompose(messageResults => {
+                                return that.generateMessageHashes(updatedController, messageResults.messages).thenCompose(messagePairs => {
                                     let mediaRefs = that.addPendingAttachments(messagePairs);
-                                    that.loadAttachments(mediaRefs).thenApply(attachmentMap => {
+                                    return that.loadAttachments(mediaRefs).thenApply(attachmentMap => {
                                         let messages = [];
                                         for(var j = 0; j < messagePairs.length; j++) {
                                             let messageEnvelope = messagePairs[j].message;
@@ -3126,12 +3131,10 @@ module.exports = {
                                             let joinUsername = type == 'Join' ? messageEnvelope.payload.username : null;
                                             var text = null;
                                             if(type == 'Application') {
-                                                let body = payload.body.toArray();
-                                                text = body[0].inlineText();
+                                                text = that.firstText(payload.body);
                                             }
                                             if (type == 'Edit' || type == 'ReplyTo') {
-                                                let body = payload.content.body.toArray();
-                                                text = body[0].inlineText();
+                                                text = that.firstText(payload.content.body);
                                             }
                                             let attachments = [];
                                             let hiddenBlocked = that.isBlockedUser(author) && text != null;
@@ -3141,7 +3144,10 @@ module.exports = {
                                             if(! hiddenBlocked && (type == 'Application' || type == 'ReplyTo')) {
                                                 let body = type == 'Application' ? payload.body.toArray() : payload.content.body.toArray();
                                                 for(var i = 1; i < body.length; i++) {
-                                                    let refPath = body[i].reference().ref.path;
+                                                    let mediaRef = body[i].reference().ref;
+                                                    if (mediaRef == null)
+                                                        continue;
+                                                    let refPath = mediaRef.path;
                                                     let path = refPath.startsWith("/") ? refPath : "/" + refPath;
                                                     let mediaFile = attachmentMap.get(path);
                                                     if (mediaFile != null) {
@@ -3769,8 +3775,7 @@ module.exports = {
                     let type = payload.type().toString();
                     let author = chatController.getUsername(envelope.author);
                     if(type == 'Application') {
-                        let body = payload.body.toArray();
-                        let text = that.isBlockedUser(author) ? that.translate("NEWSFEED.HIDDEN.BLOCKED") : body[0].inlineText();
+                        let text = that.isBlockedUser(author) ? that.translate("NEWSFEED.HIDDEN.BLOCKED") : that.firstText(payload.body);
                         accumulator.messages.push({type: type, id: messageRef.toString(), text: text, author: author, timestamp: timestamp});
                     } else if(type== 'Join') {
                         let username = envelope.payload.username;
