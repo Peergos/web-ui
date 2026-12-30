@@ -3,6 +3,10 @@ var origin;
 var editorJS = null;
 var markdownContent = "";
 window.MathJax = {
+  // left to addMathJax
+  startup: {
+    typeset: false
+  },
   tex: {
     inlineMath: [ ['$','$'], ["\\(","\\)"] ],
     displayMath: [ ['$$','$$'], ["\\[","\\]"] ],
@@ -143,12 +147,11 @@ function encodeMath(text) {
     return text;
 }
 function addMathJax(text) {
+    // not left to the callback: the script is over a megabyte, and one that comes late or not at all left the page empty
+    const node = document.getElementById('sanitized');
+    node.innerHTML = encodeMath(text);
     let callback = () => {
-        typeset(() => {
-            const node = document.getElementById('sanitized');
-            node.innerHTML = encodeMath(text);
-            return [node];
-        }).then(() => {
+        typeset(() => [node]).then(() => {
             console.log('math typeset complete');
             notifyRendered();
         });

@@ -107,6 +107,25 @@ public class MarionetteDriver implements WebDriver {
         }
     }
 
+    /** Has the browser start a few processes before a test gets it, and throws when it can't. On a windows runner about
+     *  one fresh browser in eighteen loses one of its first few and usually never starts another, so the page, app or
+     *  download that needs the next one never comes. Each new tab takes the spare process firefox keeps ready, and
+     *  firefox starts another. Five, because of 1330 browsers 75 were lost by the fifth and one after it. */
+    void startProcesses() {
+        String last = "";
+        for (int n = 0; n < 5; n++) {
+            String taken = last;
+            last = waitUntil("firefox to start another process", () -> {
+                String spare = String.valueOf(chromeScript("return ChromeUtils.requestProcInfo().then("
+                        + "info => info.children.filter(c => c.type === 'preallocated').map(c => c.childID).join());"));
+                return spare.isEmpty() || spare.equals(taken) ? null : spare;
+            }, 15_000);
+            chromeScript("gBrowser.addTab('about:blank', {triggeringPrincipal:"
+                    + " Services.scriptSecurityManager.getSystemPrincipal(), inBackground: true, skipAnimation: true});");
+        }
+        chromeScript("for (const t of [...gBrowser.tabs]) if (t !== gBrowser.selectedTab) gBrowser.removeTab(t, {animate: false});");
+    }
+
     /** Opens a session with the settings every navigation in the suite relies on. Used again
      *  when a session is rebuilt: a new session starts from marionette's defaults, which wait
      *  for the load event for five minutes - the very hang the settings below are there for. */

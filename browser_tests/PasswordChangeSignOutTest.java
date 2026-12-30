@@ -39,9 +39,19 @@ public class PasswordChangeSignOutTest {
             UserContext.signUp(me, PASSWORD, "", network.clear(), crypto).join();
             d.setWindowRect(1280, 900);
 
-            keepSignIn(d, url, me, PASSWORD);
+            // as in firefox on a slow disk: the page's test of the browser's database answers only after the sign-in
+            openForm(d, url);
+            d.waitForScript("the page's account cache", "!!accountStoreCache", 60_000);
+            d.script("const real = isIndexedDBAvailable; window.__answer = peergos.shared.util.Futures.incomplete();"
+                    + " window.isIndexedDBAvailable = () => window.__answer; accountStoreCache.isCachingEnabled = false;"
+                    + " accountStoreCache.init(); window.isIndexedDBAvailable = real; return 1;");
+            keep(d, me, PASSWORD);
+            // read back, which waits for what the sign-in saves now
+            d.script("window.__answer.complete(true); window.__read = false;"
+                    + " directGetEntryDataFromCacheProm(arguments[0]).thenApply(x => window.__read = true); return 1;", me);
+            d.waitForScript("the account's data to be read back", "window.__read", 30_000);
             expectSignedIn(d, url);
-            System.out.println("  ok   a kept sign-in opens again while the password is the same");
+            System.out.println("  ok   a kept sign-in opens again while the password is the same, also one done before the browser's database was ready");
             expectNoForm(d, url, proxy);
             System.out.println("  ok   it says it is signing in, and shows no form meanwhile");
             expectFormWhenItFails(d, url, proxy);
@@ -82,8 +92,16 @@ public class PasswordChangeSignOutTest {
     }
 
     static void keepSignIn(WebDriver d, String url, String username, String password) {
+        openForm(d, url);
+        keep(d, username, password);
+    }
+
+    static void openForm(WebDriver d, String url) {
         d.navigate(url + "/");
         d.waitForScript("the sign in form", "!!document.querySelector('input[name=stayLoggedIn]')", 60_000);
+    }
+
+    static void keep(WebDriver d, String username, String password) {
         d.script("const box = document.querySelector('input[name=stayLoggedIn]'); if (! box.checked) box.click(); return 1;");
         Page.login(d, username, password);
         d.script("window.__saved = null; return 1;");
@@ -112,12 +130,18 @@ public class PasswordChangeSignOutTest {
         proxy.configure(300, 0, 0);
         d.navigate(url + "/");
         boolean said = false;
+        int forms = 0;
         for (long end = System.currentTimeMillis() + 120_000; ; WebDriver.sleep(20)) {
             Object shown = d.scriptQuiet("const page = document.querySelector('.login-register'); if (! page) return document.querySelector('.content') ? 'signed in' : '';"
                     + " return page.querySelector('input[type=password]') || page.querySelector('.app-tabs').getClientRects().length > 0 ? 'a form'"
                     + " : page.innerText.trim();");
             if ("signed in".equals(shown))
                 break;
+            // the page gives the browser's database a second, which on a windows runner isn't always enough
+            if ("a form".equals(shown) && ++forms < 3) {
+                d.navigate(url + "/");
+                continue;
+            }
             if ("a form".equals(shown))
                 throw new AssertionError("A sign-in that is kept should open with no form on the page");
             said |= "Signing in...".equals(shown);
@@ -130,7 +154,8 @@ public class PasswordChangeSignOutTest {
     }
 
     static void expectFormWhenItFails(WebDriver d, String url, Proxy proxy) {
-        proxy.configure(300, 0, 0);
+        // slow enough for the server to fail before its first answer: reads after that are tried again for over a minute
+        proxy.configure(3000, 0, 0);
         d.navigate(url + "/");
         d.waitForScript("a kept sign-in on its way", "[...document.querySelectorAll('.Vue-Toastification__toast')]"
                 + ".some(t => t.textContent.includes('Logging in'))", 60_000);

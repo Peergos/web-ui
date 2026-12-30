@@ -492,7 +492,8 @@ function contactPicture(file) {
 			try {
 				let canvas = document.createElement('canvas');
 				canvas.width = canvas.height = size;
-				let g = canvas.getContext('2d');
+				// drawn once and read back, so kept in memory rather than on the GPU, as for a thumbnail
+				let g = canvas.getContext('2d', {willReadFrequently: true});
 				// a JPEG has no transparency: what a PNG leaves clear is white, not black
 				g.fillStyle = '#ffffff';
 				g.fillRect(0, 0, size, size);

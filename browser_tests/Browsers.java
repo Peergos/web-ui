@@ -50,7 +50,7 @@ public class Browsers {
         // first, and returning that one unchecked only moves the failure into the test.
         for (int attempt = 0; attempt < 3; attempt++) {
             if (d != null) {
-                System.out.println("  note: the browser came up with no window to drive,"
+                System.out.println("  note: the browser came up unusable,"
                         + " starting another (" + unusable.getMessage() + ")");
                 try {
                     d.close();
@@ -61,6 +61,8 @@ public class Browsers {
             d = start(engine, downloadDir, headless);
             try {
                 d.script("return 1;");
+                if (engine == Engine.FIREFOX && isWindows())
+                    ((MarionetteDriver) d).startProcesses();
                 return d;
             } catch (RuntimeException e) {
                 unusable = e;
@@ -68,7 +70,7 @@ public class Browsers {
         }
         // Handed back rather than thrown: every command recovers on its own, and a browser
         // that would not answer here has come good by the time a test asks it for something.
-        System.out.println("  note: three browsers in a row came up with no window to drive,"
+        System.out.println("  note: three browsers in a row came up unusable,"
                 + " carrying on with the last (" + unusable.getMessage() + ")");
         return d;
     }
@@ -170,10 +172,12 @@ public class Browsers {
         // On a windows runner a new content process now and then never finishes starting, and with
         // site isolation every app's frame - the calendar, the address book, a viewer - needs one of
         // its own for its subdomain: the frame sits on about:blank for good. Without site isolation
-        // the frame loads in the page's own process. Only on windows, where this happens; elsewhere
+        // the frame loads in the page's own process. Its service worker can't run there and needs an
+        // ordinary one, so the first tab's is kept. Only on windows, where this happens; elsewhere
         // the tests keep the process model people run with.
         if (isWindows())
-            prefs.add("user_pref(\"fission.autostart\", false);");
+            prefs.addAll(List.of("user_pref(\"fission.autostart\", false);",
+                    "user_pref(\"dom.ipc.keepProcessesAlive.web\", 1);"));
         prefs.add("");
         Files.writeString(profile.resolve("user.js"), String.join("\n", prefs));
 

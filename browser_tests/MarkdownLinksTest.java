@@ -12,6 +12,8 @@ import java.util.*;
  *  Both link shapes are covered: a sibling in the same directory, and one in a subdirectory,
  *  because they take different routes through calculatePath.
  *
+ *  A page's text doesn't wait for the script that draws its maths, which is large and may not come.
+ *
  *  Usage: java -cp ../server/Peergos.jar MarkdownLinksTest.java [engine] [url]
  */
 public class MarkdownLinksTest {
@@ -52,7 +54,7 @@ public class MarkdownLinksTest {
         Files.writeString(sibling, String.join("\n",
                 "# Sibling page",
                 "",
-                "reached the sibling",
+                "reached the sibling, $x^2$ of them",
                 "",
                 "[go to the child](sub/child.md)",
                 ""));
@@ -87,6 +89,12 @@ public class MarkdownLinksTest {
                                 + "'" + folder + "'", 120_000);
                 Page.waitForInDrive(d, "index.md", 60_000);
 
+                // firefox's driver can keep the maths script from coming
+                if (d instanceof MarionetteDriver)
+                    ((MarionetteDriver) d).chromeScript("window.__noMaths = true; Services.obs.addObserver(s => {"
+                            + " if (window.__noMaths && s.QueryInterface(Ci.nsIHttpChannel).URI.filePath.endsWith('/tex-chtml.js'))"
+                            + " s.cancel(Cr.NS_ERROR_ABORT); }, 'http-on-modify-request'); return 1;");
+
                 // openFileOrDir, not openInApp: the markup viewer reads its filename from the
                 // url in created() via getPropsFromUrl, so setting showMarkupViewer without
                 // updating history leaves it mounted with nothing to load.
@@ -95,8 +103,15 @@ public class MarkdownLinksTest {
                         + " {filename: 'index.md'}, true);");
                 requireRendered(d, "Index page", RENDER_TIMEOUT);
                 System.out.println("  index.md rendered");
+                if (d instanceof MarionetteDriver) {
+                    ((MarionetteDriver) d).chromeScript("window.__noMaths = false; return 1;");
+                    System.out.println("  ok   a page shows its text without the maths script");
+                }
 
                 follow(d, "go to the sibling", "Sibling page", "reached the sibling");
+                d.switchToFrame("#md-editor");
+                d.waitForScript("the maths to be drawn", "document.querySelector('mjx-container')", RENDER_TIMEOUT);
+                d.switchToTop();
                 System.out.println("  followed the same directory link, sibling.md rendered");
 
                 follow(d, "go to the child", "Child page", "reached the child in a subdirectory");

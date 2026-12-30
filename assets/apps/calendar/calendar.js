@@ -3912,6 +3912,9 @@ searchClearButton.addEventListener('click', function () {
 // Below MOBILE_BREAKPOINT (matches calendar.css's `@media (max-width:
 // 700px)`), sidebar is an off-canvas drawer; above it, a collapsing column.
 let MOBILE_BREAKPOINT = 700;
+// Firefox holds a frame's new size back until the frame is painted or its layout is read:
+// without this, PHONE_QUERY answers for the old size here and for the new one further down.
+document.body.getBoundingClientRect();
 let PHONE_QUERY = window.matchMedia('(max-width: ' + MOBILE_BREAKPOINT + 'px)');
 // Chromium drops a list's change event if its matches is read between a resize
 // and the next frame, so reads outside the listeners below go to a second list.
@@ -6077,8 +6080,10 @@ let hostHandlers = Object.assign(Object.create(null), {
         // never gets one, so it says so here.
         hostSend({ type: 'removeSpinner' });
         // And a link opened with no account behind it was sent to show one entry, so it
-        // is opened rather than left to be found on a month nobody asked for.
-        if (isGuestSession && added.length > 0) openLinkedEntry(added[0]);
+        // is opened rather than left to be found on a month nobody asked for. A frame later,
+        // as that is when a time grid just drawn scrolls to its morning.
+        if (isGuestSession && added.length > 0)
+            requestAnimationFrame(function () { setTimeout(openLinkedEntry, 0, added[0]); });
     },
     respondAddCalendar: handleCalendarAdded,
     calendarIds: handleCalendarIds,

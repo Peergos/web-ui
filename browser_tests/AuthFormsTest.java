@@ -259,7 +259,16 @@ public class AuthFormsTest {
         d.sendKeys(pass, password);
         Object name = d.find("[role=tabpanel] input[name=username]");
         d.click(name);
+        // as in a browser short of memory, which can't give key generation its 128 MB
+        d.script("window.__array = Int32Array; window.Int32Array = new Proxy(Int32Array, { construct(array, args) {"
+                + " if (args[0] > 1e7) throw new RangeError('Array buffer allocation failed'); return new array(...args); } }); return 1;");
         d.sendKeys(name, user + ENTER);
+        d.waitForScript("being told there is no memory for key generation, and the form back",
+                "[...document.querySelectorAll('.Vue-Toastification__toast')].some(t => t.textContent.includes('allocation failed'))"
+                + " && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Sign in' && ! b.disabled)", 60_000);
+        d.script("window.Int32Array = window.__array; return 1;");
+        System.out.println("  ok   sign in: no memory for key generation is said, and the form can be sent again");
+        d.sendKeys(name, ENTER);
         d.waitForScript("sign in by Enter", "/upgrade/i.test(document.body.innerText)", 120_000);
         System.out.println("  ok   sign in: Enter in the username signs in");
         account(d, user);

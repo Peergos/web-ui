@@ -409,6 +409,27 @@ public class CalendarEventTest {
             }
             System.out.println("  ok   a frame that starts before the host has sized it is the wide window's calendar once it has");
 
+            // Firefox keeps a new size to itself until it paints the frame: a calendar that starts in between is
+            // no phone's. 900px, as above 1200 the open calendar list has Firefox look at the size first.
+            if (engine.equals("firefox")) {
+                for (int after = 0; after < 60; after += 10) {
+                    d.script(frame + ".style.maxWidth = '300px'; return 1;");
+                    CalendarApp.waitInFrame(d, "the frame to be 300px wide", "window.innerWidth === 300", 20_000);
+                    CalendarApp.inFrame(d, "window.pgBefore = true; localStorage.removeItem('calendar.view'); return 1;");
+                    d.script("let f = " + frame + "; f.style.transform = 'translateX(-9999px)';"
+                            + " requestAnimationFrame(() => requestAnimationFrame(() => { f.src = f.src;"
+                            + "   setTimeout(() => f.style.maxWidth = '900px', arguments[0]); })); return 1;", after);
+                    CalendarApp.waitInFrame(d, "the app to start again out of sight",
+                            "!window.pgBefore && document.getElementById('calendar').dataset.view", 60_000);
+                    d.script(frame + ".style.transform = ''; return 1;");
+                    CalendarApp.waitInFrame(d, "a frame given its width " + after + "ms into its load, out of sight, to show the month and no phone's bar",
+                            "window.innerWidth === 900 && document.getElementById('calendar').dataset.view === 'dayGridMonth'"
+                                    + " && !(document.getElementById('view-menu-button') || {}).offsetParent", 20_000);
+                }
+                d.script(frame + ".style.maxWidth = ''; return 1;");
+                System.out.println("  ok   so is one whose width comes before Firefox first paints it");
+            }
+
             // Used, or turned as a phone is, before it is given its width, it stays as it was left.
             // A turn is faked: no driver turns a screen. Firefox's driver can't change what the page sees.
             List<String> uses = new ArrayList<>(List.of("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))"));

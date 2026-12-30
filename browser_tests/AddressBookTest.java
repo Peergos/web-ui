@@ -410,14 +410,25 @@ public class AddressBookTest {
      *  came out 136px short of what the frame measured beforehand allowed for - so the page is
      *  measured after each resize and the window corrected by the difference. */
     static void pageHeight(WebDriver d, int width, int height) {
-        int window = height + ((Number) d.script("return window.outerHeight - window.innerHeight")).intValue();
+        int page = innerHeight(d);
+        int window = height + ((Number) d.script("return window.outerHeight")).intValue() - page;
         for (int i = 0; i < 4; i++) {
             d.setWindowRect(width, window);
-            int missing = height - ((Number) d.script("return window.innerHeight")).intValue();
-            if (missing == 0)
+            int old = page;
+            page = innerHeight(d);
+            // WebKit's page can hear of its size after the driver has answered: corrected by the old one, it came out 252px short
+            for (int t = 0; t < 20 && page == old && page != height; t++) {
+                WebDriver.sleep(100);
+                page = innerHeight(d);
+            }
+            if (page == height)
                 return;
-            window += missing;
+            window += height - page;
         }
+    }
+
+    static int innerHeight(WebDriver d) {
+        return ((Number) d.script("return window.innerHeight")).intValue();
     }
 
     /** WebKitGTK's driver can't type into a frame from another origin: nothing in it is focusable

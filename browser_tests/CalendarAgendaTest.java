@@ -155,7 +155,9 @@ public class CalendarAgendaTest {
 
             // And at 22:00 in the Day view, which opens on the morning.
             CalendarApp.inFrame(d, "document.querySelector('#view-menu [data-view=\"timeGridDay\"]').click(); return 1;");
-            CalendarApp.waitInFrame(d, "the Day view", "!!document.querySelector('#calendar[data-view=\"timeGridDay\"]')", 20_000);
+            // Its hours are laid out a moment after the click, sooner than a person gets to the search.
+            CalendarApp.waitInFrame(d, "the Day view, on its morning",
+                    "Array.from(document.querySelectorAll('#calendar[data-view=\"timeGridDay\"] *')).some(e => e.scrollTop > 0)", 20_000);
             openFromSearch(d);
             System.out.println("a search's entry opens in view in the Day view");
         } finally {

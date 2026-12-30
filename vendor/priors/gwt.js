@@ -1542,13 +1542,16 @@ var accountCache = {
     this.init = function init() {
         let that = this;
         bindAccountCacheStore(that);
-        isIndexedDBAvailable().thenApply(function(isCachingEnabled) {
+        that.known = isIndexedDBAvailable().thenApply(function(isCachingEnabled) {
             that.isCachingEnabled = isCachingEnabled;
         });
     };
-	this.setLoginData = setLoginDataIntoCacheProm;
-	this.remove = removeLoginDataFromCacheProm;
-	this.getEntryData = getEntryDataFromCacheProm;
+    // Each waits for that answer. A first sign-in can be quicker than it, and what it saved then went to
+    // localStorage, where the next start doesn't look when there is a database.
+    const onceKnown = f => function(...args) { return this.known.thenCompose(() => f.apply(this, args)); };
+	this.setLoginData = onceKnown(setLoginDataIntoCacheProm);
+	this.remove = onceKnown(removeLoginDataFromCacheProm);
+	this.getEntryData = onceKnown(getEntryDataFromCacheProm);
     }
 };
 
@@ -1820,6 +1823,9 @@ function hashToKeyBytesProm(username, password, algorithm) {
             future.completeExceptionally(err);
         else
             future.complete(convertToByteArray(new Int8Array(result)));
+    }, function(err) {
+        // a browser short of memory refuses scrypt's 128 MB
+        future.completeExceptionally(java.lang.Throwable.of(err));
     });
     return future;
 }
