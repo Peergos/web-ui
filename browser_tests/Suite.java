@@ -63,6 +63,7 @@ public class Suite {
             // Picking files out of the grid, which a pointer and a touch screen reach in
             // different ways and which the file menu must not be mistaken for.
             t("picking files in the grid", () -> GridSelectionTest.run(args1));
+            t("picking files with a box, Ctrl and Shift clicks and the keyboard", () -> DriveSelectionTest.run(args1));
             t("one tap opens a file", () -> TapToOpenTest.run(args1));
             t("acting on a row still loading whose file has gone says so", () -> StandInGoneTest.run(args1));
             t("a folder cut with the selection bar can't be pasted into itself", () -> CutIntoItselfTest.run(args1));
