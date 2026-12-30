@@ -1914,10 +1914,11 @@ module.exports = {
             if (messages.length == 0) {
                 future.complete(messagePairs);
             } else {
-                messages.forEach(message => {
+                let hashed = 0;
+                messages.forEach((message, i) => { // hashed at the same time, so they don't get done in order
                     chatController.generateHash(message).thenApply(messageRef => {
-                        messagePairs.push({message: message, messageRef: messageRef});
-                        if(messagePairs.length == messages.length) {
+                        messagePairs[i] = {message: message, messageRef: messageRef};
+                        if(++hashed == messages.length) {
                             future.complete(messagePairs);
                         }
                     });

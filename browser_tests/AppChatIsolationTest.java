@@ -116,6 +116,19 @@ public class AppChatIsolationTest {
                 throw new AssertionError("App " + APP + " posted into " + OTHER_APP + "'s chat");
             System.out.println("  ok   it posts into its own chat and not into the other app's");
 
+            // the messages are hashed at the same time: here each hash gets done after the one of the message below it
+            d.script("new peergos.shared.messaging.Messenger(window.__ctx).getChat(arguments[0]).thenApply(chat => {"
+                    + "  const hash = chat.generateHash; let ms = 2000;"
+                    + "  Object.getPrototypeOf(chat).generateHash = function(message) { const late = peergos.shared.util.Futures.incomplete();"
+                    + "    setTimeout(() => hash.call(this, message).thenApply(ref => late.complete(ref)), ms -= 200); return late; };"
+                    + "  window.__late = true; });", mine);
+            d.waitForScript("the hashes to be held back", "window.__late", 60_000);
+            String inOrder = String.valueOf(call(d, "GET", "/peergos-api/v1/chat/" + mine + "?startIndex=0", null).get("text"));
+            int first = inOrder.indexOf("\"ours"), second = inOrder.indexOf(sent);
+            if (first < 0 || second < first)
+                throw new AssertionError("The app got its messages in the wrong order: the first at " + first + ", the second at " + second);
+            System.out.println("  ok   it gets the messages in the order they have in the chat");
+
             call(d, "DELETE", "/peergos-api/v1/chat/" + foreign, null);
             call(d, "DELETE", "/peergos-api/v0/chat/" + foreign, null);
             WebDriver.sleep(2000);
