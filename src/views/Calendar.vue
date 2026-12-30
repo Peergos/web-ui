@@ -6,7 +6,7 @@
 			</template>
 		</AppHeader>
 		<main>
-            <Spinner v-if="showSpinner" :message="spinnerMessage"></Spinner>
+            <Spinner v-if="showSpinner && ! showConfirm" :message="spinnerMessage"></Spinner>
 	    <iframe id="calendar-iframe" :src="frameSrc" allow="clipboard-write" style="width:100%; flex:1; min-height:0" frameBorder="0"></iframe>
             <Choice
                 v-if="showChoice"
@@ -124,6 +124,11 @@ module.exports = {
             // What the frame was last sent, so a frame that comes up after it can be given
             // the same thing rather than nothing at all.
             lastLoad: null,
+            // the text of each entry's file by its path, as the app was given it or last saved it - see
+            // writeEntry; null for one deleted here
+            entryTexts: Object.create(null),
+            // the entries whose save was not made, while more is queued for them - see queueForEntry
+            takenBack: Object.create(null),
             // An entry a link asked to open, such as a reminder tapped on the phone, held until
             // the frame has been sent the calendars it lives in.
             requestedEntry: null,
@@ -502,6 +507,11 @@ module.exports = {
                         return;
                     // a save that lands takes its spinner down
                     that.displaySpinner();
+                    // behind a link there is no list of calendars to read again, only the calendar it leads to
+                    if (that.loadCalendarAsGuest && that.importCalendarPath != null) {
+                        that.loadCalendars(calendar, when.year, when.month);
+                        return;
+                    }
                     that.getPropertiesFile(calendar).thenApply(function(props) {
                         that.calendarProperties = props;
                         that.load(calendar, when.year, when.month);
@@ -1203,6 +1213,7 @@ module.exports = {
         // made for the load that has now happened: a later one asks again
         this.writabilityProbes = Object.create(null);
         this.lastLoad = {year: year, month: month};
+        this.entryTexts = Object.create(null);
         // asked for by the frame this load replaces
         this.additionalQueue = [];
         this.additionalReading = 0;
@@ -1575,6 +1586,14 @@ module.exports = {
         return item.isTask ? this.taskDirPath(item.calendarName)
             : this.eventDirPath(item.calendarName, item.year, item.month, item.isRecurring);
     },
+    // The full path of one of a calendar's directories: ours and one shared with us can both be in "default".
+    fullDirPath: function(calendarName, dirPath) {
+        return [this.findCalendarOwner(calendarName) || this.context.username, this.APPS_DIR_NAME, this.CALENDAR_DIR_NAME,
+            this.DATA_DIR_NAME, dirPath].join("/");
+    },
+    entryPath: function(item) {
+        return this.fullDirPath(item.calendarName, this.itemDirPath(item)) + "/" + item.Id + this.CALENDAR_FILE_EXTENSION;
+    },
     isSafeEventId: function(id) {
         return this.isString(id) && id.length > 0 && id.length <= 200
             && id !== '.' && id !== '..'
@@ -1629,6 +1648,7 @@ module.exports = {
     },
     removeStoredEvent: function(calendar, item, done) {
 	    const that = this;
+        this.entryTexts[this.entryPath(item)] = null;
         this.removeCalendarEvent(calendar, item.calendarName, item.year, item.month, item.Id, item.isRecurring, item.isTask).thenApply(function(res) {
 	        done();
         }).exceptionally(function(throwable) {
@@ -2001,27 +2021,127 @@ module.exports = {
 	    }
 	    // One write, wherever the item is addressed: a task goes to the
 	    // calendar's tasks/ folder, an event to its month, and a move arrives
-	    // as two messages - a delete of the old placement, then this.
+	    // as two messages - this, then a delete of the old placement.
 	    let failed = item.isTask ? 'CALENDAR.ERROR.SAVE.TASK' : 'CALENDAR.ERROR.SAVE.EVENT';
+	    let from = item.movedFrom == null ? item : Object.assign({}, item, item.movedFrom);
+	    let texts = this.entryTexts;
 	    this.queueForEntry(item.Id, function(done) {
-	        let write;
-	        try {
-	            write = that.updateCalendarEvent(calendar, item);
-	        } catch (e) {
+	        // The entry stays as it is stored, and where it is stored, and the app reads it again.
+	        let leave = function() {
+	            that.takenBack[item.Id] = true;
 	            done();
-	            that.showMessage(true, that.translate(failed));
-	            return;
-	        }
-	        write.thenApply(function(res) {
+	            that.postMessage({type: 'refresh'});
+	        };
+	        that.writeEntry(calendar, item, from, texts).then(function(written) {
+	            // for an occurrence taken out of it, which goes by this - see writeEntry
+	            texts[item.Id] = written;
+	            if (! written) {
+	                leave();
+	                return;
+	            }
 	            done();
 	            if (item.movedFrom != null) {
 	                that.carryShareAcross(item);
 	            }
-	        }).exceptionally(function(throwable) {
-	            done();
+	        }, function(throwable) {
+	            if (from !== item) {
+	                leave();
+	            } else {
+	                done();
+	            }
 	            that.showMessage(true, that.translate(failed));
 	        });
 	    });
+    },
+    // Writes an entry over the version of it the app was given, and no other. One changed or
+    // deleted since - on another device, by a CalDAV client, in another window - is asked about
+    // first, as the Address Book asks. A yes is to saving over the change it was asked about: one
+    // made while the question was open is asked about in turn. Resolves to whether it was written.
+    writeEntry: async function(calendar, item, from, texts) {
+        // an occurrence taken out of a series goes after the series' own save, and stays in it when that was not made
+        if (item.partOf != null) {
+            await new Promise(resolve => this.afterPendingWrite(item.partOf, resolve));
+            if (texts[item.partOf] === false) {
+                return false;
+            }
+        }
+        let path = this.entryPath(item);
+        let fromPath = this.entryPath(from);
+        let refused = 0;
+        while (texts[fromPath] != null) {
+            let file = await this.storedEntry(from, item.calendarName !== from.calendarName);
+            let stored = file == null ? null : await this.promised(this.readFileText(file));
+            if (stored !== texts[fromPath]) {
+                if (! await this.confirmOverwrite(item.name, stored == null)) {
+                    return false;
+                }
+                texts[fromPath] = stored;
+                continue;
+            }
+            let hash = file.getFileProperties().treeHash;
+            if (path !== fromPath || ! hash.isPresent()) {
+                break;
+            }
+            // What was just read can be a few seconds old, so it is written only over that version
+            // (If-Match, RFC 9110 13.1.1), and looked at again when it is another by now.
+            if (await this.promised(peergos.shared.user.App.writeIfMatch(this.context,
+                    peergos.client.PathUtils.directoryToPath(path.split('/')),
+                    convertToByteArray(new TextEncoder().encode(item.item)), '"' + hash.get().toString() + '"'))) {
+                texts[path] = item.item;
+                return true;
+            }
+            // The page goes by the version it has read for some seconds yet, so a try at once
+            // is refused again, and another device can be writing to the account all the time.
+            if (++refused == 10) {
+                throw new Error("Refused too often");
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        await this.promised(this.updateCalendarEvent(calendar, item));
+        texts[path] = item.item;
+        return true;
+    },
+    // An entry's file as it is stored now, or null when it is gone. A calendar that can't be
+    // reached is an error: nothing says that its entry was deleted. One leaving it for another
+    // calendar is asked about all the same, as a yes saves it there.
+    storedEntry: async function(item, isLeaving) {
+        let directory = await this.promised(this.calendarDirectory(this.findCalendar(item.calendarName)));
+        if (! directory.isPresent() && ! isLeaving) {
+            throw new Error("No such calendar");
+        }
+        let file = await this.promised(this.context.getByPath(this.entryPath(item)));
+        return file.isPresent() ? file.get() : null;
+    },
+    promised: function(future) {
+        return new Promise(function(resolve, reject) {
+            future.thenApply(resolve).exceptionally(reject);
+        });
+    },
+    // Whether to save over a change made elsewhere. A question already on screen is answered first,
+    // and closing this one is a no.
+    confirmOverwrite: async function(name, isDeleted) {
+        while (this.showConfirm) {
+            await this.questionClosed();
+        }
+        // the view was left, so nothing can be asked: the save fails, and says so
+        if (this.messageListener == null) {
+            throw new Error("The calendar was closed");
+        }
+        let key = isDeleted ? 'ADDRESSBOOK.CONFLICT.DELETED' : 'ADDRESSBOOK.CONFLICT';
+        let yes = false;
+        this.confirm_message = this.translate(key).replace('$NAME', function() { return String(name); });
+        this.confirm_body = this.translate(key + '.BODY');
+        this.confirm_consumer_cancel_func = function() {};
+        this.confirm_consumer_func = function() { yes = true; };
+        this.showConfirm = true;
+        await this.questionClosed();
+        return yes;
+    },
+    questionClosed: function() {
+        let that = this;
+        return new Promise(function(resolve) {
+            let stop = that.$watch('showConfirm', function() { stop(); resolve(); });
+        });
     },
     // The Android app mirrors these calendars into the phone's own, which is where reminders go
     // off, but only every half an hour by itself: an event starting sooner than that would ring
@@ -2050,6 +2170,7 @@ module.exports = {
             // while the work that took its place is still running.
             if (that.pendingWrites[id] === mine) {
                 delete that.pendingWrites[id];
+                delete that.takenBack[id];
             }
             that.removeSpinner();
             mine.complete(true);
@@ -2058,6 +2179,11 @@ module.exports = {
         // A synchronous failure still has to free the entry, or everything behind it waits
         // for ever. Saying what went wrong is the caller's job; this reopens the lane.
         let run = function() {
+            // sent before the app knew that the save ahead of it was not made, as the delete of a move: it goes with it
+            if (that.takenBack[id]) {
+                done();
+                return;
+            }
             try {
                 work(done);
             } catch (e) {
@@ -2277,6 +2403,7 @@ module.exports = {
         let title = this.translate("CALENDAR.IMPORT.MSG").replace("$ITEMS", items.length);
         let progress = {title: title, done: 0, max: items.length, name: name};
         let kept = 0;
+        let texts = this.entryTexts;
         let uploads = {
             onKept: function() { kept++; },
             directoryPath: owner + "/.apps/" + this.CALENDAR_DIR_NAME + "/" + this.DATA_DIR_NAME + "/"
@@ -2318,6 +2445,8 @@ module.exports = {
             // Cancel that no longer belonged to anything.
             setTimeout(function() { that.$toast.dismiss(name); }, 1000);
             if (done && ! transfers.isCancelled(uploads.transfer)) {
+                // one edited while this ran is stored as that by now
+                items.forEach(function(item) { let path = that.entryPath(item); texts[path] = texts[path] || item.item; });
                 // An import that waits for the answer says what happened itself, file by file.
                 // A toast of its own as well would only repeat it - and toasts past the third
                 // wait for room, so a few of them in a row held back the next import's
@@ -2385,6 +2514,8 @@ module.exports = {
             }
             return future;
         }
+        // this load's: one that replaces it meanwhile reads its own
+        let texts = this.entryTexts;
         let unlisted = expected;
         let listedOnce = function() {
             if (--unlisted == 0 && listed) {
@@ -2400,8 +2531,13 @@ module.exports = {
         this.calendarProperties.calendars.forEach(currentCalendar => {
             // One count per calendar, whichever way it ends.
             let settleOnce = that.onceOnly(settle);
+            let path = that.fullDirPath(currentCalendar.name, [currentCalendar.directory].concat(parts).join('/')) + '/';
             that.readEntriesIn(currentCalendar.name, that.descend(that.calendarDirectory(currentCalendar), parts), listedOnce)
-                .thenApply(res => settleOnce(res))
+                .thenApply(res => {
+                    // the first copy read, which is the one the app keeps
+                    res.forEach(e => { if (! (path + e.file in texts)) texts[path + e.file] = e.data; });
+                    settleOnce(res);
+                })
                 .exceptionally(function(t) { settleOnce([]); });
         });
         return future;
@@ -2494,7 +2630,7 @@ module.exports = {
             // that file twice would complete the month an entry short.
             let settleOnce = that.onceOnly(settle);
             that.readFileText(file).thenApply(function(text) {
-                accumulator.push({calendarName: calendarName, data: text});
+                accumulator.push({calendarName: calendarName, file: file.getName(), data: text});
                 settleOnce();
                 return null;
             }).exceptionally(function(t) {

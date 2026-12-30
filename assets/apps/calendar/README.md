@@ -135,7 +135,7 @@ App to host:
 |---|---|
 | `pong` | reply to `ping`; marks the frame ready |
 | `removeSpinner` | first paint done |
-| `save` | write `Id`'s `.ics` (`item`) into `calendarName`/`year`/`month`, or into the calendar's `tasks/` when `isTask` |
+| `save` | write `Id`'s `.ics` (`item`) into `calendarName`/`year`/`month`, or into the calendar's `tasks/` when `isTask`; asks first when the file was changed elsewhere, for which it carries `name`, for a move `movedFrom`, and for a day taken out of a series `partOf` |
 | `delete` | remove `Id`'s `.ics` from that same placement |
 | `loadAdditional` | fetch a month scrolled into view |
 | `reminders` | the upcoming reminder list, replacing whatever was scheduled |
@@ -196,7 +196,8 @@ message, so it is never minted behind a single click.
 
 Host to app: `ping`, `setTheme`, `load`, `loadAdditional`, `loadTasks`, `sweepBatch`,
 `sweepDone`, `importICSFile`, `respondAddCalendar`, `respondRenameCalendar`,
-`respondCalendarColorChange`, `respondDeleteCalendar`, `calendarIds`, `savedAll`.
+`respondCalendarColorChange`, `respondDeleteCalendar`, `calendarIds`, `savedAll`, and
+`refresh`, which asks for one after a save that was not made.
 
 Two things about this protocol are load-bearing:
 
@@ -327,9 +328,9 @@ and none appears when every file was left out.
 
 The app tracks where each event's file currently lives. Changing an event's
 date, calendar, or recurring-ness *moves* its file, so the app sends the move
-as two messages — a `delete` of the old placement, then a `save` of the new
-one. The host has no move of its own: a `save` only ever writes where it is
-addressed.
+as two messages — a `save` of the new placement, then a `delete` of the old
+one, which the host drops when the save was not made. The host has no move of
+its own: a `save` only ever writes where it is addressed.
 
 ## Repeat rules
 

@@ -176,6 +176,7 @@ public class Suite {
                 t("cancel downloads", () -> CancelDownloadTest.run(args1));
             }
             t("calendar store safety", () -> CalendarStoreTest.run(args1));
+            t("a calendar entry changed on another device is not saved over unasked", () -> CalendarChangedElsewhereTest.run(args1));
             t("an entry with a DURATION is as long as it says", () -> CalendarDurationReadTest.run(args1));
             // An account of its own, so not on WebKit, which cannot be relied on to bring the
             // calendar up for an account opening it for the first time (see above).
