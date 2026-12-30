@@ -66,6 +66,10 @@ public class CalendarMigrationTest {
                 "BEGIN:VTODO", "UID:mig-task-part-done", "DTSTAMP:20270301T090000Z",
                 "DUE;VALUE=DATE:20270322", "SUMMARY:A task somebody else half finished",
                 "STATUS:NEEDS-ACTION", "PERCENT-COMPLETE:40", "END:VTODO"));
+        put("mig-task-started", String.join("\r\n",
+                "BEGIN:VTODO", "UID:mig-task-started", "DTSTAMP:20270301T090000Z",
+                "DTSTART;VALUE=DATE:20270316", "DUE;VALUE=DATE:20270318", "LOCATION:Shop",
+                "SUMMARY:A task with a start and a place", "STATUS:NEEDS-ACTION", "END:VTODO"));
         put("mig-task-foreign", String.join("\r\n",
                 "BEGIN:VTODO", "UID:mig-task-foreign", "DTSTAMP:20270301T090000Z",
                 "DUE;VALUE=DATE:20270320", "SUMMARY:A task from another client",

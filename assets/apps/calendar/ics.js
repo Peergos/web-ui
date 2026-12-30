@@ -462,6 +462,8 @@ function parseIcsVtodo(rawLines, tzResolver) {
             dueAllDay = parsed.allDay;
         }
     }
+    let startLine = find('DTSTART');
+    let start = startLine ? parseIcsDateValue(startLine.value, startLine.params, tzResolver) : null;
     // A repeating task: the rule counts from the due date, so a task without
     // one cannot carry it however the file was written.
     let rruleLine = find('RRULE');
@@ -499,9 +501,10 @@ function parseIcsVtodo(rawLines, tzResolver) {
         calendarId: defaultCalendarId(),
         due: due,
         dueAllDay: dueAllDay,
+        start: start,
         description: descLine ? unescapeIcsText(descLine.value) : '',
         priority: (priority >= 1 && priority <= 9) ? priority : ICS_PRIORITY_NORMAL,
-        reminder: parseIcsAlarms(rawLines.alarms),
+        reminder: parseIcsAlarms(rawLines.alarms, due && start ? due - start.date : null),
         recur: recur,
         completed: completed,
         completedAt: completed ? (completedAt || new Date()) : null,
@@ -816,15 +819,20 @@ function parseIcsTriggerMinutes(value) {
 // The first alarm that triggers relative to the start. A file can hold
 // several, and other clients write ones we have no UI for (email, repeats);
 // those are read as "no reminder" rather than silently rewritten.
-function parseIcsAlarms(alarmBlocks) {
+// `taskMs` is the time from a task's start to its due date, if it has both: its reminder
+// counts from the due date, where an alarm counts from the start or, with RELATED=END,
+// from the due date too.
+function parseIcsAlarms(alarmBlocks, taskMs) {
     let found = null;
     (alarmBlocks || []).forEach(function (blockLines) {
         if (found !== null) return;
         let props = blockLines.map(parseIcsPropertyLine).filter(Boolean);
         let trigger = props.find(function (p) { return p.name === 'TRIGGER'; });
         if (!trigger || (trigger.params.VALUE && trigger.params.VALUE !== 'DURATION')) return;
-        if (trigger.params.RELATED === 'END') return;
+        let fromEnd = trigger.params.RELATED === 'END';
+        if (fromEnd && taskMs == null) return;
         let minutes = parseIcsTriggerMinutes(trigger.value);
+        if (minutes !== null && !fromEnd) minutes += Math.round((taskMs || 0) / 60000);
         if (minutes !== null && minutes >= 0) found = minutes;
     });
     return found;

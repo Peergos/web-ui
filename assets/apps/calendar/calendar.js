@@ -962,8 +962,9 @@ function icsPropertyValue(lines, name) {
 }
 
 // True for an alarm this app would itself have written: one it can show, and so
-// one it is entitled to replace. Anything else is left where it is.
-function isOwnAlarmBlock(lines) {
+// one it is entitled to replace. Anything else is left where it is. `fromEnd`: in a
+// task with a start this app's own alarm counts from the end.
+function isOwnAlarmBlock(lines, fromEnd) {
     let display = false;
     let ours = false;
     lines.forEach(function (line) {
@@ -972,16 +973,18 @@ function isOwnAlarmBlock(lines) {
         if (name !== 'TRIGGER') return;
         let parsed = parseIcsPropertyLine(line);
         if (!parsed) return;
-        ours = parseIcsTriggerMinutes(parsed.value) !== null
+        let minutes = parseIcsTriggerMinutes(parsed.value);
+        ours = minutes !== null
             && (!parsed.params.VALUE || parsed.params.VALUE === 'DURATION')
-            && parsed.params.RELATED !== 'END';
+            && (parsed.params.RELATED !== 'END' || (fromEnd && minutes >= 0));
     });
     return display && ours;
 }
 
 // Replaces this app's own properties inside a stored VEVENT/VTODO block, adds
-// the ones that were missing, and drops nothing else.
-function patchIcsBlock(sourceLines, ownLines) {
+// the ones that were missing, and drops nothing else. `kept` names the ones that
+// stay as they came all the same.
+function patchIcsBlock(sourceLines, ownLines, kept) {
     let replacements = Object.create(null);
     let alarm = [];
     let order = [];
@@ -1009,8 +1012,10 @@ function patchIcsBlock(sourceLines, ownLines) {
     let pending = null;
     let nested = 0;
     // The dialog shows one reminder, the first alarm it can show, and that is the
-    // one its alarm replaces. Any other alarm of the same shape is left as it was.
-    let replacedOwnAlarm = false;
+    // one its alarm replaces. Any other alarm of the same shape is left as it was, and
+    // so is the first when alarms are kept.
+    let replacedOwnAlarm = !!kept && kept.indexOf('VALARM') !== -1;
+    let fromEnd = !!kept && order.indexOf('DTSTART') !== -1;
     sourceLines.forEach(function (line, index) {
         let name = icsPropertyName(line);
         // The block's own first and last lines: everything between them is what is patched.
@@ -1022,7 +1027,7 @@ function patchIcsBlock(sourceLines, ownLines) {
             pending.push(line);
             if (name === 'BEGIN') nested++;
             if (name === 'END' && --nested === 0) {
-                if (!isOwnAlarmBlock(pending) || replacedOwnAlarm) out = out.concat(pending);
+                if (!isOwnAlarmBlock(pending, fromEnd) || replacedOwnAlarm) out = out.concat(pending);
                 else replacedOwnAlarm = true;
                 pending = null;
             }
@@ -1043,7 +1048,7 @@ function patchIcsBlock(sourceLines, ownLines) {
             out.push(line);
             return;
         }
-        if (OWNED_PROPERTIES.indexOf(name) === -1) {
+        if (OWNED_PROPERTIES.indexOf(name) === -1 || (kept && kept.indexOf(name) !== -1)) {
             out.push(line);
             return;
         }
@@ -1120,6 +1125,14 @@ function withoutSharedPointer(lines) {
 function taskToIcsLines(task) {
     let uid = task.id;
     let lines = ['BEGIN:VTODO', 'UID:' + uid, 'DTSTAMP:' + icsUtcStamp(new Date())];
+    // Nothing here shows a task's place or start, which other clients write, so both
+    // are kept. Without a due date that goes for everything that counts from the start.
+    let undated = !task.due && !hasIcsProperty(task.sourceLines, 'DUE');
+    let kept = ['LOCATION'];
+    if (undated) kept.push('DTSTART', 'DURATION', 'RRULE', 'VALARM');
+    if (undated || task.recur) kept.push('RDATE', 'EXDATE');
+    // The start has the type of the due date (RFC 5545 3.8.2.3).
+    if (task.start && !undated) lines.push(icsDtLine('DTSTART', task.start.date, task.due ? task.dueAllDay : task.start.allDay));
     if (task.due) lines.push(icsDtLine('DUE', task.due, task.dueAllDay));
     lines.push('SUMMARY:' + escapeIcsText(task.title));
     if (task.description) lines.push('DESCRIPTION:' + escapeIcsText(task.description));
@@ -1143,9 +1156,9 @@ function taskToIcsLines(task) {
             dtstart: toLocalInputValue(task.due, task.dueAllDay)
         }), task.dueAllDay, null));
     }
-    if (task.due) reminderToIcsLines(task.reminder, task.title).forEach(function (line) { lines.push(line); });
+    if (task.due) reminderToIcsLines(task.reminder, task.title, task.start).forEach(function (line) { lines.push(line); });
     lines.push('END:VTODO');
-    return task.sourceLines ? patchIcsBlock(task.sourceLines, lines) : lines;
+    return task.sourceLines ? patchIcsBlock(task.sourceLines, lines, kept) : lines;
 }
 
 function exportEventAsIcs(ev) {
@@ -1247,6 +1260,9 @@ function tzidOfIcsLine(line) {
     return match ? match[2] : null;
 }
 
+// Worked out once per zone: an import writes a document for every entry.
+let zoneBlocks = Object.create(null);
+
 function buildIcsDocument(veventLines, calendarName) {
     // Every TZID named in the document gets its zone defined in the same
     // document. This app writes LOCAL_TZ, but a property it preserved rather
@@ -1260,7 +1276,7 @@ function buildIcsDocument(veventLines, calendarName) {
     let definitions = [];
     zones.forEach(function (zone) {
         try {
-            definitions = definitions.concat(buildVTimeZoneBlock(zone));
+            definitions = definitions.concat(zoneBlocks[zone] = zoneBlocks[zone] || buildVTimeZoneBlock(zone));
         } catch (e) {
             // A zone name no browser knows (a Windows one, say). The TZID stays
             // on its property either way; only the definition can't be written.
@@ -1515,9 +1531,10 @@ function icsDurationFor(minutes) {
     return 'P' + (days ? days + 'D' : '') + (time ? 'T' + time : '');
 }
 
-function reminderToIcsLines(minutes, summary) {
+// An alarm counts from the start unless it says otherwise (RFC 5545 3.8.6.3).
+function reminderToIcsLines(minutes, summary, fromEnd) {
     if (minutes == null) return [];
-    return ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-' + icsDurationFor(minutes),
+    return ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER' + (fromEnd ? ';RELATED=END' : '') + ':-' + icsDurationFor(minutes),
         'DESCRIPTION:' + escapeIcsText(summary || 'Reminder'), 'END:VALARM'];
 }
 
@@ -5030,7 +5047,8 @@ function toggleTaskCompleted(task) {
     let nextDue = task.completed ? null : nextTaskOccurrence(task);
     if (nextDue) {
         // Ticking off one round of a repeating task starts the next, rather
-        // than closing the task for good.
+        // than closing the task for good. Its start moves on with it.
+        if (task.start) task.start.date = plusWallClock(task.start.date, wallClockMs(task.due, nextDue, task.dueAllDay));
         task.due = nextDue;
         // A rule limited to N occurrences has one fewer left. The file
         // anchors the rule at DUE, which has just moved, so the count has to
@@ -5248,6 +5266,11 @@ taskForm.addEventListener('submit', function (e) {
     let task = existing || { id: nextTaskId(), completed: false, completedAt: null };
     task.title = title;
     task.calendarId = calendarId;
+    // An all-day task's start is a date in its file, whatever time it had before.
+    if (task.start && task.due && task.dueAllDay) task.start = { date: new Date(task.start.date.setHours(0, 0, 0, 0)), allDay: true };
+    // A start that would come after the new due date moves as far as the due date did.
+    if (task.start && dueParts.due && task.start.date >= (dueParts.dueAllDay ? addDays(dueParts.due, 1) : dueParts.due))
+        task.start.date = task.due ? plusWallClock(task.start.date, wallClockMs(task.due, dueParts.due, dueParts.dueAllDay)) : dueParts.due;
     task.due = dueParts.due;
     task.dueAllDay = dueParts.dueAllDay;
     // Nothing on screen shows a task's priority, so nothing here changes it:

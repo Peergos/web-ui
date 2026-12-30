@@ -85,6 +85,12 @@ public class CalendarTaskTest {
                     "SUMMARY:Water the plants", "DUE;VALUE=DATE:" + due.format(DateTimeFormatter.BASIC_ISO_DATE),
                     "RRULE:FREQ=WEEKLY;UNTIL=" + until.format(DateTimeFormatter.BASIC_ISO_DATE),
                     "STATUS:NEEDS-ACTION", "END:VTODO", "END:VCALENDAR", ""));
+            String[] kept = {"LOCATION:Shop", "RRULE:FREQ=WEEKLY", "DURATION:P1D", "DTSTART;VALUE=DATE:" + stamp(due),
+                    "EXDATE;VALUE=DATE:" + stamp(due.plusWeeks(2)),
+                    "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nDESCRIPTION:Paint\r\nEND:VALARM"};
+            CalendarApp.write(d, tasks, "started.ics", vtodo("started", "Order the paint", "LOCATION:Shop", "RRULE:FREQ=WEEKLY",
+                    "DTSTART;VALUE=DATE:" + stamp(due.minusDays(1)), "DUE;VALUE=DATE:" + stamp(due)));
+            CalendarApp.write(d, tasks, "undated.ics", vtodo("undated", "Paint the fence", kept));
             CalendarClockChangeTest.reload(d, due);
             CalendarApp.waitInFrame(d, "the repeating task in the sidebar",
                     "Array.from(document.querySelectorAll('.task-open')).find(b => b.textContent.indexOf('Water the plants') !== -1)", 30_000);
@@ -100,10 +106,49 @@ public class CalendarTaskTest {
                     .format(DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'"));
             CalendarApp.assertHas(timed, "RRULE", "UNTIL=" + untilUtc);
             System.out.println("  ok   turned to 09:00, the repeating task ends at " + untilUtc);
+
+            // What another app wrote and nothing here shows stays. The start goes along when the task moves on, and
+            // when the due date is set before it, as RFC 5545 has a task due after its start.
+            CalendarApp.inFrame(d, tick("Order the paint"));
+            String next = CalendarApp.awaitStored(d, tasks, "started.ics", "DUE;VALUE=DATE:" + stamp(due.plusWeeks(1)));
+            CalendarApp.assertHas(next, "DTSTART", stamp(due.plusDays(6)));
+            CalendarApp.assertHas(next, "LOCATION", "Shop");
+            CalendarApp.inFrame(d, "Array.from(document.querySelectorAll('.task-open'))"
+                    + "  .find(b => b.textContent.indexOf('Order the paint') !== -1).click(); return 1;");
+            CalendarApp.waitInFrame(d, "the task dialog",
+                    "document.getElementById('task-modal-backdrop').classList.contains('open')", 30_000);
+            CalendarApp.inFrame(d, CalendarApp.setField("task-due-date", date) + CalendarApp.setField("task-reminder", "60") + "return 1;");
+            CalendarApp.save(d, "task-save", "task-modal-backdrop");
+            String back = CalendarApp.awaitStored(d, tasks, "started.ics", "DUE;VALUE=DATE:" + stamp(due));
+            CalendarApp.assertHas(back, "DTSTART", stamp(due.minusDays(1)));
+            CalendarApp.assertHas(back, "RRULE", "FREQ=WEEKLY");
+            // Before the due date, as the dialog says: beside a start an alarm needs RELATED=END for that.
+            CalendarApp.assertHas(back, "TRIGGER", "RELATED=END:-PT1H");
+
+            // Without a due date a task's dates count from its start, and all of them stay.
+            CalendarApp.inFrame(d, tick("Paint the fence"));
+            String undated = CalendarApp.awaitStored(d, tasks, "undated.ics", "STATUS:COMPLETED");
+            for (String line : kept)
+                CalendarApp.assertContains(undated, line);
             System.out.println("PASS");
         } finally {
             if (own != null)
                 own.close();
         }
+    }
+
+    static String stamp(LocalDate day) {
+        return day.format(DateTimeFormatter.BASIC_ISO_DATE);
+    }
+
+    static String vtodo(String uid, String title, String... lines) {
+        return String.join("\r\n", "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//test//EN", "BEGIN:VTODO",
+                "UID:" + uid, "DTSTAMP:20260101T000000Z", "SUMMARY:" + title, String.join("\r\n", lines),
+                "END:VTODO", "END:VCALENDAR", "");
+    }
+
+    static String tick(String title) {
+        return "Array.from(document.querySelectorAll('.task-row')).find(r => r.textContent.indexOf('" + title
+                + "') !== -1).querySelector('.task-check').click(); return 1;";
     }
 }
