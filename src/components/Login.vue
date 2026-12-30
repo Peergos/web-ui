@@ -307,8 +307,16 @@ module.exports = {
             }
             context.ensureCurrentHost();
             // the drive finishes it once it has listed its first folder
-            if (that.appFromUrl() !== 'Drive')
+            const view = that.appFromUrl();
+            if (view !== 'Drive')
                 loginReads.finish(context);
+            // The drive and Social read the friends as they open. Any other view opened first counts on them too,
+            // but its own start goes first.
+            if (view !== 'Drive' && view !== 'Social')
+                setTimeout(() => {
+                    if (that.$store.state.socialData.followingRoots == null)
+                        that.updateSocial();
+                }, 5000);
 		},
 		appFromUrl(){
 			const props = this.getPropsFromUrl();

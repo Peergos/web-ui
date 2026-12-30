@@ -383,7 +383,7 @@ module.exports = {
         // A page that never says it is in - a sandbox page older than this one, still cached, or a frame
         // that never loads - is not left under the spinner for good. Timed from here, not from the
         // click: a lookup that was slow before the viewer opened must not use up the viewer's wait.
-        this.pageShownTimer = setTimeout(() => that.pageShown = true, 15000);
+        this.awaitPage();
         this.messenger = new peergos.shared.messaging.Messenger(this.context);
         this.currentAppName = this.sandboxAppName;
         let currentFilename = this.currentFile == null ? '' : this.currentFile.getName();
@@ -790,7 +790,7 @@ module.exports = {
         },
         start: function() {
             let that = this;
-            peergos.shared.user.App.init(this.context, "launcher").thenApply(launcher => {
+            let begin = () => peergos.shared.user.App.init(this.context, "launcher").thenApply(launcher => {
                 that.launcherApp = launcher;
                 if (that.appProperties != null && that.appProperties.template.length > 0) {
                     that.readTemplateAppConfiguration(() => that.startListener());
@@ -798,6 +798,13 @@ module.exports = {
                     that.startListener();
                 }
             });
+            // chats are read from the friends' copies, and an app opened at its shortcut can be here before the friends are
+            if (this.permissionsMap.get(this.PERMISSION_EXCHANGE_MESSAGES_WITH_FRIENDS) && this.socialData.followingRoots == null) {
+                // the page is not on its way before that, so its time only starts then
+                clearTimeout(this.pageShownTimer);
+                this.$store.dispatch('updateSocial', () => { that.awaitPage(); begin(); });
+            } else
+                begin();
         },
         isUserRemovedFromApp: function(members, admins, hasFriendsInChat) {
             let isAdmin = admins.findIndex(v => v === this.context.username) > -1;
@@ -828,7 +835,13 @@ module.exports = {
                 });
             });
         },
+        awaitPage: function() {
+            this.pageShownTimer = setTimeout(() => this.pageShown = true, 15000);
+        },
         startListener: function() {
+            // closed while it was starting: the container on the page can be another app's by now
+            if (this.sandboxClosed)
+                return;
             var that = this;
             var iframeContainer = document.getElementById("sandbox-container");
             var iframe = document.createElement('iframe');
