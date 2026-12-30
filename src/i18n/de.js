@@ -10,6 +10,8 @@ module.exports = {
     "SIGNUP.GENERATE": "Passwort generieren",
     "SIGNUP.CLICKGEN": "Klicken Sie auf 'Passwort generieren'",
     "SIGNUP.REENTER": "Passwort erneut eingeben",
+    "SIGNUP.SAVED.TITLE": "Haben Sie Ihr Passwort gespeichert?",
+    "SIGNUP.SAVED.BODY": "Ihr Passwort kann nicht zurückgesetzt oder wiederhergestellt werden. Speichern Sie es in einem Passwort-Manager oder schreiben Sie es auf, bevor Sie fortfahren.",
     "SIGNUP.AGREE": "Ich verstehe, dass Passwörter nicht zurückgesetzt oder wiederhergestellt werden können. Wenn ich mein Passwort vergesse, verliere ich den Zugriff auf mein Konto und meine Daten. Wenn ich mein Passwort auf einer maliziösen Website eingebe, verliere ich die Kontrolle über mein Konto.",
     "SIGNUP.SIGNUPFREE": "Registrieren",
     "SIGNUP.SIGNUPPAID": "Kreditkarte hinzufügen und registrieren",

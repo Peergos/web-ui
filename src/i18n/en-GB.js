@@ -21,6 +21,8 @@ module.exports = {
     "SIGNUP.GENERATE":"Generate password",
     "SIGNUP.CLICKGEN":"Click generate password",
     "SIGNUP.REENTER":"Re-enter password",
+    "SIGNUP.SAVED.TITLE":"Have you saved your password?",
+    "SIGNUP.SAVED.BODY":"Your password cannot be reset or recovered. Make sure you have saved it in a password manager or written it down before continuing.",
     "SIGNUP.AGREE":"I understand that passwords cannot be reset or recovered - if I forget my password, then I will lose access to my account and data. If I enter my password into a malicious website then I will lose control of my account.",
     "SIGNUP.SIGNUPFREE":"Sign up",
     "SIGNUP.SIGNUPPAID":"Add payment card and sign up",

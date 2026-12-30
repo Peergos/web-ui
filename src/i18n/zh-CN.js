@@ -10,6 +10,8 @@ module.exports = {
     "SIGNUP.GENERATE":"生成密码",
     "SIGNUP.CLICKGEN":"单击 生成密码",
     "SIGNUP.REENTER":"再次输入密码",
+    "SIGNUP.SAVED.TITLE":"您保存密码了吗？",
+    "SIGNUP.SAVED.BODY":"您的密码无法重置或找回。继续之前，请确保已将其保存在密码管理器中或已写下来。",
     "SIGNUP.AGREE":"我了解密码无法被重置或恢复 - 如果我忘记了密码，我将无法访问我的账户和数据。如果我在恶意网站中输入该密码，那么我将失去对账户的控制。",
     "SIGNUP.SIGNUPFREE":"注册",
     "SIGNUP.SIGNUPPAID":"添加支付卡并注册",

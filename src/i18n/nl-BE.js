@@ -20,6 +20,8 @@ module.exports = {
     "SIGNUP.GENERATE":"Genereer wachtwoord",
     "SIGNUP.CLICKGEN":"Klik om een wachtwoord te genereren",
     "SIGNUP.REENTER":"Vul het wachtwoord opnieuw in",
+    "SIGNUP.SAVED.TITLE":"Heeft u uw wachtwoord bewaard?",
+    "SIGNUP.SAVED.BODY":"Uw wachtwoord kan niet worden gereset of hersteld. Zorg ervoor dat u het in een wachtwoordbeheerder heeft bewaard of heeft opgeschreven voordat u verdergaat.",
     "SIGNUP.AGREE":"Ik begrijp dat wachtwoorden niet gereset of teruggevorderd worden. Dus als ik het vergeet, snap ik dat ik geen toegang meer kan hebben tot mijn account. Als ik mijn wachtwoord vergeet, heb ik dus geen toegang meer tot mijn account en mijn gegevens daarop. Als ik dit wachtwoord op een onbetrouwbare website gebruik, herken ik ook dat ik toegang tot mijn account kan verliezen.",
     "SIGNUP.SIGNUPFREE":"Inschrijven",
     "SIGNUP.SIGNUPPAID":"Voeg betaalkaart toe en schrijf je in",

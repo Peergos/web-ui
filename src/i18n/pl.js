@@ -10,6 +10,8 @@ module.exports = {
     "SIGNUP.GENERATE":"Generuj hasło",
     "SIGNUP.CLICKGEN":"Kliknij Wygeneruj hasło",
     "SIGNUP.REENTER":"Ponownie wprowadź hasło",
+    "SIGNUP.SAVED.TITLE":"Czy zapisałeś swoje hasło?",
+    "SIGNUP.SAVED.BODY":"Hasła nie można zresetować ani odzyskać. Zanim przejdziesz dalej, upewnij się, że zapisałeś je w menedżerze haseł lub na kartce.",
     "SIGNUP.AGREE":"Rozumiem, że haseł nie można zresetować ani odzyskać — jeśli zapomnę hasła, utracę dostęp do konta i danych. Jeśli wprowadzę hasło na złośliwej stronie internetowej, utracę kontrolę nad kontem.",
     "SIGNUP.SIGNUPFREE":"Zarejestruj się",
     "SIGNUP.SIGNUPPAID": "Dodaj kartę płatniczą i zarejestruj się",

@@ -66,6 +66,14 @@
 			:ok_func="continue_func"
 			:href="paymentUrl">
 		</continue>
+		<Confirm
+			v-if="showPasswordSavedConfirm"
+			v-on:hide-confirm="showPasswordSavedConfirm = false"
+			:confirm_message="translate('SIGNUP.SAVED.TITLE')"
+			:confirm_body="translate('SIGNUP.SAVED.BODY')"
+			:consumer_cancel_func="() => {}"
+			:consumer_func="doSignup">
+		</Confirm>
 	</div>
 </template>
 
@@ -81,6 +89,7 @@ const loopback = require("../mixins/loopback/index.js");
 const sandboxMixin = require("../mixins/sandbox/index.js");
 const i18n = require("../i18n/index.js");
 const Continue = require("Continue.vue");
+const Confirm = require("./confirm/Confirm.vue");
 module.exports = {
     components: {
 	    FormPassword,
@@ -88,6 +97,7 @@ module.exports = {
 	    BillingPeriod,
 	    PaidPlans,
         Continue,
+        Confirm,
     },
 
     mixins:[UriDecoder, sandboxMixin, i18n],
@@ -113,6 +123,7 @@ module.exports = {
 	    tosAccepted:false,
 	    safePassword:false,
             showContinue: false,
+            showPasswordSavedConfirm: false,
             continue_message: "Add a payment card",
             continue_body: "Continue to our payment processor to enter your card details",
             continue_func: function(){},
@@ -227,7 +238,6 @@ module.exports = {
             return this.cardFuture;
         },
         signup() {
-            const creationStart = Date.now();
             const that = this;
 
             if (this.network == null) {
@@ -248,47 +258,52 @@ module.exports = {
                 } else if (BannedUsernames.includes(that.username)) {
 		    that.$toast.error(`Banned username: ${that.username}`,{id:'signup', timeout:false})
                 } else {
-                    that.$toast.info('Signing up...', {id:'signup', timeout:false})
-                    var addCard;
-                    if (this.acceptingPaidSignups && this.token.length == 0) {
-                        addCard = java.util.Optional.of(props => that.addPaymentCard(props));
-                    } else {
-                        addCard = java.util.Optional.empty();
-                    }
-                    let idKey = that.username + "$id";
-                    let id = sessionStorage.getItem(idKey);
-                    let idOpt = id == null ? java.util.Optional.empty() : java.util.Optional.of(id);
-                    let idStore = (idVal) => sessionStorage.setItem(idKey, idVal);
-                    return peergos.shared.user.UserContext.signUp(
+                    that.showPasswordSavedConfirm = true;
+                }
+            }
+        },
+        doSignup() {
+            const creationStart = Date.now();
+            const that = this;
+            that.$toast.info('Signing up...', {id:'signup', timeout:false})
+            var addCard;
+            if (this.acceptingPaidSignups && this.token.length == 0) {
+                addCard = java.util.Optional.of(props => that.addPaymentCard(props));
+            } else {
+                addCard = java.util.Optional.empty();
+            }
+            let idKey = that.username + "$id";
+            let id = sessionStorage.getItem(idKey);
+            let idOpt = id == null ? java.util.Optional.empty() : java.util.Optional.of(id);
+            let idStore = (idVal) => sessionStorage.setItem(idKey, idVal);
+            return peergos.shared.user.UserContext.signUp(
 			that.username,
 			that.password,
 			that.token,
 			idOpt,
 			{ accept: (x) => idStore(x) },
-                        addCard,
+                addCard,
 			that.network,
 			that.crypto,
 			{"accept" : x => that.$toast.info(x, {id:'signup', timeout:false})}
 		    ).thenApply(function(context) {
-            		    sessionStorage.removeItem(idKey);
-                        that.$store.commit('SET_CONTEXT', context);
-                        that.$store.commit('USER_LOGIN', true);
+    		    sessionStorage.removeItem(idKey);
+                that.$store.commit('SET_CONTEXT', context);
+                that.$store.commit('USER_LOGIN', true);
 			that.installDefaultApp().thenApply(function(props) {
-                            that.initSandboxedApps().thenApply(function(res) {
-                                that.$store.commit('CURRENT_VIEW', 'Drive');
-                                that.$store.commit('CURRENT_MODAL', 'ModalTour');
-                                that.updatePayment()
-                                that.updateUsage()
-                                console.log("Signing in/up took " + (Date.now()-creationStart)+" mS from function call");
-                                that.$toast.dismiss('signup');
-                            });
-                        });
-                    }).exceptionally(function(throwable) {
-                        that.$toast.error(that.uriDecode(throwable.getMessage()),{timeout:false, id: 'signup'})
+                    that.initSandboxedApps().thenApply(function(res) {
+                        that.$store.commit('CURRENT_VIEW', 'Drive');
+                        that.$store.commit('CURRENT_MODAL', 'ModalTour');
+                        that.updatePayment()
+                        that.updateUsage()
+                        console.log("Signing in/up took " + (Date.now()-creationStart)+" mS from function call");
+                        that.$toast.dismiss('signup');
                     });
-                }
-            }
-		},
+                });
+            }).exceptionally(function(throwable) {
+                that.$toast.error(that.uriDecode(throwable.getMessage()),{timeout:false, id: 'signup'})
+            });
+        },
     }
 };
 </script>

@@ -10,6 +10,8 @@ module.exports = {
     "SIGNUP.GENERATE": "Générer un mot de passe",
     "SIGNUP.CLICKGEN": "Cliquer sur générer un mot de passe",
     "SIGNUP.REENTER": "Saisissez à nouveau le mot de passe",
+    "SIGNUP.SAVED.TITLE": "Avez-vous enregistré votre mot de passe ?",
+    "SIGNUP.SAVED.BODY": "Votre mot de passe ne peut être ni réinitialisé ni récupéré. Assurez-vous de l'avoir enregistré dans un gestionnaire de mots de passe ou de l'avoir noté avant de continuer.",
     "SIGNUP.AGREE": "Je comprends que les mots de passe ne peuvent pas être réinitialisés ou récupérés. Si j'oublie mon mot de passe, je perdrai l'accès à mon compte et à mes données. Si je saisis mon mot de passe sur un site Web malveillant, je perdrai le contrôle de mon compte.",
     "SIGNUP.SIGNUPFREE": "S'inscrire",
     "SIGNUP.SIGNUPPAID": "Ajouter une carte de paiement et s'inscrire",

@@ -10,6 +10,8 @@ module.exports = {
     "SIGNUP.GENERATE":"비밀번호 생성",
     "SIGNUP.CLICKGEN":"비밀번호 생성 클릭",
     "SIGNUP.REENTER":"비밀번호 재입력",
+    "SIGNUP.SAVED.TITLE":"비밀번호를 저장하셨나요?",
+    "SIGNUP.SAVED.BODY":"비밀번호는 재설정하거나 복구할 수 없습니다. 계속하기 전에 비밀번호 관리자에 저장하거나 적어 두었는지 확인하세요.",
     "SIGNUP.AGREE":"비밀번호는 초기화하거나 복구할 수 없으며, 비밀번호를 잊어버리면 계정 및 데이터에 대한 접근권을 잃게 됩니다. 악의적인 웹사이트에 비밀번호를 입력하면 계정을 잃게 됩니다.",
     "SIGNUP.SIGNUPFREE":"회원가입",
     "SIGNUP.SIGNUPPAID":"결제 카드 추가 후 회원가입",
