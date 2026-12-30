@@ -401,11 +401,11 @@ module.exports = {
             });
         },
         updatePost: function(path, words, postTime) {
-           let that = this;
+           let that = this, entry = this.currentSocialPostEntry;
            // the page keeps what it last read for 7 s, and each try a second after the other reads that again
            this.retryOnConflict(() => this.writeEdit(path, words, postTime), 9).thenApply(function(socialPost) {
                    that.showSpinner = false;
-                   that.closeSocialPostForm("edit", null, socialPost, null, path);
+                   that.closeSocialPostForm("edit", null, socialPost, entry, path);
                    that.isPosting = false;
             }).exceptionally(function(throwable) {
                 that.showMessage(throwable.getMessage());

@@ -459,8 +459,11 @@ module.exports = {
             if (newPath != null && !newPath.startsWith("/")) {
                 newPath = "/" + newPath;
             }
-            this.showSocialPostForm = false;
-            this.currentSocialPostEntry = null;
+            // an edit can end after its composer was closed, with another one open by then
+            if (action != 'edit' || this.currentSocialPostEntry === newFile) {
+                this.showSocialPostForm = false;
+                this.currentSocialPostEntry = null;
+            }
             let that = this;
             if (action == 'edit') {
                 var index = this.data.findIndex(v => v.link === originalPath);
@@ -834,32 +837,42 @@ module.exports = {
         },
         loadAllCommentPosts: function(refs, future) {
             let that = this;
-            let accumulator = [];
+            // what came for each entry, with the replies to it, newest first. A comment whose keys changed is listed
+            // again, as its earlier entry no longer opens: the earliest that does counts
+            let found = [];
+            let complete = () => future.complete(found.filter((f, i) => ! found.some((v, j) => j > i && v[0].path == f[0].path)).flat());
             if (refs.length == 0) {
-                future.complete(accumulator);
+                complete();
             } else {
                 var loadCount = 0;
-                refs.forEach(ref => {
-                    that.loadFileFromRef(ref).thenApply(result => {
+                that.lastComment = Date.now();
+                refs.reverse().forEach((ref, i) => {
+                    let loaded = that.loadFileFromRef(ref);
+                    // the home server of whoever wrote it can be away, and the whole feed waits for each comment:
+                    // once none has come in for 5 s, it does without the others
+                    let wait = () => Date.now() - that.lastComment < 5000 ? setTimeout(wait, 200) : loaded.complete(null);
+                    wait();
+                    loaded.thenApply(result => {
                         if (result == null) {
                             loadCount++;
                             if (loadCount == refs.length) {
-                                future.complete(accumulator);
+                                complete();
                             }
                         } else {
+                            that.lastComment = Date.now();
                             let fullPath = that.toPathKey(ref.path);
                             that.addToSeen(fullPath);
                             let socialPost = result.socialPost;
-                            accumulator = accumulator.concat({cap: ref.cap, path: fullPath, socialPost: socialPost, file: result.file});
+                            found[i] = [{cap: ref.cap, path: fullPath, socialPost: socialPost, file: result.file}];
                             let references = socialPost.comments.toArray([]);
                             let future2 = peergos.shared.util.Futures.incomplete();
                             that.loadAllCommentPosts(references.slice(), future2);
                             future2.thenApply(result => {
                                 // each branch's replies, not only the last to finish
-                                accumulator = accumulator.concat(result);
+                                found[i] = found[i].concat(result);
                                 loadCount++;
                                 if (loadCount == refs.length) {
-                                    future.complete(accumulator);
+                                    complete();
                                 }
                             });
                         }
@@ -892,7 +905,7 @@ module.exports = {
                     let references = post.comments.toArray([]);
                     references.forEach(ref => {
                         let fullRefPath = that.toPathKey(ref.path);
-                        if (refs.findIndex(v => that.comparePaths(v.path, fullRefPath)) == -1
+                        if (! refs.some(v => v.equals(ref))
                             && sharedPosts.findIndex(v => that.comparePaths(v.path, fullRefPath)) == -1) {
                             refs.push(ref);
                         }
