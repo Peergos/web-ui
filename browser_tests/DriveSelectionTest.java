@@ -470,11 +470,11 @@ public class DriveSelectionTest {
         settle();
     }
 
-    /** A key, with another held or not. Safari's driver presses Command alone: there the event of the chord is sent in its place. */
+    /** A key, with another held or not. Safari's driver has none with one held: there the event of the chord is sent in its place. */
     private static void press(WebDriver d, String modifier, String key) {
-        if (META.equals(modifier) && Browsers.engine(engine) == Browsers.Engine.SAFARI)
-            d.script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: arguments[0], metaKey: true, bubbles: true, cancelable: true})); return 1;",
-                    key.equals(UP) ? "ArrowUp" : key);
+        if (modifier != null && Browsers.engine(engine) == Browsers.Engine.SAFARI)
+            d.script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: arguments[0], shiftKey: arguments[1], metaKey: arguments[2], bubbles: true, cancelable: true})); return 1;",
+                    Map.of(UP, "ArrowUp", DOWN, "ArrowDown", HOME, "Home", END, "End").getOrDefault(key, key), modifier.equals(SHIFT), modifier.equals(META));
         else if (modifier == null)
             SidebarEditTest.keys(d, key);
         else
