@@ -135,6 +135,22 @@ public class AppChatIsolationTest {
             if (! messages(d, foreign).contains(SECRET))
                 throw new AssertionError("App " + APP + " deleted " + OTHER_APP + "'s chat: " + messages(d, foreign));
             System.out.println("  ok   it cannot delete the other app's chat");
+
+            // the chat app waits for each answer before its next request, so it needs one too when the chats can't be read
+            d.script("const messenger = Object.getPrototypeOf(new peergos.shared.messaging.Messenger(window.__ctx));"
+                    + "messenger.getChat = () => { const lost = peergos.shared.util.Futures.incomplete();"
+                    + "  lost.completeExceptionally(java.lang.Throwable.of(new Error('connection lost'))); return lost; };");
+            Map<String, Object> still = call(d, "GET", "/peergos-api/v1/chat/", null);
+            if (! String.valueOf(still.get("text")).contains(mine))
+                throw new AssertionError("With the connection lost, the list was answered with " + still);
+            d.script("const messenger = Object.getPrototypeOf(new peergos.shared.messaging.Messenger(window.__ctx)); messenger.listChats = messenger.getChat;");
+            for (String[] request : new String[][] {{"GET", mine + "?startIndex=0", null}, {"POST", "", null}, {"POST", mine, null}, {"POST", mine + "/attachment?filename=a.txt", "a file"},
+                    {"PUT", mine, "{\"createMessage\": {\"text\": \"lost\", \"attachments\": []}}"}, {"DELETE", mine, null}}) {
+                Map<String, Object> answer = call(d, request[0], "/peergos-api/v1/chat/" + request[1], request[2]);
+                if (! "400".equals(String.valueOf(answer.get("status"))))
+                    throw new AssertionError("With the connection lost, " + request[0] + request[1] + " was answered with " + answer);
+            }
+            System.out.println("  ok   with the connection lost each request is told so");
             System.out.println("PASS");
         } finally {
             if (own != null)
