@@ -70,7 +70,7 @@ module.exports = {
         /** Enter, or move within, an archive, and list what is at entryPath.
          */
         openArchiveAt(file, filePath, entryPath, selectedFilename, callback) {
-            const that = this;
+            const that = this, from = this.getPath;
             const props = file.getFileProperties();
             // the index is only valid for this version of the file
             const stamp = this.getFileSize(props) + "@" + props.modified.toString();
@@ -83,13 +83,18 @@ module.exports = {
             this.showSpinner = true;
             peergos.shared.user.fs.archive.ZipReader.openJS(file, this.context.network, this.context.crypto)
                 .thenApply(function(reader) {
+                    if (that.movedOnFrom(from, callback))
+                        return;
                     that.archive = {reader: reader, path: filePath, entry: entryPath, stamp: stamp, file: file};
                     that.showArchiveEntries(selectedFilename, callback);
                 }).exceptionally(function(throwable) {
+                    if (that.movedOnFrom(from, callback))
+                        return null;
                     that.archive = null;
                     that.showSpinner = false;
                     that.$toast.error(that.translate("DRIVE.ARCHIVE.UNREADABLE") + " " + throwable.getMessage());
                     that.changePath(that.archiveParentPath(filePath));
+                    that.updateCurrentDirectory(selectedFilename, callback);
                     return null;
                 });
         },
@@ -104,12 +109,14 @@ module.exports = {
                 this.showSpinner = false;
                 this.$toast.error(this.translate("DRIVE.MISSING.FOLDER"));
                 this.changePath(this.archiveParentPath(this.getPath));
+                this.updateCurrentDirectory(selectedFilename, callback);
                 return;
             }
             this.files = entries.map(function(entry) {
                 return that.buildArchiveEntry(archive, entry);
             });
             this.showSpinner = false;
+            this.opening = false;
             this.selectedFiles = selectedFilename == null ?
                 [] :
                 this.files.filter(function(f) { return f.getName() == selectedFilename; });
@@ -632,13 +639,13 @@ module.exports = {
             return {op: single.op, files: [single.fileTreeNode]};
         },
 
-        isPasteToArchiveAvailable() {
+        isPasteToArchiveAvailable(chosen) {
             if (this.archive == null || ! this.canWriteToArchive())
                 return false;
-            if (this.selectedFiles.length > 1)
+            if (chosen.length > 1)
                 return false;
             // a paste lands in the directory being looked at, or in a directory selected in it
-            if (this.selectedFiles.length == 1 && ! this.selectedFiles[0].isDirectory())
+            if (chosen.length == 1 && ! chosen[0].isDirectory())
                 return false;
             return this.archiveClipboard() != null;
         },

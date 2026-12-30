@@ -81,7 +81,7 @@ public class OfflinePinTest {
                 System.out.println("  ok   a second pin removed again, the first kept");
 
                 // a row listed and not filled in yet, as every row is for a moment after the folder is read
-                d.script("window.__drive.currentDir.getChildrenFromCaps = () => {}; window.__drive.updateFiles(); return 1;");
+                d.script("window.__drive.currentDir.getChildrenFromCaps = () => peergos.shared.util.Futures.incomplete(); window.__drive.updateFiles(); return 1;");
                 d.waitForScript("a row still filling in", "window.__drive.files.some(f => f.isWrapper)", 30_000);
                 expectMenuItem(d, "offline-pinned.bin", "#remove-offline-access");
                 System.out.println("  ok   the menu of a row still filling in knows the file is pinned");
