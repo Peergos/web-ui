@@ -13,7 +13,8 @@ public class EmptyFileDownloadTest {
     static Fixtures.Account me;
     static final String RUN = Long.toString(System.currentTimeMillis() % 1_000_000);
     static final String FOLDER = "empty-dl-" + RUN;
-    static final String EMPTY = "empty-" + RUN + ".txt", AFTER = "after-" + RUN + ".bin";
+    // the service worker used to take a file whose name starts with "media" for a film to play, and saved nothing
+    static final String EMPTY = "empty-" + RUN + ".txt", AFTER = "media-after-" + RUN + ".bin";
     static final int AFTER_SIZE = 4096;
 
     public static void main(String[] args) throws Exception {

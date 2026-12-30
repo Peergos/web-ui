@@ -2786,7 +2786,7 @@ function createVideoThumbnailStreamingProm(future, asyncReader, size, filename, 
         }
     }
     const context = new Context(asyncReader, 0, size);
-    let fileStream = streamSaver.createWriteStream("media-" + filename, mimeType, function(url){
+    let fileStream = streamSaver.createWriteStream("media/" + filename, mimeType, function(url){
         let width = 400, height = 400;
         let video = document.createElement('video');
         let canvas = document.createElement('canvas');
