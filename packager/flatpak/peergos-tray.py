@@ -59,7 +59,10 @@ PROPERTIES_IFACE = 'org.freedesktop.DBus.Properties'
 # where the icons live with the Electron host rather than with the packaging
 ICON_DIR = os.environ.get('PEERGOS_TRAY_ICONS',
                           os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icons'))
-ICON_STATES = {'SYNCED': 'synced', 'SYNCING': 'syncing', 'PAUSED': 'paused', 'ERROR': 'error'}
+ICON_STATES = {'SYNCED': 'synced', 'SYNCING': 'syncing', 'PAUSED': 'paused', 'PENDING': 'pending',
+               'ERROR': 'error'}
+# every icon comes drawn for a 16 pixel panel as well, and the host takes the one nearest its own size
+ICON_SIZES = ('-16', '')
 
 
 # ---------------------------------------------------------------------- icons
@@ -142,7 +145,8 @@ def load_icons():
     at it would leave them with no way back into a hidden window."""
     icons = {}
     for state, name in list(ICON_STATES.items()) + [('NONE', 'idle')]:
-        icons[state] = load_icon(os.path.join(ICON_DIR, 'tray-' + name + '.png'))
+        icons[state] = [load_icon(os.path.join(ICON_DIR, 'tray-' + name + size + '.png'))
+                        for size in ICON_SIZES]
     return icons
 
 
@@ -176,10 +180,10 @@ class Tray:
             # empty rather than absent: a host that reads a name first and only
             # falls back to pixmaps must see there is no name to use
             'IconName': ('s', ''),
-            'IconPixmap': ('a(iiay)', [self.icon()]),
+            'IconPixmap': ('a(iiay)', self.icon()),
             'ItemIsMenu': ('b', False),
             'Menu': ('o', MENU_PATH),
-            'ToolTip': ('(sa(iiay)ss)', ('', [self.icon()], 'Peergos', self.tooltip)),
+            'ToolTip': ('(sa(iiay)ss)', ('', self.icon(), 'Peergos', self.tooltip)),
         }
 
     def menu_properties(self):

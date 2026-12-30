@@ -237,13 +237,21 @@ class PeergosWindow : Form
     private const string DESKTOP_SHIM =
         "window.__peergosDesktop = {openPayment: function (url) {"
         + " window.chrome.webview.postMessage('openPayment ' + url); }};";
+    // The page's own address for its Sync view: what its sidebar sets, and what a sign in
+    // still to come goes to once it is done. encodeURIComponent of {"app":"Sync"}.
+    private const string SYNC_PAGE = "#%7B%22app%22%3A%22Sync%22%7D";
     private readonly NotifyIcon tray;
     private readonly ToolStripMenuItem statusItem;
-    private readonly ToolStripMenuItem pauseItem;
+    private readonly ToolStripMenuItem attentionItem;
+    private readonly ToolStripMenuItem driveItem;
+    private readonly ToolStripSeparator syncSeparator;
+    private readonly ToolStripMenuItem resumeItem;
+    private readonly ToolStripMenuItem syncNowItem;
+    private readonly ToolStripMenuItem[] pauseItems;
     private readonly ToolStripMenuItem autostartItem;
     private readonly System.Windows.Forms.Timer statusTimer;
     private readonly Dictionary<string, Icon> icons = new Dictionary<string, Icon>();
-    // Closing the window hides it to the tray; only "Close Peergos" really quits.
+    // Closing the window hides it to the tray; only "Quit Peergos" really quits.
     private bool quitting;
     private bool trayHidden;
     private bool webViewStarted;
@@ -253,10 +261,10 @@ class PeergosWindow : Form
     // Swallows the one show Application.Run does, so a minimised start never draws a window.
     private bool startHidden;
     private bool serverGone;
-    private string currentState = "";
-    // Kept apart from the state rather than read off it: an error while paused is
-    // reported as ERROR, and the menu still has to offer resume.
+    private string currentTone = "";
+    // as the last poll had them: an unreachable server leaves both where they were
     private bool paused;
+    private bool mounted;
 
     public PeergosWindow(string port, bool minimised)
     {
@@ -277,16 +285,36 @@ class PeergosWindow : Form
         // show it, so SetVisibleCore starts the browser in that case instead.
         Load += (_, __) => StartWebView();
 
+        // The words are the server's summary, which names no file and no folder: a tray is
+        // read by whoever can see the screen.
         statusItem = new ToolStripMenuItem("Peergos") { Enabled = false };
-        // Hidden until there is a sync pair to pause, and relabelled by the poll.
-        pauseItem = new ToolStripMenuItem("Pause sync") { Visible = false };
-        pauseItem.Click += (_, __) => TogglePause();
-        var closeItem = new ToolStripMenuItem("Close Peergos");
-        closeItem.Click += (_, __) => Quit();
+        // What needs the user, when something does. The Sync page says what is wrong and
+        // offers the way out, so this leads there.
+        attentionItem = Entry("", ShowSyncPage);
+        driveItem = Entry("Open drive folder", () => Post("mount/open"));
+        // The sync entries are hidden until there is a sync pair, and chosen by the poll.
+        syncSeparator = new ToolStripSeparator();
+        // Resuming runs a pass at once, as the web ui's resume button does.
+        resumeItem = Entry("Resume sync", () => Post("sync/sync-now"));
+        syncNowItem = Entry("Sync now", () => Post("sync/sync-now"));
+        pauseItems = new[]
+        {
+            Entry("Pause for 1 hour", () => Post("sync/pause?until=" + DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds())),
+            // the next midnight here, which is when the server calls it tomorrow
+            Entry("Pause until tomorrow", () => Post("sync/pause?until=" + new DateTimeOffset(DateTime.Today.AddDays(1)).ToUnixTimeMilliseconds())),
+            Entry("Pause until I resume", () => Post("sync/pause"))
+        };
         var menu = new ContextMenuStrip();
         menu.Items.Add(statusItem);
+        menu.Items.Add(attentionItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(pauseItem);
+        menu.Items.Add(Entry("Open Peergos", ShowWindow));
+        menu.Items.Add(driveItem);
+        menu.Items.Add(syncSeparator);
+        menu.Items.Add(resumeItem);
+        menu.Items.Add(syncNowItem);
+        menu.Items.AddRange(pauseItems);
+        menu.Items.Add(new ToolStripSeparator());
         if (LauncherPath() != null)
         {
             // CheckOnClick would tick the box whether or not the login item was
@@ -296,18 +324,19 @@ class PeergosWindow : Form
             autostartItem.Click += (_, __) => ToggleAutostart();
             menu.Items.Add(autostartItem);
         }
-        menu.Items.Add(closeItem);
+        menu.Items.Add(Entry("Quit Peergos", Quit));
         // The user may have turned the login item off in Task Manager's Startup tab,
         // so read it back every time rather than trusting what we last wrote.
         menu.Opening += (_, __) => RefreshAutostart();
 
         tray = new NotifyIcon
         {
-            Icon = IconFor("NONE"),
+            Icon = IconFor("none"),
             Text = "Peergos",
             ContextMenuStrip = menu,
             Visible = true
         };
+        ApplyStatus("none", "Peergos", null, false, false);
         // With minimise to tray this is the main way back into the app.
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowWindow(); };
 
@@ -708,6 +737,23 @@ class PeergosWindow : Form
         BringToFront();
     }
 
+    // From the tray, where something needs the user. The page takes its view from the
+    // fragment, so this works signed in, and before sign in the page keeps it for
+    // afterwards.
+    private void ShowSyncPage()
+    {
+        ShowWindow();
+        if (webView.CoreWebView2 != null)
+            webView.CoreWebView2.ExecuteScriptAsync("location.hash = '" + SYNC_PAGE + "'");
+    }
+
+    private static ToolStripMenuItem Entry(string text, Action onClick)
+    {
+        var item = new ToolStripMenuItem(text);
+        item.Click += (_, __) => onClick();
+        return item;
+    }
+
     private void Quit()
     {
         quitting = true;
@@ -739,23 +785,28 @@ class PeergosWindow : Form
             if (window != 0)
                 PostWindowHandle(window);
             // An unreachable or failed poll is red: the server should be there and isn't.
-            string state = "ERROR";
-            string msg = "Cannot reach Peergos";
-            // an unreachable server has not told us it resumed, so the pause is left
-            // as we last heard it: the menu has to say something
+            string tone = "error";
+            string summary = "Cannot reach Peergos";
+            string attention = null;
+            // an unreachable server has not told us it resumed or let go of the drive, so
+            // both are left as we last heard them: the menu has to say something
             bool nowPaused = paused;
-            string body = LocalPost("status");
+            bool nowMounted = mounted;
+            string body = LocalPost("sync/status");
             if (body != null)
             {
                 Dictionary<string, string> json = ParseTopLevelFields(body);
                 string value;
-                state = json.TryGetValue("state", out value) && value.Length > 0 ? value : "NONE";
-                msg = json.TryGetValue("msg", out value) ? value : "";
-                if (json.TryGetValue("error", out value) && value.Length > 0)
-                    msg = value;
+                tone = json.TryGetValue("tone", out value) && value.Length > 0 ? value : "none";
+                summary = json.TryGetValue("summary", out value) && value.Length > 0 ? value : "Peergos";
+                attention = json.TryGetValue("attention", out value) && value.Length > 0 ? value : null;
                 nowPaused = json.TryGetValue("paused", out value) && value == "true";
+                // the drive's entry comes and goes with the mount
+                string mount = LocalPost("mount/get-config");
+                if (mount != null)
+                    nowMounted = ParseTopLevelFields(mount).TryGetValue("mountPoint", out value) && value.Length > 0;
             }
-            try { BeginInvoke((Action) (() => ApplyStatus(state, msg, nowPaused))); }
+            try { BeginInvoke((Action) (() => ApplyStatus(tone, summary, attention, nowPaused, nowMounted))); }
             catch (InvalidOperationException) { } // window gone, we are shutting down
         });
     }
@@ -789,30 +840,45 @@ class PeergosWindow : Form
         catch { } // the next poll tries again
     }
 
-    private void ApplyStatus(string state, string msg, bool nowPaused)
+    // tone is the sign to draw, as the Sync page names them, and none is no sync pairs
+    // configured. attention is set when something needs the user, and is the summary
+    // itself unless syncing is paused.
+    private void ApplyStatus(string tone, string summary, string attention, bool nowPaused, bool nowMounted)
     {
-        if (state != currentState)
+        if (tone != currentTone)
         {
-            currentState = state;
-            // Adding the first sync pair makes the dot appear, removing the last makes it vanish.
-            tray.Icon = IconFor(state);
+            currentTone = tone;
+            // Adding the first sync pair makes the disc appear, removing the last makes it vanish.
+            tray.Icon = IconFor(tone);
         }
         paused = nowPaused;
-        // NONE is no sync pairs configured, and nothing to pause
-        pauseItem.Visible = state != "NONE";
-        pauseItem.Text = paused ? "Resume sync" : "Pause sync";
-        string line = string.IsNullOrEmpty(msg) ? "Peergos" : msg;
-        statusItem.Text = line;
-        tray.Text = Truncate(line, MAX_TOOLTIP);
+        mounted = nowMounted;
+        // informational only, so it is shown disabled
+        statusItem.Text = summary;
+        statusItem.Visible = attention != summary;
+        attentionItem.Text = attention ?? "";
+        attentionItem.Visible = attention != null;
+        driveItem.Visible = mounted;
+        // with no sync pairs there is nothing to run or to pause
+        bool pairs = tone != "none";
+        syncSeparator.Visible = pairs;
+        resumeItem.Visible = pairs && paused;
+        // as on the Sync page, not offered over a pass that is running or due
+        syncNowItem.Visible = pairs && ! paused && tone != "busy" && tone != "pending";
+        foreach (ToolStripMenuItem item in pauseItems)
+            item.Visible = pairs && ! paused;
+        string label = attention != null && attention != summary ? summary + "\n" + attention : summary;
+        // the name first, unless it is all there is to say or there is no room for it
+        if (label != "Peergos" && label.Length + 8 <= MAX_TOOLTIP)
+            label = "Peergos\n" + label;
+        tray.Text = Truncate(label, MAX_TOOLTIP);
     }
 
-    // Resuming runs a pass at once, as the web ui's resume button does. Nothing is
-    // assumed of the reply: the poll behind it is what moves the icon and the label,
-    // so a request that failed leaves both where they were rather than reporting a
-    // state we did not reach.
-    private void TogglePause()
+    // Nothing is assumed of the reply: the poll behind it is what moves the icon and
+    // the label, so a request that failed leaves both where they were rather than
+    // reporting a state we did not reach.
+    private void Post(string api)
     {
-        string api = paused ? "sync-now" : "pause";
         ThreadPool.QueueUserWorkItem(_ =>
         {
             LocalPost(api);
@@ -821,13 +887,13 @@ class PeergosWindow : Form
         });
     }
 
-    // One local api call, as the sync apis all are: a POST with no body, answered only
+    // One local api call, as the sync and mount apis are: a POST with no body, answered only
     // over loopback. The reply is the body, or null if the server could not be reached.
     private string LocalPost(string api)
     {
         try
         {
-            var request = (HttpWebRequest) WebRequest.Create("http://localhost:" + port + "/peergos/v0/sync/" + api);
+            var request = (HttpWebRequest) WebRequest.Create("http://localhost:" + port + "/peergos/v0/" + api);
             if (localToken != null)
                 request.Headers["X-Peergos-Local-Token"] = localToken;
             // the localhost API only answers POST - a GET is a 405
@@ -931,13 +997,13 @@ class PeergosWindow : Form
         return text.ToString();
     }
 
-    private Icon IconFor(string state)
+    private Icon IconFor(string tone)
     {
         Icon cached;
-        if (! icons.TryGetValue(state, out cached))
+        if (! icons.TryGetValue(tone, out cached))
         {
-            cached = BuildIcon(state);
-            icons[state] = cached;
+            cached = BuildIcon(tone);
+            icons[tone] = cached;
         }
         return cached;
     }
@@ -951,16 +1017,16 @@ class PeergosWindow : Form
         return System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
     }
 
-    // The status dot is a badge on the constant Peergos icon, so the icon is always present -
-    // with no sync pairs it is just the plain icon. Removing it would leave the server running
-    // with no way to reopen or quit it.
-    private static Icon BuildIcon(string state)
+    // The Sync page's disc for the state is a badge on the constant Peergos icon, so the
+    // icon is always present - with no sync pairs it is just the plain icon. Removing it
+    // would leave the server running with no way to reopen or quit it.
+    private static Icon BuildIcon(string tone)
     {
         Size size = SystemInformation.SmallIconSize;
         using (var scaled = new Icon(AppIcon(), size))
         {
-            Color dot;
-            if (! DotColour(state, out dot))
+            Color disc;
+            if (! DiscColour(tone, out disc))
                 return (Icon) scaled.Clone();
 
             using (var bitmap = new Bitmap(size.Width, size.Height))
@@ -970,13 +1036,17 @@ class PeergosWindow : Form
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.DrawIcon(scaled, new Rectangle(0, 0, size.Width, size.Height));
 
-                int diameter = Math.Max(6, size.Width / 2);
-                var box = new Rectangle(size.Width - diameter, size.Height - diameter, diameter - 1, diameter - 1);
-                using (var fill = new SolidBrush(dot))
-                using (var outline = new Pen(Color.White))
+                // As the Linux icon is drawn for 16 pixels: a disc 9 across in a ring of 1,
+                // in the bottom right, and whole pixels at that size.
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                float ring = size.Width / 16f, across = size.Width * 9 / 16f;
+                float left = size.Width - across - ring, top = size.Height - across - ring;
+                using (var white = new SolidBrush(Color.White))
+                using (var fill = new SolidBrush(disc))
                 {
-                    g.FillEllipse(fill, box);
-                    g.DrawEllipse(outline, box);
+                    g.FillEllipse(white, left - ring, top - ring, across + 2 * ring, across + 2 * ring);
+                    g.FillEllipse(fill, left, top, across, across);
+                    DrawSign(g, white, tone, left, top, across);
                 }
 
                 IntPtr handle = bitmap.GetHicon();
@@ -986,17 +1056,52 @@ class PeergosWindow : Form
         }
     }
 
-    private static bool DotColour(string state, out Color colour)
+    // The Sync page's sign for the state on its 24 unit grid, so that a state is told by
+    // its shape as well as by its colour. Pending and error lose the page's circle, which
+    // the disc already is, and the pause bars stand a unit further apart, to stay two
+    // bars at 16 pixels.
+    private static void DrawSign(Graphics g, Brush white, string tone, float left, float top, float across)
     {
-        switch (state)
+        float unit = across * 0.7f / 24, x = left + across / 2 - 12 * unit, y = top + across / 2 - 12 * unit;
+        Func<float, float, PointF> at = (px, py) => new PointF(x + px * unit, y + py * unit);
+        using (var pen = new Pen(white, 4.4f * unit) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
         {
-            case "SYNCED":  colour = Color.FromArgb(46, 160, 67);  return true;
-            case "SYNCING": colour = Color.FromArgb(219, 138, 15); return true;
-            // grey rather than the web ui's amber: at this size the dot is only its colour,
-            // and an amber one is already taken by syncing
-            case "PAUSED":  colour = Color.FromArgb(110, 119, 129); return true;
-            case "ERROR":   colour = Color.FromArgb(218, 54, 51);  return true;
-            default:        colour = Color.Empty;                  return false; // NONE: nothing to report
+            switch (tone)
+            {
+                case "ok":
+                    g.DrawLines(pen, new[] { at(20, 6), at(9, 17), at(4, 12) });
+                    break;
+                case "busy":
+                    g.DrawArc(pen, x + 3 * unit, y + 3 * unit, 18 * unit, 18 * unit, 0, 312);
+                    g.DrawLines(pen, new[] { at(21, 4), at(21, 9), at(16, 9) });
+                    break;
+                case "paused":
+                    g.DrawLine(pen, at(8, 5.5f), at(8, 18.5f));
+                    g.DrawLine(pen, at(16, 5.5f), at(16, 18.5f));
+                    break;
+                case "pending":
+                    g.DrawLines(pen, new[] { at(12, 5), at(12, 12.6f), at(16.6f, 15.6f) });
+                    break;
+                default:
+                    g.DrawLine(pen, at(12, 4.5f), at(12, 13.5f));
+                    // a line of no length draws nothing here, so the dot is a disc as wide as the pen
+                    g.FillEllipse(white, x + 9.8f * unit, y + 17 * unit, 4.4f * unit, 4.4f * unit);
+                    break;
+            }
+        }
+    }
+
+    // The Sync page's colour for each state, so the tray and the page agree.
+    private static bool DiscColour(string tone, out Color colour)
+    {
+        switch (tone)
+        {
+            case "ok":      colour = Color.FromArgb(20, 107, 87);  return true;
+            case "busy":    colour = Color.FromArgb(52, 149, 245); return true;
+            case "paused":  colour = Color.FromArgb(180, 83, 9);   return true;
+            case "pending": colour = Color.FromArgb(86, 101, 113); return true;
+            case "error":   colour = Color.FromArgb(241, 81, 81);  return true;
+            default:        colour = Color.Empty;                  return false; // none: nothing to report
         }
     }
 
