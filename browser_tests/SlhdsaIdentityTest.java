@@ -183,6 +183,8 @@ public class SlhdsaIdentityTest {
                 "return 1;", username, PASSWORD);
         Stalls.start(d);
         d.script("document.querySelector('[role=tabpanel] button.signup').click(); return 1;");
+        d.waitForScript("the password saved prompt", "!!document.querySelector('.app-signup .pg-dialog--prompt')", 30_000);
+        d.script("document.querySelector('.app-signup .pg-dialog--prompt .pg-btn--primary').click(); return 1;");
         awaitSignedIn(d, "sign up");
         return Stalls.stop(d);
     }

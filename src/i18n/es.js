@@ -10,6 +10,8 @@ module.exports = {
     "SIGNUP.GENERATE": "Generar contraseña",
     "SIGNUP.CLICKGEN": "Haga clic en generar contraseña",
     "SIGNUP.REENTER": "Vuelva a ingresar la contraseña",
+    "SIGNUP.SAVED.TITLE": "¿Ha guardado su contraseña?",
+    "SIGNUP.SAVED.BODY": "Su contraseña no se puede restablecer ni recuperar. Asegúrese de haberla guardado en un gestor de contraseñas o de haberla anotado antes de continuar.",
     "SIGNUP.AGREE": "Entiendo que las contraseñas no se pueden restablecer ni recuperar. Si olvido mi contraseña, perderé el acceso a mi cuenta y mis datos. Si ingreso mi contraseña en un sitio web malicioso, perderé el control de mi cuenta",
     "SIGNUP.SIGNUPFREE": "Registrarse",
     "SIGNUP.SIGNUPPAID": "Agregar tarjeta de pago y registrarse",
