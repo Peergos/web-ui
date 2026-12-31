@@ -1,14 +1,20 @@
 import peergos.server.Builder;
 import peergos.shared.Crypto;
 import peergos.shared.NetworkAccess;
+import peergos.shared.display.FileRef;
+import peergos.shared.display.Text;
 import peergos.shared.social.FollowRequestWithCipherText;
 import peergos.shared.social.SocialFeed;
+import peergos.shared.social.SocialPost;
 import peergos.shared.user.UserContext;
 import peergos.shared.user.fs.AsyncReader;
 import peergos.shared.util.PathUtil;
+import peergos.shared.util.Serialize;
 
 import java.net.URI;
 import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 /** The news feed between two friends: a folder one shared with the other, a post, a reply to it,
@@ -44,11 +50,30 @@ public class NewsFeedViewTest {
             post(d, theirs, true);
             System.out.println("  ok   a new post appears in its author's feed");
 
+            // two comments with a reply each, which reach the feed only through the post they are under,
+            // and two replies that are all of their threads that was shared
+            Crypto crypto = Builder.initCrypto();
+            UserContext them = signInApi(url, friend, crypto);
+            String thread = write(them, "A thread " + s, null), comment = null;
+            Set<String> words = new TreeSet<>();
+            for (String n : List.of("first", "second")) {
+                comment = write(them, "The " + n + " comment", thread);
+                write(them, "The reply to the " + n, comment);
+                if (n.equals("first")) { // it gets new keys, as when a friend is removed, and is listed once more with them
+                    them.unShareReadAccess(PathUtil.get(comment), me).join();
+                    list(them, comment, thread);
+                }
+                String last = write(them, "Last in the " + n, write(them, "Next in the " + n, write(them, "Start of the " + n, null)));
+                them.shareReadAccessWith(PathUtil.get(last), Set.of(me)).join();
+                words.addAll(List.of("The " + n + " comment", "The reply to the " + n, "Start of the " + n, "Next in the " + n, "Last in the " + n));
+            }
+            them.shareReadAccessWith(PathUtil.get(thread), Set.of(me)).join();
+
             Page.logout(d);
             signIn(d, url, me);
             openFeed(d);
-            d.waitUntil("the friend's post and shares", () -> {
-                if (feedText(d).contains(theirs) && Boolean.TRUE.equals(d.script("const names = [...document.querySelectorAll('#feed a')].map(a => a.textContent.trim());"
+            d.waitUntil("the friend's post and shares, and " + words, () -> {
+                if (feedText(d).contains(theirs) && words.stream().allMatch(feedText(d)::contains) && Boolean.TRUE.equals(d.script("const names = [...document.querySelectorAll('#feed a')].map(a => a.textContent.trim());"
                         + " return names.includes(arguments[0]) && names.includes(arguments[1]);", folder, folder + ".bin")))
                     return true;
                 d.script("const b = document.querySelector('[aria-label=Refresh]'); if (b && !b.disabled) b.click(); return 1;");
@@ -56,12 +81,20 @@ public class NewsFeedViewTest {
                 return null;
             }, 120_000);
             System.out.println("  ok   a friend's post and the folder and file they shared all reach the feed");
+            System.out.println("  ok   with a post come all its comments and their replies, and with a reply all it is under");
+            // the second comment's home server doesn't answer
+            d.script("const c = window.__feed.context, real = c.getFile, away = arguments[0]; c.getFile = function(ref) {"
+                    + " return ref.path.endsWith(away) ? peergos.shared.util.Futures.incomplete() : real.call(c, ref); };"
+                    + " document.querySelector('[aria-label=Refresh]').click(); return 1;", comment.substring(1));
+            d.waitForScript("the feed without that comment", "(t => t.includes('The first comment') && ! t.includes('The second comment'))(document.querySelector('#feed').textContent)"
+                    + " && ! document.querySelector('[aria-label=Refresh]').disabled", 30_000);
+            d.script("delete window.__feed.context.getFile; return 1;");
+            System.out.println("  ok   a comment that can't be fetched is left out, and the feed doesn't wait for it");
 
             // What another device has listed already is still new here. Its writes can also make the update fail as a
             // conflict, which is tried again. The answers are stand-ins: the feed as the server has it, and the errors.
             String later = "Later" + s;
-            Crypto crypto = Builder.initCrypto();
-            UserContext them = signInApi(url, friend, crypto);
+            them = signInApi(url, friend, crypto);
             them.getUserRoot().join().mkdir(later, them.network, false, Optional.empty(), crypto).join();
             them.shareReadAccessWith(PathUtil.get(friend, later), Set.of(me)).join();
             SocialFeed onTheOther = signInApi(url, me, crypto).getSocialFeed().join().update().join();
@@ -88,7 +121,11 @@ public class NewsFeedViewTest {
             clickNear(d, theirs, "Reply");
             composer(d, reply, false);
             d.waitForScript("the reply", "document.querySelector('#feed').textContent.includes(" + js(reply) + ")", 60_000);
-            System.out.println("  ok   a reply to a friend's post appears under it");
+            them = signInApi(url, friend, crypto);
+            them.getSocialFeed().join().update().join();
+            if (read(them, linkOf(d, theirs)).comments.size() != 1)
+                throw new AssertionError("The reply should be added to the post it is to, for whoever reads that");
+            System.out.println("  ok   a reply to a friend's post appears under it, and is added to it on their side");
 
             // Sent while the server cannot be reached, a post with a file, and a comment on a shared
             // file, which hashes the file it reads from the server, say so and give the composer back.
@@ -115,6 +152,22 @@ public class NewsFeedViewTest {
             d.waitForScript("the post to edit", "document.querySelector('#social-post-text') && document.querySelector('#social-post-text').value === " + js(mine), 30_000);
             d.script("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click(); return 1;");
             d.waitForScript("the editor closed", "!document.querySelector('#social-post-text')", 30_000);
+            // a comment that comes in on another device while the post is edited stays on it: saved after the 7 s the
+            // page keeps what it read, an old copy would replace it, and saved at once the first try is refused
+            String link = linkOf(d, mine);
+            for (int edits = 1; edits <= 2; edits++) {
+                openPostMenu(d, mine);
+                menuItem(d, "Edit");
+                write(signInApi(url, friend, crypto), "While you edit", link);
+                signInApi(url, me, crypto).getSocialFeed().join().update().join();
+                if (edits == 1)
+                    WebDriver.sleep(8000);
+                composer(d, mine + ", edit " + edits, false);
+                SocialPost now = read(signInApi(url, me, crypto), link);
+                if (now.comments.size() != edits || ! now.body.get(0).inlineText().equals(mine + ", edit " + edits))
+                    throw new AssertionError("Edit " + edits + " should keep the comments: " + now.comments + ", " + now.body.get(0).inlineText());
+            }
+            System.out.println("  ok   an edit keeps a comment that came in while it was open");
             // a post whose sharing can't be read says so, rather than leave Post greyed out for good
             d.script("const c = " + Page.VUE + ".root().$store.state.context, real = c.sharedWith;"
                     + " c.sharedWith = function() { c.sharedWith = real; const f = peergos.shared.util.Futures.incomplete();"
@@ -182,6 +235,38 @@ public class NewsFeedViewTest {
     static UserContext signInApi(String url, String name, Crypto crypto) throws Exception {
         return UserContext.signIn(name, PASSWORD, mfa -> null,
                 Builder.buildJavaNetworkAccess(URI.create(url).toURL(), false, Optional.empty(), Optional.empty()).join(), crypto).join();
+    }
+
+    /** A post from an hour ago, or a comment a minute after what it is to, sent to whoever wrote that. Returns its path. */
+    static String write(UserContext by, String words, String parent) {
+        LocalDateTime when = parent == null ? LocalDateTime.now(ZoneOffset.UTC).minusHours(1) : read(by, parent).postTime.plusMinutes(1);
+        SocialPost post = new SocialPost(by.username, List.of(new Text(words)), when, SocialPost.Resharing.Friends,
+                Optional.ofNullable(parent).map(p -> refTo(by, p)), List.of(), List.of());
+        Path made = by.getSocialFeed().join().createNewPost(post).join().left;
+        String path = "/" + String.join("/", PathUtil.components(made));
+        if (parent != null && ! parent.startsWith("/" + by.username + "/"))
+            by.shareReadAccessWith(made, Set.of(parent.split("/")[1])).join();
+        else if (parent != null)
+            list(by, path, parent); // the entry it has by now was made on this machine, so on Windows its path has backslashes
+        return path;
+    }
+
+    static void list(UserContext by, String comment, String parent) {
+        byte[] raw = read(by, parent).addComment(refTo(by, comment)).serialize();
+        by.getByPath(parent).join().get().overwriteFile(AsyncReader.build(raw), raw.length, by.network, by.crypto, x -> {}).join();
+    }
+
+    static FileRef refTo(UserContext by, String post) {
+        return new FileRef(post, by.getByPath(post).join().get().readOnlyPointer(), read(by, post).contentHash(by.crypto.hasher).join());
+    }
+
+    static SocialPost read(UserContext by, String post) {
+        return Serialize.parse(by.getByPath(post).join().get(), SocialPost::fromCbor, by.network, by.crypto).join();
+    }
+
+    /** The path of the post with those words in the open feed. */
+    static String linkOf(WebDriver d, String words) {
+        return "/" + String.valueOf(d.script("return window.__feed.data.find(e => e.name === arguments[0]).link;", words)).replaceFirst("^/", "");
     }
 
     static void signIn(WebDriver d, String url, String user) {

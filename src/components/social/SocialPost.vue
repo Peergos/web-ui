@@ -334,19 +334,15 @@ module.exports = {
             });
         },
         editPost: function() {
-            let that = this;
             let postTime = peergos.client.JsUtil.now();
-            let parts = this.currentSocialPostEntry.socialPost.body.toArray([]);
-            // Assume element 0 is text for now
-            parts[0] = new peergos.shared.display.Text(this.post);
-            let body = peergos.client.JsUtil.asList(parts);
-            let socialPost = this.currentSocialPostEntry.socialPost.edit(body, postTime);
-            let uuid = this.currentSocialPostEntry.path.substring(this.currentSocialPostEntry.path.lastIndexOf("/") + 1);
-            this.updatePost(uuid, socialPost);
+            this.updatePost(this.currentSocialPostEntry.path, this.post, postTime);
         },
         replyToPost: function(resharingType) {
             let that = this;
+            // the feed keeps paths without their leading slash, but the author's feed only adds a comment
+            // to its post when the parent's path is absolute
             let path = this.currentSocialPostEntry.path;
+            if (! path.startsWith("/")) path = "/" + path;
             let cap = this.currentSocialPostEntry.cap;
             this.generateContentHash().thenApply(function(hash) {
                 let parent = new peergos.shared.display.FileRef(path, cap, hash);
@@ -381,12 +377,35 @@ module.exports = {
                 return this.currentSocialPostEntry.file.getContentHash(this.context.network, this.context.crypto);
             }
         },
-        updatePost: function(uuid, socialPost) {
-           let that = this;
-           this.socialFeed.updatePost(uuid, socialPost).thenApply(function(result) {
+        // puts the words in the post as it is now, not as it was when the feed was loaded: a refresh
+        // of the feed adds each new comment to this same file, and an older copy would drop it.
+        // The copy read is the one written over, so a change in between refuses the write.
+        writeEdit: function(path, words, postTime) {
+            let network = this.context.network, crypto = this.context.crypto;
+            return this.context.getByPath(path).thenCompose(found => {
+                let file = found.get();
+                let props = file.getFileProperties();
+                let data = convertToByteArray(new Int8Array(props.sizeLow()));
+                return file.getInputStream(network, crypto, props.sizeHigh(), props.sizeLow(), read => {})
+                    .thenCompose(reader => reader.readIntoArray(data, 0, data.length))
+                    .thenCompose(read => {
+                        let current = peergos.shared.util.Serialize.parse(data, c => peergos.shared.social.SocialPost.fromCbor(c));
+                        let parts = current.body.toArray([]);
+                        // Assume element 0 is text for now
+                        parts[0] = new peergos.shared.display.Text(words);
+                        let edited = current.edit(peergos.client.JsUtil.asList(parts), postTime);
+                        let raw = edited.serialize();
+                        return file.overwriteFileJS(peergos.shared.user.fs.AsyncReader.build(raw), 0, raw.length, network, crypto, len => {})
+                            .thenApply(written => edited);
+                    });
+            });
+        },
+        updatePost: function(path, words, postTime) {
+           let that = this, entry = this.currentSocialPostEntry;
+           // the page keeps what it last read for 7 s, and each try a second after the other reads that again
+           this.retryOnConflict(() => this.writeEdit(path, words, postTime), 9).thenApply(function(socialPost) {
                    that.showSpinner = false;
-                   that.closeSocialPostForm("edit", result.left.toString(), socialPost, result.right
-                        , that.currentSocialPostEntry == null ? null : that.currentSocialPostEntry.path);
+                   that.closeSocialPostForm("edit", null, socialPost, entry, path);
                    that.isPosting = false;
             }).exceptionally(function(throwable) {
                 that.showMessage(throwable.getMessage());
