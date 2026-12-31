@@ -134,6 +134,7 @@ public class Suite {
             t("a search of nested folders, ended by closing its dialog", () -> SearchDialogTest.run(args1));
             t("the drive stays put behind the search dialog and a phone's navigation panel", () -> OverlayScrollTest.run(args1));
             t("a delete that fails part way leaves the drive usable", () -> DeleteSpinnerTest.run(args1));
+            t("the spinner ends after a delete behind a link, a refused one, a dropped home and a zip's entry", () -> SpinnerEndsTest.run(args1));
             t("deleting to the trash, then restoring, deleting permanently and emptying it", () -> TrashTest.run(args1));
             t("a copy over the quota is refused and leaves the drive usable", () -> CopyOverQuotaTest.run(args1));
             t("a drag that lands nowhere leaves what was cut to paste", () -> DragThenPasteTest.run(args1));
@@ -175,6 +176,7 @@ public class Suite {
                 t("cancel downloads", () -> CancelDownloadTest.run(args1));
             }
             t("calendar store safety", () -> CalendarStoreTest.run(args1));
+            t("a calendar entry changed on another device is not saved over unasked", () -> CalendarChangedElsewhereTest.run(args1));
             t("an entry with a DURATION is as long as it says", () -> CalendarDurationReadTest.run(args1));
             // An account of its own, so not on WebKit, which cannot be relied on to bring the
             // calendar up for an account opening it for the first time (see above).

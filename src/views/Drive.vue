@@ -3277,6 +3277,9 @@ module.exports = {
 		copyMultiSelect() {
 			if (this.selectedFiles.length < 1)
 				return;
+			// one entry of a zip, which is pasted by unpacking it
+			if (this.archive != null)
+				return this.copy();
 			let files = this.selectedFiles.slice();
 			this.clipboard = {};
 			this.clipboardMultiSelect = {
@@ -4270,7 +4273,8 @@ module.exports = {
             var that = this;
             if(id != moveId && target.isDirectory()) {
                 const dragged = this.dragged;
-                if (dragged == null)
+                // one's own home, in the folder with the homes, stays there
+                if (dragged == null || (this.path.length == 0 && dragged.op == "cut"))
                     return;
                 // taken now: a source the move re-renders may never see its dragend
                 this.dragged = null;
@@ -4776,6 +4780,7 @@ module.exports = {
 					that.showSpinner = false;
 					that.updateUsage();
 				}).exceptionally(function (throwable) {
+					that.showSpinner = false;
 					that.$toast.error(that.translate("DRIVE.DELETE.FILE.ERROR").replace("$NAME", file.getFileProperties().name).replace("$MESSAGE", throwable.getMessage()), {timeout:false, id: 'deleteFile'})
 					that.updateUsage();
 				});

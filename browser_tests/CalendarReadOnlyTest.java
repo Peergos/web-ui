@@ -113,6 +113,13 @@ public class CalendarReadOnlyTest {
                     "Array.from(document.querySelectorAll('[data-search-event-id]'))"
                             + ".some(el => el.textContent.indexOf(" + CalendarApp.quote(TITLE) + ") !== -1)", 120_000);
             System.out.println("  ok   the link shows the owner's entry to someone with no account");
+            // no list of calendars is behind the link, so a refresh reads this one again
+            CalendarApp.inFrame(d, "document.querySelectorAll('[data-search-event-id]').forEach(el => el.dataset.before = '');"
+                    + CalendarApp.click("overflow-refresh-button") + "return 1;");
+            CalendarApp.waitInFrame(d, "the owner's entry after a refresh",
+                    "Array.from(document.querySelectorAll('[data-search-event-id]:not([data-before])'))"
+                            + ".some(el => el.textContent.indexOf(" + CalendarApp.quote(TITLE) + ") !== -1)", 60_000);
+            System.out.println("  ok   and shows it after a refresh too");
 
             boolean marked = Boolean.TRUE.equals(CalendarApp.inFrame(d,
                     "return document.querySelectorAll('.calendar-readonly-badge').length === 1;"));

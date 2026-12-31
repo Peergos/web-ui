@@ -1660,7 +1660,7 @@ function moveOccurrence(ev, scope, moved) {
         return;
     }
     excludeOccurrenceFromMaster(ev);
-    addAndPersist(buildPlainEventPayload(nextEventId(), ev.title, moved.allDay, moved.start, moved.end, extra));
+    addAndPersist(buildPlainEventPayload(nextEventId(), ev.title, moved.allDay, moved.start, moved.end, extra), ev.id);
 }
 
 // Built once, not per call - an Intl.DateTimeFormat is expensive to
@@ -4239,7 +4239,7 @@ form.addEventListener('submit', function (e) {
         recur = Object.assign({}, editedRecur);
     if (editingEvent && editScope === 'this' && editingEvent.extendedProps.recur) {
         excludeOccurrenceFromMaster(editingEvent);
-        addAndPersist(buildPlainEventPayload(nextEventId(), titleInput.value, allDay, start, end, extra));
+        addAndPersist(buildPlainEventPayload(nextEventId(), titleInput.value, allDay, start, end, extra), editingEvent.id);
 
     } else if (editingEvent && editScope === 'following' && editingEvent.extendedProps.recur) {
         // as a drag does: the new part is built before the series is cut short
@@ -5023,10 +5023,11 @@ function persistTask(task) {
     scheduleReminders();
     let previous = taskCalendars[task.id];
     // Moved to another calendar: its file moved directory, so drop the old
-    // copy or it reloads later as a duplicate.
-    if (previous && previous !== task.calendarId)
+    // copy or it reloads later as a duplicate. After the save, as persistEvent does.
+    let moved = previous && previous !== task.calendarId;
+    hostSend(Object.assign({ type: 'save' }, taskSavePayload(task), moved ? { movedFrom: { calendarName: previous } } : {}));
+    if (moved)
         hostSend({ type: 'delete', isTask: true, calendarName: previous, Id: task.id });
-    hostSend(Object.assign({ type: 'save' }, taskSavePayload(task)));
     taskCalendars[task.id] = task.calendarId;
 }
 
@@ -5582,6 +5583,7 @@ function eventSavePayload(ev, placement) {
         year: placement.year,
         month: placement.month,
         Id: ev.id,
+        name: ev.title,
         item: buildIcsDocument(eventToIcsLines(ev)),
         isRecurring: placement.isRecurring
     };
@@ -5592,6 +5594,7 @@ function taskSavePayload(task) {
         isTask: true,
         calendarName: task.calendarId,
         Id: task.id,
+        name: task.title,
         item: buildIcsDocument(taskToIcsLines(task))
     };
 }
@@ -5620,7 +5623,7 @@ function migrateOverridesOf(id) {
     return pending.indexOf(id) !== -1;
 }
 
-function persistEvent(ev) {
+function persistEvent(ev, partOf) {
     if (!ev || !isEntryWritable(ev)) return;
     if (isGuestSession) {
         persistLinkedEvent(ev);
@@ -5646,6 +5649,8 @@ function persistEvent(ev) {
     // shared with is left holding nothing in between. The host does that on `movedFrom`.
     let payload = eventSavePayload(ev, placement);
     if (moved) payload.movedFrom = previous;
+    // an occurrence taken out of that series
+    if (partOf) payload.partOf = partOf;
     hostSend(Object.assign({ type: 'save' }, payload));
     if (moved) persistDelete(ev.id, previous);
     eventPlacements[ev.id] = placement;
@@ -5653,9 +5658,9 @@ function persistEvent(ev) {
 
 // Adds an event locally and writes it back in one step - every create path
 // in this app goes through here so none can silently skip persistence.
-function addAndPersist(payload) {
+function addAndPersist(payload, partOf) {
     let ev = calendar.addEvent(payload);
-    if (ev) persistEvent(ev);
+    if (ev) persistEvent(ev, partOf);
     return ev;
 }
 
@@ -6082,6 +6087,8 @@ let hostHandlers = Object.assign(Object.create(null), {
     },
     setTheme: function (data) { applyHostTheme(data.currentTheme); },
     load: handleHostLoad,
+    // a save the user took back, as the entry had been changed elsewhere
+    refresh: requestRefresh,
     loadAdditional: handleHostLoadAdditional,
     loadTasks: handleHostLoadTasks,
     loadShared: handleHostLoadShared,

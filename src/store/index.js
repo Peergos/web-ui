@@ -321,8 +321,12 @@ module.exports = Vuex.createStore({
 		},
 
 		updateUsage({ commit, state }, callback) {
-			if (state.isSecretLink)
+			if (state.isSecretLink) {
+				// there is no account to ask for, and the callers still go on from here
+				if (callback != null)
+					callback(null);
 				return;
+			}
 
 			let usage = state.context.getSpaceUsage(false);
 			// The callers go on from here - a refresh, a spinner taken down - whatever the answer. Only

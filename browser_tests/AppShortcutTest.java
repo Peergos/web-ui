@@ -16,7 +16,7 @@ public class AppShortcutTest {
     static Fixtures.Account me;
 
     static final String RUN = Long.toString(System.currentTimeMillis() % 1_000_000);
-    static final String A = "shorta" + RUN, B = "shortb" + RUN, INERT = "shortc" + RUN;
+    static final String A = "shorta" + RUN, B = "shortb" + RUN, INERT = "shortc" + RUN, CHAT = "shortd" + RUN;
     static final String A_SHOWN = "Shortcut A", B_SHOWN = "Shortcut B", INERT_SHOWN = "Shortcut C";
     static final String OUTER = "#sandboxId", INNER = "#appSandboxId";
     static final String MENU_ITEM = "Add to home screen";
@@ -48,6 +48,7 @@ public class AppShortcutTest {
         install(jar, url, A, A_SHOWN, true, true);
         install(jar, url, B, B_SHOWN, true, false);
         install(jar, url, INERT, INERT_SHOWN, false, false);
+        install(jar, url, CHAT, "Shortcut D", true, false, "\"EXCHANGE_MESSAGES_WITH_FRIENDS\"");
 
         List<String> failures = new ArrayList<>();
         try (WebDriver d = Browsers.launch(Browsers.engine(engine), Temp.directory("peergos-app-shortcut-"), headless)) {
@@ -160,6 +161,17 @@ public class AppShortcutTest {
                 d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);
                 Page.login(d, me.name(), me.password());
                 awaitApp(d, A, "ready-" + A);
+                // as after any other sign-in, for the chats and the sharing this page can open next
+                d.waitForScript("the friends to be read", Page.VUE + ".root().$store.state.socialData.followingRoots != null", 30_000);
+            });
+            check(failures, "an app that talks to friends starts only once they are read", () -> {
+                d.navigate("about:blank");
+                d.navigate(url + "/#" + fragment(CHAT));
+                d.waitForScript("login form", "document.querySelector('input[name=username]')", 60_000);
+                Page.login(d, me.name(), me.password());
+                awaitApp(d, CHAT, "ready-" + CHAT);
+                if (Boolean.TRUE.equals(d.script("return " + Page.VUE + ".root().$store.state.socialData.followingRoots == null;")))
+                    throw new AssertionError("it started without them");
             });
         } finally {
             if (own != null)
@@ -182,7 +194,7 @@ public class AppShortcutTest {
         }
     }
 
-    static void install(Path jar, String url, String name, String shown, boolean launchable, boolean icon) throws Exception {
+    static void install(Path jar, String url, String name, String shown, boolean launchable, boolean icon, String... permissions) throws Exception {
         Path local = Temp.directory("peergos-app-shortcut-" + name + "-");
         Path manifest = local.resolve("peergos-app.json");
         Files.writeString(manifest, String.join("\n", "{",
@@ -194,7 +206,7 @@ public class AppShortcutTest {
                 icon ? "  \"appIcon\": \"icon.png\"," : "",
                 "  \"launchable\": " + launchable + ",",
                 "  \"folderAction\": false,",
-                "  \"permissions\": []",
+                "  \"permissions\": [" + String.join(", ", permissions) + "]",
                 "}", ""));
         Path index = local.resolve("index.html");
         Files.writeString(index, "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + name
