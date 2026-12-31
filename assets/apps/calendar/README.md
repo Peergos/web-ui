@@ -98,7 +98,8 @@ to earlier hours stays a scroll.
 ## Reminders
 
 One reminder per entry, held as minutes before the start (or before a task's
-due date) and written to the file as a `VALARM` with a relative `TRIGGER`, so
+due date) and written to the file as a `VALARM` with a relative `TRIGGER`
+(`RELATED=END` in a task that has a start), so
 anything else reading the calendar - Thunderbird, a phone's own calendar over
 CalDAV - shows the same alert. A trigger this app has no shape for (absolute,
 measured from the end, or an offset that is not one of the choices) is read
@@ -290,7 +291,7 @@ A task repeats through the same `RRULE` an event does, but its dialog offers
 only how often and how far apart - the weekday picker, the nth-weekday mode and
 the end conditions belong to a series laid out on a grid. Both the repeat and the reminder count
 from the due date, so they appear with it in the dialog and an undated task
-carries neither - a control that cannot apply is not shown greyed out with
+shows neither - a control that cannot apply is not shown greyed out with
 nothing to say why. Completing a
 repeating task moves it to its next occurrence and leaves it open, which is
 what task apps do and what a client reading the same `VTODO` expects; a
@@ -413,6 +414,10 @@ back replaces only the properties this app owns (`UID`, the dates, `SUMMARY`, `L
 `LAST-MODIFIED`) plus its own alarm - the one shape it can show. Everything else stays
 where it was, including a nested component's own properties. The Android mirror's writer
 keeps the same contract from the other side.
+
+A task's `LOCATION` and `DTSTART` have no field here, so they are kept too. The start moves on
+with a repeating task, and with a due date set before it: a task isn't due before it starts
+(RFC 5545 3.8.2.3). Without a `DUE` everything that counts from the start stays as written.
 
 A single-occurrence override the previous calendar wrote is the one thing deliberately
 rewritten: it becomes an entry of its own, so it takes an id of its own and drops the
