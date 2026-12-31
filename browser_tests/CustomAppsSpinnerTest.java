@@ -38,7 +38,7 @@ public class CustomAppsSpinnerTest {
             + " window.addEventListener('message', e => {"
             + "   if (e.data != null && e.data.action == 'pageShown' && window.__pageShownAt == null) window.__pageShownAt = Date.now(); }); return 1;";
     static final String CLICK = "window.__clickAt = Date.now();"
-            + " [...document.querySelectorAll('.launcher-bar button')].find(b => b.textContent.trim() === 'Custom Apps').click(); return 1;";
+            + " [...document.querySelectorAll('.launcher-bar button')].find(b => b.textContent.trim() === 'Mini Apps').click(); return 1;";
     /** The Custom Apps button saying it is busy, with its spinner in place of its icon. */
     static final String BUSY = "!! document.querySelector('.launcher-bar button[aria-busy=true] .launcher-bar__spinner')";
     /** Whether the launcher's other button is what a click on it reaches, with nothing laid over it. */
