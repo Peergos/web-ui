@@ -1886,6 +1886,7 @@ let searchSweep = { running: false, finishedAt: 0, capped: false, failed: 0 };
 let searchRerenderTimer = null;
 let exportInFlight = null;
 let pendingSearchJump = null;
+let requestedEntryTimer = null;
 let SEARCH_JUMP_TIMEOUT_MS = 15000;
 
 function requestSweep(options) {
@@ -2320,8 +2321,28 @@ function openLinkedEntry(id, tries) {
 // An entry the host was asked to show, from a reminder on the phone: go to the occurrence and
 // open its detail. Its month arrives after the grid moves, so this looks again until the chip
 // is drawn, for long enough that a slow store still gets there, and then says it is gone.
-function showRequestedEntry(id, at, tries) {
-    if (!tries) gotoDateWithTransition(at);
+function showRequestedEntry(id, at, tries, reread) {
+    // one asked for before it and still looked for would open over it
+    clearTimeout(requestedEntryTimer);
+    let task = getTaskById(id);
+    // the task's own day: a reminder gives an all-day one's in UTC, which can be the day before here
+    if (!tries || task) gotoDateWithTransition(task && task.due || at);
+    // A form open by then is left as by its Cancel, which asks first if something was typed.
+    let form = document.querySelector('#event-modal-backdrop.open, #task-modal-backdrop.open');
+    if (form && (task || findEventAnchorEl(id))) {
+        leaveForm(form, function () { closeModal(); closeTaskModal(); showRequestedEntry(id, at, tries, reread); });
+        return;
+    }
+    // A task's detail is its own dialog, as from its chip or a search: the popover's actions are an event's.
+    if (task) {
+        hideEventPopover();
+        closeSearchResults();
+        foldSearch();
+        closeGotoDatePicker();
+        closeEmailChoice();
+        openTaskModal('edit', task);
+        return;
+    }
     let ev = calendar.getEventById(id);
     let cal = ev ? getCalendarById(ev.extendedProps.calendarId) : null;
     if (cal && !cal.visible) {
@@ -2329,12 +2350,20 @@ function showRequestedEntry(id, at, tries) {
         applyCalendarVisibility();
         renderCalendarList();
     }
-    if (openPopoverNear(id, at)) return;
-    if ((tries || 0) * 100 < SEARCH_JUMP_TIMEOUT_MS) {
-        setTimeout(function () { showRequestedEntry(id, at, (tries || 0) + 1); }, 100);
+    if (!form && openPopoverNear(id, at)) return;
+    // Not here, with nothing more on its way: made elsewhere since this was read, and the phone's own
+    // sync had it first. The store is read again, once, unless that would land under a dialog.
+    if (!ev && !reread && !pendingLoadBuckets && !openDialogs.length
+            && !Object.values(loadedYearMonths).includes('asked')) {
+        requestRefresh();
+        reread = true;
+        tries = 0;
+    }
+    if ((tries || 0) * 100 < SEARCH_JUMP_TIMEOUT_MS || pendingLoadBuckets) {
+        requestedEntryTimer = setTimeout(function () { showRequestedEntry(id, at, (tries || 0) + 1, reread); }, 100);
         return;
     }
-    if (!ev) showToast('That event is no longer in the calendar');
+    if (!ev) showToast('That entry can\'t be found in the calendar');
 }
 
 function closeSearchResults() {
@@ -6072,7 +6101,7 @@ function requestMonthsIfMissing(start, end) {
 function requestMonthIfMissing(date) {
     let yearMonth = date.getUTCFullYear() * 12 + date.getUTCMonth();
     if (loadedYearMonths[yearMonth]) return;
-    loadedYearMonths[yearMonth] = true;
+    loadedYearMonths[yearMonth] = 'asked';
     hostSend({ type: 'loadAdditional', year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 });
 }
 

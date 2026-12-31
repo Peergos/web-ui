@@ -68,8 +68,8 @@ public class MountDeviceTest {
                 throw new AssertionError("On Android the calendar switch shouldn't promise tasks: " + labels);
             String points = String.valueOf(d.script("return " + POINTS));
             for (String says : new String[] {"Changes go both ways", "can wait longer to save battery",
-                    "the Peergos version is kept", "a contact's copy is marked", "deleted on one side and changed on the other is kept",
-                    "first Peergos address book", "Tasks stay", "Unmounting stops", "sent to Peergos if you turn syncing on again"})
+                    "the Peergos version is kept", "as a copy, marked", "deleted on one side and changed on the other is kept",
+                    "first Peergos address book", "read-only calendar of their own", "Unmounting stops", "sent to Peergos if you turn syncing on again"})
                 if (! points.contains(says))
                     throw new AssertionError("How syncing works should say " + says + ": " + points);
             System.out.println("  ok   before syncing, Android says only Peergos' own account syncs, and how syncing works");
@@ -77,7 +77,7 @@ public class MountDeviceTest {
             // contacts only: nothing about tasks
             d.script("Object.assign(window.__mount.config, {canSyncCalendar: false}); return 1;");
             WebDriver.sleep(300);
-            if (String.valueOf(d.script("return " + POINTS)).contains("Tasks"))
+            if (String.valueOf(d.script("return " + POINTS)).contains("Peergos tasks"))
                 throw new AssertionError("With only contacts on offer there should be nothing about tasks");
             System.out.println("  ok   with only contacts on offer, nothing about tasks");
 
@@ -88,7 +88,7 @@ public class MountDeviceTest {
             if (! scope.contains("only that account is synced with Peergos") || ! scope.contains("stored on the device itself"))
                 throw new AssertionError("Once mounted, what syncs and what doesn't should stay in view: " + scope);
             String mounted = String.valueOf(d.script("return " + POINTS));
-            if (mounted.contains("Tasks") || mounted.contains("only that account"))
+            if (mounted.contains("Peergos tasks") || mounted.contains("only that account"))
                 throw new AssertionError("Once mounted, How syncing works should hold neither the tasks point nor the note above it again: " + mounted);
             System.out.println("  ok   once mounted, what syncs and what doesn't stays in view, above How syncing works");
             d.script("Object.assign(window.__mount.config, {enabled: false, syncCalendar: false, syncContacts: false}); return 1;");
