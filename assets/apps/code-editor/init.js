@@ -39,6 +39,9 @@ window.addEventListener('message', function (e) {
                 //		matchBrackets: true,
                 mode: e.data.mime,
                 });
+                editor.on("change", function() {
+                    mainWindow.postMessage({action:'changed'}, origin);
+                });
             };
             script.onload = attacher;
             document.getElementsByTagName("head")[0].appendChild(script);
