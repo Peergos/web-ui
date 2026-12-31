@@ -33,6 +33,14 @@
             :consumer_func="file_picker_consumer_func"
         />
         <Spinner v-if="showSpinner" :message="spinnerMessage"></Spinner>
+        <Confirm
+            v-if="showDiscardConfirm"
+            confirm_message="Close without saving?"
+            confirm_body="Your changes will be lost."
+            :consumer_func="discard"
+            :consumer_cancel_func="() => {}"
+            @hide-confirm="showDiscardConfirm = false"
+        />
         <div class="pg-viewer__body">
             <iframe id="editor" ref="frame" :src="frameUrl()" frameBorder="0"></iframe>
         </div>
@@ -42,6 +50,7 @@
 </template>
 
 <script>
+const Confirm = require("../confirm/Confirm.vue");
 const DialogClose = require("../dialog/DialogClose.vue");
 const NewFilePicker = require("../picker/NewFilePicker.vue");
 const SaveConflict = require("../prompt/SaveConflict.vue");
@@ -49,6 +58,7 @@ const Spinner = require("../spinner/Spinner.vue");
 const UriDecoder = require('../../mixins/uridecoder/index.js');
 module.exports = {
     components: {
+        Confirm,
         DialogClose,
         NewFilePicker,
         SaveConflict,
@@ -60,6 +70,9 @@ module.exports = {
             spinnerMessage: '',
 	        expectingSave: false,
 	        saving: false,
+            // edited since the text was last sent to be saved
+            dirty: false,
+            showDiscardConfirm: false,
 	        currentFile: null,
 	        currentFilename: null,
 	        isFileWritable: false,
@@ -113,8 +126,11 @@ module.exports = {
                     that.isIframeInitialised = true;
                 } else if (e.data == "sw-registration-failure" ) {
                     console.log("failed to register service worker for editor")
+                } else if (e.data.action == 'changed') {
+                    that.dirty = true;
                 } else if (that.expectingSave) {
                     that.expectingSave = false;
+                    that.dirty = false;
                     that.save(e.data.text);
                 }
             }
@@ -255,6 +271,7 @@ module.exports = {
             that.$emit("update-refresh");
             that.showSpinner = false;
         }).exceptionally(function(throwable) {
+            that.dirty = true;
             let msg = that.uriDecode(throwable.detailMessage);
             if (msg.includes('Concurrent modification of a file or directory!')) {
                 that.currentSaveConflictBytes = bytes;
@@ -380,8 +397,16 @@ module.exports = {
         }
     },
     close: function () {
+        if (this.dirty && this.isWritable()) {
+            this.showDiscardConfirm = true;
+            return;
+        }
         this.$emit("update-refresh");
         this.$emit("hide-code-editor");
+    },
+    discard: function () {
+        this.dirty = false;
+        this.close();
     },
     isWritable: function() {
         return this.isFileWritable;

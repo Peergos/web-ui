@@ -366,6 +366,7 @@
     >
     </Pdf>
     <CodeEditor
+      ref="codeEditor"
       v-if="showCodeEditor && viewerFile"
       v-on:hide-code-editor="back()"
       v-on:update-refresh="forceUpdate++"
@@ -1569,6 +1570,17 @@ module.exports = {
                     this.previouslyOpenedApp = {path: '', filename: '', app: ''};
                     this.updateHistory("Drive", this.getPath, {filename:""});
                 },
+
+		// Back from the editor with unsaved changes: stay on it, and let it ask
+		closeAppsFromUrl() {
+		    const editor = this.$refs.codeEditor;
+		    if (this.showCodeEditor && editor != null && editor.dirty) {
+		        history.forward();
+		        editor.close();
+		        return;
+		    }
+		    this.closeApps();
+		},
 
 		closeApps() {
 		    this.previouslyOpenedApp = {path: '', filename: '', app: ''};

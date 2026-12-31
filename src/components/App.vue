@@ -653,7 +653,7 @@ module.exports = {
             };
 	    if (app === "Drive") {
                 if (inDrive) {
-                    this.$refs.appView.closeApps()
+                    this.$refs.appView.closeAppsFromUrl()
                 } else 
 		    this.$store.commit("CURRENT_VIEW", app);
 	    } else if (sidebarApps.includes(app)) {
