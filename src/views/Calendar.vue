@@ -3431,7 +3431,7 @@ module.exports = {
 .calendar-view {
 	display: grid;
 	grid-template-rows: auto 1fr;
-	height: 100vh;
+	height: calc(100vh - var(--pg-banner-height, 0px));
 	overflow: hidden;
 }
 .calendar-view main{

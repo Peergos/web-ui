@@ -2,8 +2,11 @@
 // server put in the Trailer header, so a caller can show what actually went wrong.
 module.exports = {
     methods: {
-        localPost(url, body, responseType) {
-            return window.peergosLocalAuth.headers().then(headers => new Promise(function(resolve, reject) {
+        // timeoutMillis, if given, is how long the server has to answer once the request, which needs a body, is on its way
+        localPost(url, body, responseType, timeoutMillis) {
+            // a secret link's page doesn't have it
+            const auth = window.peergosLocalAuth;
+            return (auth ? auth.headers() : Promise.resolve({})).then(headers => new Promise(function(resolve, reject) {
                 var req = new XMLHttpRequest();
                 req.open('POST', url);
                 for (const name in headers)
@@ -37,6 +40,12 @@ module.exports = {
                     reject(Error("Network timeout"));
                 };
 
+                if (timeoutMillis != null) {
+                    // while uploads, say, use all the connections there are, the browser holds a request back.
+                    // Firefox only calls a body loaded once the answer comes, but its progress in time
+                    const start = Date.now();
+                    req.upload.onprogress = () => { req.timeout = Date.now() - start + timeoutMillis; };
+                }
                 req.send(body != null ? body : new Int8Array(0));
             }))
         }

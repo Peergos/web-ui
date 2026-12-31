@@ -1,8 +1,9 @@
 <template>
 	<div class="layout">
 		<!-- the connection, while it is gone and for a moment after it is back -->
-		<div v-if="offline || backOnline" class="pg-offline" :class="{ 'pg-offline--back': ! offline }" role="status" aria-live="polite">
-			{{ translate(offline ? 'OFFLINE.BANNER' : 'OFFLINE.BACK') }}
+		<div v-if="bannerText != null" ref="banner" class="pg-offline" :class="{ 'pg-offline--back': ! offline }" role="status" aria-live="polite">
+			{{ translate(bannerText) }}
+			<button v-if="offline" type="button" class="pg-offline__retry" :disabled="retrying || offlineProbeInFlight" @click="tryAgain">{{ translate("OFFLINE.RETRY") }}</button>
 		</div>
 
 		<!-- modals -->
@@ -161,6 +162,12 @@ const LinkPassword = require("./LinkPassword.vue");
 
 const NETWORK_RETRY_MIN_MILLIS = 2000;
 const NETWORK_RETRY_MAX_MILLIS = 60000;
+// how often the server is asked whether it is there, how often once it isn't, how soon after one question
+// that failed, and how long it has to answer
+const PROBE_MILLIS = 30000;
+const OFFLINE_PROBE_MILLIS = 15000;
+const PROBE_AGAIN_MILLIS = 2000;
+const PROBE_TIMEOUT_MILLIS = 10000;
 
 /* Safari only grew addEventListener on a media query in version 14, and the app still runs
    where it has not, so both spellings live here rather than at each call site. */
@@ -266,10 +273,13 @@ module.exports = {
                     networkRetryTimer: null,
                     networkRetryDelay: NETWORK_RETRY_MIN_MILLIS,
                     networkAttemptInFlight: false,
+                    noNetwork: navigator.onLine === false,
+                    probeFailed: false,
                     backOnline: false,
                     backOnlineTimer: null,
                     offlineProbeTimer: null,
-                    offlineProbeInFlight: false
+                    offlineProbeInFlight: false,
+                    retrying: false
 		};
 	},
 
@@ -287,6 +297,11 @@ module.exports = {
 		"context"
 	    ]),
 	    ...Vuex.mapGetters(["isSecretLink", "getPath"]),
+	    bannerText() {
+		if (this.offline)
+		    return this.noNetwork ? "OFFLINE.BANNER" : "OFFLINE.SERVER";
+		return this.backOnline ? "OFFLINE.BACK" : null;
+	    },
 	    isDemo() {
 		return (
 		    window.location.hostname == "peergos-demo.net" &&
@@ -295,6 +310,10 @@ module.exports = {
 	    },
 	    isLocalhost() {
 		return loopback.isLoopbackHost(window.location.hostname);
+	    },
+	    // only the desktop and Android apps' own page asks by itself: a server elsewhere would learn when it is open
+	    asksServer() {
+		return this.offline || this.isLocalhost;
 	    },
             isSecretLink() {
                 return this.getSecretLinkProps().secretLink == true;
@@ -324,16 +343,18 @@ module.exports = {
 		document.title = label == null ? "Peergos" : this.translate("APPNAV." + label) + " - Peergos";
 	    },
 	    offline(isOffline) {
-		clearTimeout(this.offlineProbeTimer);
-		if (! isOffline)
-		    return;
-		const that = this;
-		const again = function () {
-		    that.probeOnline();
-		    if (that.offline)
-			that.offlineProbeTimer = setTimeout(again, 15000);
-		};
-		this.offlineProbeTimer = setTimeout(again, 15000);
+		this.probeIn(isOffline ? OFFLINE_PROBE_MILLIS : PROBE_MILLIS);
+		// what signing in without the server couldn't read
+		if (! isOffline && this.isLoggedIn && this.context != null)
+		    this.updateAccount();
+	    },
+	    bannerText: {
+		handler() {
+		    this.makeRoomForBanner();
+		    if (this.$refs.banner != null && this.bannerObserver != null)
+			this.bannerObserver.observe(this.$refs.banner);
+		},
+		flush: "post",
 	    },
 	    network(newNetwork) {
 		this.isFirefox =
@@ -370,9 +391,11 @@ module.exports = {
 
 	window.addEventListener("online", this.onOnline);
 	window.addEventListener("offline", this.onOffline);
+	document.addEventListener("visibilitychange", this.onVisibilityChange);
 	window.addEventListener("hashchange", this.onUrlChange, false);
-	if (navigator.onLine === false)
-	    this.$store.commit("SET_OFFLINE", true);
+	this.bannerObserver = typeof ResizeObserver === "function" ? new ResizeObserver(this.makeRoomForBanner) : null;
+	if (this.noNetwork || this.isLocalhost)
+	    this.probeOnline();
 	window.addEventListener("resize", this.onWindowResize, { passive: true });
     },
 
@@ -382,6 +405,7 @@ module.exports = {
 	clearTimeout(this.offlineProbeTimer);
 	window.removeEventListener("online", this.onOnline);
 	window.removeEventListener("offline", this.onOffline);
+	document.removeEventListener("visibilitychange", this.onVisibilityChange);
 	window.removeEventListener("hashchange", this.onUrlChange);
 	window.removeEventListener("resize", this.onWindowResize);
 	if (this.coarsePointerQuery)
@@ -429,6 +453,11 @@ module.exports = {
         onWindowResize() {
             if (window.innerWidth !== this.$store.state.windowWidth)
                 this.$store.commit("SET_WINDOW_WIDTH", window.innerWidth);
+        },
+        /* what fills the window starts under the banner, which is two lines on a narrow screen */
+        makeRoomForBanner() {
+            const banner = this.$refs.banner;
+            document.documentElement.style.setProperty("--pg-banner-height", (banner == null ? 0 : banner.offsetHeight) + "px");
         },
         ...Vuex.mapActions([
 	    'updateQuota',
@@ -509,10 +538,7 @@ module.exports = {
                 // unless the user has signed out in the meantime
                 if (this.context == null)
                     return;
-                this.updateUsage();
-                this.updateQuota();
-                this.updatePayment();
-                this.updateAdmin();
+                this.updateAccount();
             });
             this.initSandboxedApps();
             peergos.shared.user.App.init(this.context, "launcher").thenApply(launcher => {
@@ -527,6 +553,12 @@ module.exports = {
             this.checkForNewerRelease();
 	    }
 	},
+        updateAccount() {
+            this.updateUsage();
+            this.updateQuota();
+            this.updatePayment();
+            this.updateAdmin();
+        },
         // After the next render, which is when the view of the first screen exists. The drive
         // keeps a list of what to call when its listing is next refreshed; the other views do not.
         afterFirstListing(then) {
@@ -713,35 +745,78 @@ module.exports = {
 	},
 
 	onOnline() {
+	    this.noNetwork = false;
 	    if (this.network == null)
 		this.updateNetwork();
 	    this.probeOnline();
 	},
 
 	onOffline() {
-	    this.$store.commit("SET_OFFLINE", true);
+	    this.noNetwork = true;
+	    this.probeOnline();
+	},
+
+	onVisibilityChange() {
+	    if (document.hidden || ! this.asksServer)
+		return;
+	    this.probeFailed = false;
+	    this.probeOnline();
+	},
+
+	probeIn(delay) {
+	    clearTimeout(this.offlineProbeTimer);
+	    this.offlineProbeTimer = setTimeout(() => {
+		// a hidden page asks once it is shown
+		if (! document.hidden && this.asksServer)
+		    this.probeOnline();
+	    }, delay);
+	},
+
+	// a spinner has been up for a while: whether the server is there is asked now, not when it is next due
+	askWhileWaiting() {
+	    if (! this.offline && ! document.hidden && this.asksServer)
+		this.probeOnline();
+	},
+
+	// for a moment at least the button shows that it was pressed: a refused connection fails at once
+	tryAgain() {
+	    this.retrying = true;
+	    setTimeout(() => { this.retrying = false; }, 1000);
+	    this.probeOnline();
 	},
 
 	/* The server asked for its id, with origin=true so a local server passes the question
 	   on instead of answering from what it remembers: it says whether the server can be
-	   reached again. Asked when the browser says the connection is back, and every 15 s
-	   while we are offline, because the browser only knows about its own connection, not
-	   about a server that is down. */
+	   reached. Asked when the browser's own connection comes or goes, and, if asksServer, on
+	   coming back to the page and every so often while it is shown, because the browser only
+	   knows about that connection, not about a server that is down, or one on this machine.
+	   One failure alone may be a slow moment, or a phone just woken up, unless a spinner is still
+	   up once the question has gone unanswered. */
 	probeOnline() {
 	    if (this.offlineProbeInFlight)
 		return;
 	    this.offlineProbeInFlight = true;
 	    const that = this;
-	    this.localPost("/api/v0/id?origin=true", null, "arraybuffer").then(function () {
+	    // one byte of body: localPost times the answer from when the body has left
+	    this.localPost("/api/v0/id?origin=true", new Int8Array(1), "arraybuffer", PROBE_TIMEOUT_MILLIS).then(function () {
 		that.offlineProbeInFlight = false;
+		that.probeFailed = false;
+		that.probeIn(PROBE_MILLIS);
 		if (! that.offline)
 		    return;
 		that.$store.commit("SET_OFFLINE", false);
 		that.backOnline = true;
 		clearTimeout(that.backOnlineTimer);
 		that.backOnlineTimer = setTimeout(() => { that.backOnline = false; }, 4000);
-	    }).catch(function () {
+	    }).catch(function (e) {
 		that.offlineProbeInFlight = false;
+		const stillWaiting = e.message == "Network timeout" && document.querySelector(".pg-spinner") != null;
+		if (that.offline || that.noNetwork || that.probeFailed || stillWaiting) {
+		    that.$store.commit("SET_OFFLINE", true);
+		    that.probeIn(OFFLINE_PROBE_MILLIS);
+		} else
+		    that.probeIn(PROBE_AGAIN_MILLIS);
+		that.probeFailed = true;
 	    });
 	},
 
@@ -973,6 +1048,19 @@ module.exports = {
 	color: var(--color);
 	border-bottom: 1px solid var(--border-color);
 }
+.pg-offline__retry {
+	padding: 4px 8px;
+	border: 0;
+	background: none;
+	color: var(--pg-on-ok);
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+}
+.pg-offline__retry:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
 .pg-offline--back {
 	background: var(--pg-tint-ok);
 	color: var(--pg-on-ok);
@@ -980,7 +1068,7 @@ module.exports = {
 }
 
 section.login-register {
-	min-height: 100vh;
+	min-height: calc(100vh - var(--pg-banner-height, 0px));
 	padding: var(--app-margin) 16px;
 	box-sizing: border-box;
 	background-color: var(--bg-2);
@@ -1007,7 +1095,7 @@ section.content {
 	top: 0;
 	padding-left: 72px;
 	/* width: calc(100% - 96px); */
-	min-height: 100vh;
+	min-height: calc(100vh - var(--pg-banner-height, 0px));
 }
 
 section.content.sidebar-margin {
