@@ -43,7 +43,7 @@ public class CustomAppsThemeTest {
                 for (int i = 0; i < 2; i++) {
                     String theme = String.valueOf(d.script("return " + Page.VUE + ".root().$store.getters.currentTheme"));
                     themes.add(theme);
-                    d.script("[...document.querySelectorAll('.launcher-bar button')].find(b => b.textContent.trim() === 'Custom Apps').click(); return 1;");
+                    d.script("[...document.querySelectorAll('.launcher-bar button')].find(b => b.textContent.trim() === 'Mini Apps').click(); return 1;");
                     Object address;
                     try {
                         address = d.waitUntil("Custom Apps' address", () -> inPage(d,
