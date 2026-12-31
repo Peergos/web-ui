@@ -1896,6 +1896,10 @@ module.exports = {
                             creationTime: that.fromUTCtoLocal(latestMessage.creationTime)
                         });
                     }
+                }).exceptionally(function(throwable) {
+                    console.log(throwable);
+                    latestMessageMap.set(chatInfo.chatId, {message: "", creationTime: ""});
+                }).thenApply(function() {
                     that.buildLatestMessageMap(index + 1, chats, chatRecentMessages, latestMessageMap, future);
                 });
             }
@@ -2003,7 +2007,7 @@ module.exports = {
         },
         showToastError: function(msg) {
             console.log(msg);
-            this.$toast.error(msg, {timeout:false});
+            this.$toast.error(msg, {timeout:false, id:msg});
             this.showSpinner = false;
         },
         updatedGroupMembership: function(chatId, updatedGroupTitle, updatedMembers, updatedAdmins) {
@@ -2136,15 +2140,14 @@ module.exports = {
         changeTitle: function(chatId, text) {
             let future = peergos.shared.util.Futures.incomplete();
             let that = this;
-            this.messenger.getChat(chatId).thenApply(function(controller) {
-                that.messenger.setGroupProperty(controller, "title", text).thenApply(function(updatedController) {
+            this.messenger.getChat(chatId).thenCompose(controller => that.messenger.setGroupProperty(controller, "title", text))
+                .thenApply(function(updatedController) {
                     future.complete(true);
                 }).exceptionally(function(throwable) {
                     console.log(throwable);
                     that.showToastError("Unable to change Title");
                     future.complete(false);
                 });
-            });
             return future;
         },
         inviteNewMembers: function(chatId, updatedMembers) {
@@ -2155,9 +2158,9 @@ module.exports = {
             } else {
                 let usernames = peergos.client.JsUtil.asList(updatedMembers);
                 this.spinnerMessage = "adding participant(s) to chat";
-                this.messenger.getChat(chatId).thenApply(function(controller) {
-                    that.getPublicKeyHashes(updatedMembers).thenApply(pkhList => {
-                        that.messenger.invite(controller, usernames, pkhList).thenApply(updatedController => {
+                this.messenger.getChat(chatId).thenCompose(controller => that.getPublicKeyHashes(updatedMembers)
+                    .thenCompose(pkhList => that.messenger.invite(controller, usernames, pkhList)))
+                        .thenApply(updatedController => {
                             that.spinnerMessage = "";
                             future.complete(true);
                         }).exceptionally(err => {
@@ -2166,8 +2169,6 @@ module.exports = {
                             console.log(err);
                             future.complete(false);
                         });
-                    });
-                });
             }
             return future;
         },
@@ -2196,8 +2197,8 @@ module.exports = {
             } else {
                 let username = adminsToAdd[index];
                 this.spinnerMessage = "adding " + username + " as chat admin";
-                this.messenger.getChat(chatId).thenApply(function(controller) {
-                    controller.addAdmin(username).thenApply(updatedController => {
+                this.messenger.getChat(chatId).thenCompose(controller => controller.addAdmin(username))
+                    .thenApply(updatedController => {
                         that.spinnerMessage = "";
                         that.reduceAddingAdmins(chatId, adminsToAdd, ++index, future);
                     }).exceptionally(function(throwable) {
@@ -2206,7 +2207,6 @@ module.exports = {
                         that.showToastError("Unable to add " + username + " as chat admin");
                         that.reduceAddingAdmins(chatId, adminsToAdd, ++index, future);
                     });
-                });
             }
             return future;
         },
@@ -2222,8 +2222,8 @@ module.exports = {
             } else {
                 let username = membersToRemove[index];
                 this.spinnerMessage = "removing " + username + " from chat";
-                this.messenger.getChat(chatId).thenApply(function(controller) {
-                    that.messenger.removeMember(controller, username).thenApply(updatedController => {
+                this.messenger.getChat(chatId).thenCompose(controller => that.messenger.removeMember(controller, username))
+                    .thenApply(updatedController => {
                         that.spinnerMessage = "";
                         that.reduceRemovingInvitations(chatId, membersToRemove, ++index, future);
                     }).exceptionally(function(throwable) {
@@ -2232,7 +2232,6 @@ module.exports = {
                         that.showToastError("Unable to remove " + username + " from chat");
                         that.reduceRemovingInvitations(chatId, membersToRemove, ++index, future);
                     });
-                });
             }
             return future;
         },
@@ -2248,8 +2247,8 @@ module.exports = {
             } else {
                 let username = adminsToRemove[index];
                 this.spinnerMessage = "removing " + username + " as chat admin";
-                this.messenger.getChat(chatId).thenApply(function(controller) {
-                    controller.removeAdmin(username).thenApply(updatedController => {
+                this.messenger.getChat(chatId).thenCompose(controller => controller.removeAdmin(username))
+                    .thenApply(updatedController => {
                         that.spinnerMessage = "";
                         that.reduceRemovingAdmins(chatId, adminsToRemove, ++index, future);
                     }).exceptionally(function(throwable) {
@@ -2258,7 +2257,6 @@ module.exports = {
                         that.showToastError("Unable to remove " + username + " as chat admin");
                         that.reduceRemovingAdmins(chatId, adminsToRemove, ++index, future);
                     });
-                });
             }
             return future;
         },
@@ -3059,6 +3057,11 @@ module.exports = {
         },
         handleChatRequestV1: function(headerFunc, path, apiMethod, data, hasFormData, params) {
             let that = this;
+            // the app waits for each answer before its next request
+            let failed = function(throwable) {
+                console.log(throwable);
+                that.buildResponse(headerFunc, null, that.ACTION_FAILED);
+            };
             // A chat is named by the path's first segment; a DELETE names a file instead, and
             // checks that itself.
             if (apiMethod != 'DELETE' && path.length > 0 && ! this.isOwnChat(path.split('/')[0])) {
@@ -3195,7 +3198,7 @@ module.exports = {
                             console.log(throwable);
                             that.buildResponse(headerFunc, null, that.ACTION_FAILED);
                         });
-                    });
+                    }).exceptionally(failed);
                 } else if (path.endsWith("/icon") || path.endsWith("/icon/")) {
                     let chatId = path.substring(0, path.indexOf("/icon"));
                     that.messenger.getChat(chatId).thenApply(function(controller) {
@@ -3208,7 +3211,7 @@ module.exports = {
                             let data = encoder.encode("");
                             that.buildResponse(headerFunc, data, that.GET_SUCCESS);
                         }
-                    });
+                    }).exceptionally(failed);
                 }
             } else if(apiMethod == 'DELETE') {
                 let chatId = path;
@@ -3220,7 +3223,7 @@ module.exports = {
                             console.log(throwable);
                             that.buildResponse(headerFunc, null, that.ACTION_FAILED);
                         });
-                    });
+                    }).exceptionally(failed);
                 } else {
                     let filePath = decodeURIComponent(path);
                     let chatDir = filePath.substring(filePath.indexOf("/.messaging/") + "/.messaging/".length);
@@ -3262,7 +3265,7 @@ module.exports = {
                         that.existingAdmins = [that.context.username];
                         that.showGroupMembership = true;
                         that.chatResponseHeader = headerFunc;
-                    });
+                    }).exceptionally(failed);
                 } else {
                     if (params.get("view")!= null) {
                         let decoder = new TextDecoder();
@@ -3270,7 +3273,7 @@ module.exports = {
                         let fileRef = peergos.shared.display.FileRef.fromJson(fileRefJson);
                         if (fileRef.path.includes(path + '/shared/media/')) {
                             this.retrieveFileFromFileRef(fileRef).thenApply(filePair => {
-                                if (filePair.file != null) {
+                                if (filePair != null) {
                                     let props = filePair.file.getFileProperties();
                                     if (props.isHidden || props.isDirectory) {
                                         console.log("Unable to view file. path:" + fileRef.path);
@@ -3389,7 +3392,7 @@ module.exports = {
                                 }
                             };
                             that.showAppTemplatePrompt = true;
-                        });
+                        }).exceptionally(failed);
                     }else {
                         let chatId = path;
                         this.messenger.listChats().thenApply(function(chats) {
@@ -3410,7 +3413,7 @@ module.exports = {
                             that.existingAdmins = existingChat.admins.slice();
                             that.showGroupMembership = true;
                             that.chatResponseHeader = headerFunc;
-                        });
+                        }).exceptionally(failed);
                     }
                 }
             } else if(apiMethod == 'PUT') {
@@ -3463,14 +3466,14 @@ module.exports = {
         },
         sendMessageAction: function(headerFunc, chatId, msg) {
             let that = this;
-            this.messenger.getChat(chatId).thenApply(function(controller) {
-                that.messenger.sendMessage(controller, msg).thenApply(function(updatedController) {
-                    that.buildResponse(headerFunc, null, that.CREATE_SUCCESS);
-                }).exceptionally(function(throwable) {
-                    console.log(throwable);
-                    that.showToastError("Unable to send message");
-                    that.buildResponse(headerFunc, null, that.ACTION_FAILED);
-                });
+            this.messenger.getChat(chatId).thenCompose(function(controller) {
+                return that.messenger.sendMessage(controller, msg);
+            }).thenApply(function(updatedController) {
+                that.buildResponse(headerFunc, null, that.CREATE_SUCCESS);
+            }).exceptionally(function(throwable) {
+                console.log(throwable);
+                that.showToastError("Unable to send message");
+                that.buildResponse(headerFunc, null, that.ACTION_FAILED);
             });
         },
         retrieveFileFromFileRef: function(ref) {
@@ -3532,6 +3535,7 @@ module.exports = {
             };
             this.uploadMedia(filename, fileData, updateProgressBar, chatId).thenApply(function(mediaResponse) {
                 if (mediaResponse == null) {
+                    that.$toast.dismiss(progress.name);
                     that.buildResponse(headerFunc, null, that.ACTION_FAILED);
                 } else {
                     let fileRefJson = mediaResponse.mediaItem.toJson();
@@ -3565,23 +3569,23 @@ module.exports = {
                 fileExtension = filename.substring(dotIndex + 1);
             }
             let postTime = peergos.client.JsUtil.now();
-            that.messenger.getChat(chatId).thenApply(function(controller) {
-                that.messenger.uploadMedia(controller, reader, fileExtension, fileData.length, postTime, updateProgressBar).thenApply(function(pair) {
+            that.messenger.getChat(chatId).thenCompose(function(controller) {
+                return that.messenger.uploadMedia(controller, reader, fileExtension, fileData.length, postTime, updateProgressBar).thenApply(function(pair) {
                     var thumbnailAllocation = Math.min(100000, fileData.length / 10);
                     updateProgressBar({ value_0: thumbnailAllocation});
                     that.context.getByPath(pair.right.path).thenApply(function(fileOpt){
-                        let file = fileOpt.ref;
+                        let file = fileOpt.get();
                         future.complete({mediaItem: pair.right, mediaFile: file});
                     }).exceptionally(err => {
                         that.showToastError("unable to get uploaded media");
                         console.log(err);
                         future.complete(null);
                     });
-                }).exceptionally(err => {
-                    that.showToastError("unable to upload media");
-                    console.log(err);
-                    future.complete(null);
                 });
+            }).exceptionally(err => {
+                that.showToastError("unable to upload media");
+                console.log(err);
+                future.complete(null);
             });
             return future;
         },
@@ -3731,7 +3735,7 @@ module.exports = {
                         });
                         future.complete(peergos.client.JsUtil.asList(pkhs));
                     }
-                });
+                }).exceptionally(err => future.completeExceptionally(err));
             });
             return future;
         },
