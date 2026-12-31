@@ -60,6 +60,11 @@ public class OverlayScrollTest {
             int checked = 0;
             for (boolean touch : List.of(true, false)) {
                 String input = touch ? "a finger" : "the wheel";
+                if (touch && engine.equals("safari")) {
+                    // the driver drags a mouse in its place
+                    System.out.println("  skip safari's driver has no touch screen to give, so a finger is not tried");
+                    continue;
+                }
                 if (! scrollsTheDrive(d, touch)) {
                     // after a round that worked, this is the page still held by what was closed
                     if (checked > 0)
