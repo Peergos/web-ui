@@ -7,6 +7,8 @@ import java.nio.file.*;
  *  persistent error and a hint to reconfigure the server and restart the app. Now it retries with
  *  backoff, says so, and once through takes the error away and lets you sign in.
  *
+ *  A folder that couldn't be made or deleted in an outage can be once the server is back.
+ *
  *  The outage is every request the page makes going to a port nothing listens on, which fails
  *  the way an unreachable server does.
  *
@@ -75,10 +77,27 @@ public class NetworkRetryTest {
 
             Page.login(d, me.name(), me.password());
             System.out.println("  ok   and signing in works");
+
+            // what fails while the server is away can be done once it is back
+            Page.gotoDrive(d);
+            failsThenWorks(d, "window.__drive.mkdir('made-after'); return 1;");
+            Page.waitForInDrive(d, "made-after", 30_000);
+            System.out.println("  ok   a folder that couldn't be made while the server was away can be made once it is back");
+            failsThenWorks(d, "const v = window.__drive; v.deleteOne(v.files.find(f => f.getName() === 'made-after'), v.currentDir, v.context); return 1;");
+            d.waitForScript("the folder to go", "! window.__drive.files.some(f => f.getName() === 'made-after')", 30_000);
+            System.out.println("  ok   and deleted, after a delete that failed the same way");
             System.out.println("PASS");
         } finally {
             if (own != null)
                 own.close();
         }
+    }
+
+    /** Does it without the server and then with it. The folder on show is used up by the first, so it is read anew in between. */
+    private static void failsThenWorks(WebDriver d, String action) {
+        d.script("window.__offline = true; window.__held = window.__drive.currentDir; " + action);
+        d.waitForScript("the folder on show to be read anew", "! window.__drive.showSpinner && window.__drive.currentDir !== window.__held", 30_000);
+        d.script("window.__offline = false; return 1;");
+        d.script(action);
     }
 }
