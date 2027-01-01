@@ -70,7 +70,7 @@ module.exports = {
 .drive-selected {
   position: sticky;
   /* under the header, which pins above it */
-  top: 56px;
+  top: calc(56px + var(--pg-banner-height, 0px));
   z-index: 20;
   margin: 0;
   padding: 0 32px;

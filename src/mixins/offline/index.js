@@ -28,5 +28,12 @@ module.exports = {
             this.$store.commit("SET_OFFLINE", true);
             return true;
         },
+        // For what changes something: while the server is out of reach it is refused with a toast, at once,
+        // as trying it first takes minutes behind a gateway's 502, or when nothing answers. Says whether it was.
+        refusedOffline() {
+            if (this.$store.state.offline)
+                this.$toast.error(this.translate("DRIVE.OFFLINE"), {id: "offline"});
+            return this.$store.state.offline;
+        },
     },
 };

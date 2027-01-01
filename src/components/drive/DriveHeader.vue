@@ -296,7 +296,7 @@ module.exports = {
    floor and a rule between them and the account. */
 .drive-header {
 	position: sticky;
-	top: 0;
+	top: var(--pg-banner-height, 0px);
 	z-index: 30;
 	display: flex;
 	align-items: center;

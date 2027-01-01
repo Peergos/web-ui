@@ -58,7 +58,7 @@
 .pg-view {
 	display: flex;
 	flex-direction: column;
-	min-height: 100vh;
+	min-height: calc(100vh - var(--pg-banner-height, 0px));
 }
 
 [data-theme="dark-mode"] {
@@ -1605,7 +1605,7 @@ input.pg-input:-webkit-autofill:focus {
    opens over itself. */
 .pg-viewer__mask {
 	position: fixed;
-	inset: 0;
+	inset: var(--pg-banner-height, 0px) 0 0;
 	z-index: 2500;
 	display: flex;
 	background-color: var(--pg-scrim);

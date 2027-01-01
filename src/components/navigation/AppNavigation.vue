@@ -502,13 +502,13 @@ module.exports = {
 <style>
 .app-navigation {
 	position: fixed;
-	top: 0;
+	top: var(--pg-banner-height, 0px);
 	left: 0;
 	z-index: 300;
 
 	display: flex;
 	flex-direction: column;
-	height: 100%;
+	height: calc(100% - var(--pg-banner-height, 0px));
 	width: 72px;
 	padding-top:16px;
 	background: var(--bg-2);
@@ -584,6 +584,8 @@ module.exports = {
 	.app-navigation,
 	.app-navigation.expanded {
 		width: max-content;
+		/* the crest and the theme button beside it: until the storage figures are known nothing else is that wide */
+		min-width: 216px;
 		max-width: 85vw;
 	}
 

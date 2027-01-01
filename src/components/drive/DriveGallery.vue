@@ -562,7 +562,7 @@ module.exports = {
    against what surrounds it, and the drive showing through would be part of that. */
 .pg-gallery__mask {
   position: fixed;
-  inset: 0;
+  inset: var(--pg-banner-height, 0px) 0 0;
   z-index: 2500;
   display: flex;
   background-color: #0b1116;

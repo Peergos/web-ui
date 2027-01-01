@@ -13,6 +13,7 @@ module.exports = {
             isPositionAbsolute: false,
             due: true,
             dueTimer: null,
+            slowTimer: null,
         };
     },
     // since: when the wait began, if it is to show only once the wait has lasted 400 ms - a shorter
@@ -26,6 +27,7 @@ module.exports = {
             this.due = false;
             this.dueTimer = setTimeout(() => that.due = true, wait);
         }
+        this.slowTimer = setTimeout(() => that.$root.askWhileWaiting(), 3000);
         Vue.nextTick(function() {
             let spinnerElement = document.getElementById("spinner");
             if (that.isPositionAbsolute) {
@@ -38,6 +40,7 @@ module.exports = {
     },
     beforeUnmount: function() {
         clearTimeout(this.dueTimer);
+        clearTimeout(this.slowTimer);
     },
     methods: {
         isMessageSet: function () {

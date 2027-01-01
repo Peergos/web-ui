@@ -399,7 +399,7 @@ module.exports = {
 .address-book-view {
 	display: grid;
 	grid-template-rows: auto 1fr;
-	height: 100vh;
+	height: calc(100vh - var(--pg-banner-height, 0px));
 	overflow: hidden;
 }
 .address-book-view main {

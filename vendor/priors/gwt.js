@@ -47,6 +47,14 @@ function releaseRequestSlot() {
     }
 }
 
+// the drive goes by this to tell that the folder it is opening without the server isn't on this device
+function noteFailedRead(req, url) {
+    req.addEventListener('loadend', () => {
+        if (req.status != 200 && /\/(champ|block)\/get/.test(url))
+            window.lastFailedRead = Date.now();
+    });
+}
+
 function getProm(url) {
     return getWithHeadersProm(url, []);
 }
@@ -55,6 +63,7 @@ function getWithHeadersProm(url, headers) {
     var future = peergos.shared.util.Futures.incomplete();
     var req = new XMLHttpRequest();
     req.open('GET', url);
+    noteFailedRead(req, url);
     req.responseType = 'arraybuffer';
     var index = 0;
     while (index < headers.length){
@@ -108,6 +117,7 @@ function postProm(url, data, timeout) {
     new Promise(function(resolve, reject) {
 	var req = new XMLHttpRequest();
 	req.open('POST', url);
+	noteFailedRead(req, url);
         if (timeout >= 0)
             req.timeout = timeout;
 	req.responseType = 'arraybuffer';

@@ -38,6 +38,7 @@ public class Suite {
             t("sign-in fields a saved login filled keep their colour", () -> LoginAutofillTest.run(args1));
             t("the way in: checkboxes show their tick while focused, and fields copy and paste", () -> AuthFormsTest.run(args1));
             t("the page reconnects by itself once the server is reachable", () -> NetworkRetryTest.run(args1));
+            t("the page says when the server is gone, and when it is back", () -> ServerGoneTest.run(args1));
             t("upload file", () -> UploadTest.run(args1));
             t("upload a group of files", () -> UploadGroupTest.run(args1));
             t("upload folder", () -> UploadFolderTest.run(args1));

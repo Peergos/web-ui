@@ -1,23 +1,8 @@
-// Whether this device has a network at all, from the browser's own signal. It says
-// nothing about the server being reachable, only that nothing can reach it from here.
+// Whether the server is out of reach, for whatever reason: App.vue keeps asking it.
 module.exports = {
-    data() {
-        return {
-            offline: false,
-        };
-    },
-    created() {
-        this.readNetworkState();
-        window.addEventListener("online", this.readNetworkState);
-        window.addEventListener("offline", this.readNetworkState);
-    },
-    unmounted() {
-        window.removeEventListener("online", this.readNetworkState);
-        window.removeEventListener("offline", this.readNetworkState);
-    },
-    methods: {
-        readNetworkState() {
-            this.offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    computed: {
+        offline() {
+            return this.$store.state.offline;
         },
     },
 };

@@ -1064,6 +1064,10 @@ module.exports = {
 				return false;
 			}
 		},
+		// the folder being opened while the server is out of reach
+		openingOffline() {
+			return this.opening && this.$store.state.offline ? this.getPath : null;
+		},
 		isWritable() {
 			try {
 				if (this.currentDir == null || this.archive != null)
@@ -1125,6 +1129,7 @@ module.exports = {
 
 	beforeUnmount() {
 		window.removeEventListener('resize', this.onResize );
+		clearInterval(this.notHereTimer);
 		// a question left open, by going to another view, still has to be answered
 		this.confirmHidden();
 		// an open still waiting for the apps would otherwise bring the drive back
@@ -1144,6 +1149,28 @@ module.exports = {
 				// a menu whose file has gone would paste into the folder on screen
 				this.closeMenu();
 			}
+		},
+
+		// One saved on this device opens, however long that takes. For one that isn't, a read fails, and is tried again
+		// and again, which takes minutes when a gateway answers for the server, or nothing does. So 10 s in, a block
+		// read that has failed since then (gwt.js notes when, in window.lastFailedRead) means that it isn't here.
+		openingOffline(path) {
+			clearInterval(this.notHereTimer);
+			if (path == null)
+				return;
+			const since = Date.now();
+			this.notHereTimer = setInterval(() => {
+				if (Date.now() - since > 10000 && window.lastFailedRead > since)
+					this.folderNotOpened(path);
+			}, 1000);
+		},
+
+		// the server is back: what changed elsewhere meanwhile shows, unless files are picked or open
+		"$store.state.offline"(isOffline) {
+			if (isOffline || this.selectedFiles.length > 0)
+				return;
+			this.updateCurrentDir();
+			this.purgeTrashInBackground();
 		},
 
 		// manually encode currentDir dependencies to get around infinite dependency chain issues with async-computed methods
@@ -2106,6 +2133,8 @@ module.exports = {
 		},
 
 		askMkdir() {
+			if (this.refusedOffline())
+				return;
 		    let that = this;
 			this.prompt_placeholder = this.translate("NEW.FOLDER.NAME.LABEL");
 			this.prompt_message = this.translate("NEW.FOLDER.NAME.MESSAGE");
@@ -2654,6 +2683,8 @@ module.exports = {
                 this.$toast.error(this.translate("DRIVE.MISSING.FOLDER"));
                 return;
             }
+            if (this.refusedOffline())
+                return;
             if (this.isSecretLink && !this.currentDir.isWritable()) {
                 return;
             }
@@ -3474,7 +3505,7 @@ module.exports = {
                 return;
             }
 			var that = this;
-			if (!target.isDirectory()) {
+			if (!target.isDirectory() || this.refusedOffline()) {
 			    return;
             }
             let clipboard = pasted || this.clipboardMultiSelect;
@@ -3600,7 +3631,7 @@ module.exports = {
 			this.closeMenu();
 			if (target.isDirectory()) {
 				let clipboard = pasted || this.clipboard;
-				if (typeof (clipboard) == undefined || clipboard.op == null)
+				if (typeof (clipboard) == undefined || clipboard.op == null || this.refusedOffline())
 					return;
 
 				if (clipboard.archiveCopy != null) {
@@ -4372,6 +4403,8 @@ module.exports = {
 		},
 
 		createNewApp() {
+			if (this.refusedOffline())
+				return;
             this.prompt_new_app_func = function (appName, permissions) {
                 this.buildNewAppSkeleton(appName, permissions);
             }.bind(this);
@@ -4453,6 +4486,8 @@ module.exports = {
         },
 
 		createBlankFile() {
+			if (this.refusedOffline())
+				return;
 		    let that = this;
 			this.prompt_placeholder = this.translate("DRIVE.FILENAME.PLACEHOLDER");
 			this.prompt_message = this.translate("DRIVE.FILENAME");
@@ -4477,6 +4512,8 @@ module.exports = {
 		},
 
 		createBlankImageFile() {
+			if (this.refusedOffline())
+				return;
 			this.prompt_consumer_func = function (prompt_result) {
 				if (prompt_result === null)
 					return;
@@ -4536,7 +4573,7 @@ module.exports = {
             return convertToByteArray(data);
 		},
 		rename() {
-			if (this.selectedFiles.length == 0)
+			if (this.selectedFiles.length == 0 || this.refusedOffline())
 				return;
 			if (this.selectedFiles.length > 1)
 				throw "Can't rename more than one file at once!";
@@ -4593,7 +4630,7 @@ module.exports = {
 
 		deleteFilesMultiSelect() {
 			var selectedCount = this.selectedFiles.length;
-			if (selectedCount == 0)
+			if (selectedCount == 0 || this.refusedOffline())
 				return;
             var that = this;
             // what the question is about is what goes: a listing that arrives while it is up
@@ -4665,14 +4702,14 @@ module.exports = {
 
 		trashFilesMultiSelect() {
 			let selected = this.selectedFiles.slice();
-			if (selected.length == 0)
+			if (selected.length == 0 || this.refusedOffline())
 				return;
 			this.selectedFiles = [];
 			this.trashSelection(selected);
 		},
 
 		trashFile() {
-			if (this.selectedFiles.length == 0)
+			if (this.selectedFiles.length == 0 || this.refusedOffline())
 				return;
 			this.closeMenu();
 			let file = this.selectedFiles[0];
@@ -4741,7 +4778,7 @@ module.exports = {
 
 		deleteFile() {
 			var selectedCount = this.selectedFiles.length;
-			if (selectedCount == 0)
+			if (selectedCount == 0 || this.refusedOffline())
 				return;
 
 			this.closeMenu();
@@ -4888,7 +4925,7 @@ module.exports = {
     opacity: 0.8;
 }
 .drive-view {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--pg-banner-height, 0px));
   display: flex;
   flex-direction: column;
 }

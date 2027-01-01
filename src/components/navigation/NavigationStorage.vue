@@ -1,9 +1,9 @@
 <template>
 	<div class="navigation-storage">
-		<p class="storage">{{ usage }} / {{ quota }}</p>
+		<p class="storage" :style="hideUntilKnown">{{ usage }} / {{ quota }}</p>
 		<div class="navigation-storage__bar">
 			<meter min="0" low="0" high="90" max="100" v-bind:value="percentage"></meter>
-			<p class="trash-size">{{ translate("APPNAV.TRASH.SIZE").replace("$SIZE", convertBytesToHumanReadable(trashBytes)) }}</p>
+			<p class="trash-size" :style="hideUntilKnown">{{ translate("APPNAV.TRASH.SIZE").replace("$SIZE", convertBytesToHumanReadable(trashBytes)) }}</p>
 		</div>
 
 		<AppButton class="upgrade" size="small" v-if="!isPro" @click="showRequestStorage()">
@@ -39,6 +39,10 @@ module.exports = {
 			'isPaid',
             'isSecretLink',
 		]),
+        // until the server has said: the room for the figures is kept, so nothing moves when they come
+        hideUntilKnown() {
+            return {visibility: this.quotaBytes.toString() == '0' || this.usageBytes.toString() == '0' ? 'hidden' : null};
+        },
         percentage() {
             if (!this.isSecretLink && this.quotaBytes.toString() != '0' && this.usageBytes.toString() != '0') {
                 let accountQuota = Number(this.quotaBytes.toString());
