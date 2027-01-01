@@ -2185,7 +2185,7 @@ module.exports = {
 
 		mkdir(name) {
 			this.showSpinner = true;
-			var that = this, from = this.getPath;
+			var that = this, from = this.getPath, parent = this.currentDir;
 			this.currentDir.mkdir(name, this.context.network, false, this.getMirrorBatId(this.currentDir), this.context.crypto)
 				.thenApply(function (updatedDir) {
 					that.updateUsage();
@@ -2198,7 +2198,17 @@ module.exports = {
 					that.showSpinner = false;
 					that.$toast.error(that.failureText(throwable), {timeout:false, id: 'mkdir'})
 					that.updateUsage();
+					that.renewDir(parent, from);
 				});
+		},
+
+		// A write uses up the folder it's given, also when it fails, so take that anew if we still hold it. Only the
+		// folder: listing it again drops the selection, and where it can't be read now we would leave the folder.
+		renewDir(used, path) {
+			this.context.getByPath(path).thenApply(dir => {
+				if (dir.isPresent() && this.currentDir === used)
+					this.currentDir = dir.get();
+			});
 		},
         viewFolderProperties() {
             if (this.selectedFiles.length != 1)
@@ -4637,7 +4647,10 @@ module.exports = {
 		                that.showSpinner = false;
 		            });
 		        });
-		    }).exceptionally(t => that.deleteFailed(t));
+		    }).exceptionally(t => {
+		        that.deleteFailed(t);
+		        that.renewDir(parent, path);
+		    });
 		},
 
 		// name: the row it failed on, when that's known
@@ -4773,7 +4786,7 @@ module.exports = {
 			console.log("deleting: " + name);
 			this.showSpinner = true;
 			var that = this;
-			let filePath = peergos.client.PathUtils.toPath(that.path, name);
+			let path = this.getPath, filePath = peergos.client.PathUtils.toPath(that.path, name);
 			file.remove(parent, filePath, context)
 				.thenApply(function (b) {
 					that.currentDirChanged();
@@ -4783,6 +4796,7 @@ module.exports = {
 					that.showSpinner = false;
 					that.$toast.error(that.translate("DRIVE.DELETE.FILE.ERROR").replace("$NAME", file.getFileProperties().name).replace("$MESSAGE", throwable.getMessage()), {timeout:false, id: 'deleteFile'})
 					that.updateUsage();
+					that.renewDir(parent, path);
 				});
 		},
 
